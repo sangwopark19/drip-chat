@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/layout/intent-link";
 import { Heart } from "lucide-react";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import { PosterImage } from "./poster-image";
@@ -60,7 +60,7 @@ export function CharacterCard({
   c, liked, className, ...props
 }: Omit<PosterProps, "c"> & { c: CharacterCardData; liked?: boolean; className?: string }) {
   const card = (
-    <Link href={`/character/${c.id}`} prefetch={false} data-poster=""
+    <Link href={`/character/${c.id}`} data-poster=""
       className={cn("group relative flex min-w-0 flex-col rounded-[var(--poster-radius)]", liked === undefined && className)}>
       <CoverCardContent c={c} {...props} />
     </Link>

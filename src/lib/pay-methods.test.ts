@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { easyMethodOf, formatPayRoutes, parsePayRoutes, PAY_METHOD_LABEL, PAY_METHODS, payChoices, payMethodOf, pickMethod, type PayMenu } from "./pay-methods";
 
-const menu = (routes: PayMenu["routes"], tossLeft = 49_999): PayMenu => ({ routes, tossLeft, test: false });
+const menu = (routes: PayMenu["routes"], tossLeft = 49_999): PayMenu => ({ routes, tossLeft, test: false, adultUntil: "2027-12-28T00:00:00.000Z" });
 const card = { method: "card", gateway: "firstpay" } as const;
 
 test("설정 문자열은 아는 경로와 단계만 열고 나머지는 닫힌 것으로 본다", () => {

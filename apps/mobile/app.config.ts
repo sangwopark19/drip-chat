@@ -26,6 +26,7 @@ const config: ExpoConfig = {
     package: id,
     allowBackup: false,
     versionCode: Number(build),
+    version: "1.0.1",
     ...(release ? {
       intentFilters: [{ action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"],
         data: [{ scheme: "https", host: "m.areun.ai", path: "/return" }] }],
@@ -45,7 +46,7 @@ const config: ExpoConfig = {
     ...(release ? ["./plugins/distribution"] : []),
     ["expo-dev-client", { addGeneratedScheme: !release }],
     "expo-router",
-    ["expo-splash-screen", { image: "./assets/icon.png", imageWidth: 128, backgroundColor: "#ffffff" }],
+    ["expo-splash-screen", { image: "./assets/icon.png", imageWidth: 128, backgroundColor: "#fffcfa" }],
     "expo-secure-store",
     ["expo-notifications", { defaultChannel: "updates" }],
     ["expo-local-authentication", { faceIDPermission: "잠근 대화를 열 때 Face ID를 사용해요." }],

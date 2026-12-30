@@ -1,9 +1,9 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, inReview } from "@/db";
-import { aiModels, characters, chatRooms, checkIns, rateLimits, user, userNotes, type Order } from "@/db/schema";
+import { aiModels, characters, chatRooms, checkIns, orders, rateLimits, user, userNotes, type Order } from "@/db/schema";
 import { notBlockedWork } from "@/lib/access/blocks";
 import { messageCost } from "@/lib/chat/pricing";
 import { canUseEarlyModel } from "@/lib/club";
@@ -14,7 +14,7 @@ import { mailEnabled } from "@/lib/mail";
 import { chatOutputSettings, isOutputMultiplier, isThinkingEffort } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
-import { TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS } from "@/lib/payment-types";
+import { REAL_ORDER_PROVIDERS, TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { expectedStepUp, firstPayTestMode, paymentProviderFor, PaymentError, type RoomOrder } from "@/lib/payments";
 import { kstDay, shiftDay, spendableSummary } from "@/lib/points";
 import { characterAccess } from "@/lib/queries/characters";
@@ -54,7 +54,7 @@ function canCharge(current: CurrentUser, room: WalletRoom) {
 
 export async function roomBalance(userId: string, characterId: string, bonusOnly: boolean, now = new Date()) {
   const day = kstDay(now);
-  const [available, passes, [account], [free], rules] = await Promise.all([
+  const [available, passes, [account], [free], rules, [paid]] = await Promise.all([
     spendableSummary(userId, { characterId, bonusOnly }),
     activePasses(userId, now),
     db.select({ points: user.points, verified: user.emailVerified, checked: checkIns.day })
@@ -64,12 +64,16 @@ export async function roomBalance(userId: string, characterId: string, bonusOnly
     db.select({ count: rateLimits.count }).from(rateLimits)
       .where(and(eq(rateLimits.key, `free:${userId}:${day}`), gt(rateLimits.resetAt, now))),
     attendanceRules(day),
+    db.select({ id: orders.id }).from(orders)
+      .where(and(eq(orders.userId, userId), isNotNull(orders.paidAt), gt(orders.amount, orders.refundedAmount), inArray(orders.provider, [...REAL_ORDER_PROVIDERS])))
+      .limit(1),
   ]);
-  const attendance = account?.checked ? "done" : mailEnabled() && !account?.verified ? "verify" : "ready";
+  const attendance: "done" | "verify" | "ready" = account?.checked ? "done" : mailEnabled() && !account?.verified ? "verify" : "ready";
   // 출석 무료 답변: 이미 출석했거나, 지금 보내는 대화가 출석이 되는 계정이면 바로 쓸 수 있다.
   const freeReply = await freeReplies(userId, day, rules.free, attendance === "done" || (rules.byChat && attendance === "ready"), now);
+  const nextDayAt = new Date(`${shiftDay(day, 1)}T00:00:00+09:00`).getTime();
   const refreshAt = Math.min(
-    new Date(`${shiftDay(day, 1)}T00:00:00+09:00`).getTime(),
+    nextDayAt,
     available.expires ?? Infinity,
     ...passes.map(p => (p.startsAt > now ? p.startsAt : p.expiresAt).getTime()),
   );
@@ -77,6 +81,12 @@ export async function roomBalance(userId: string, characterId: string, bonusOnly
     attendance,
     /** 지금 대화를 보내면 출석으로 인정돼 출석 보상이 먼저 들어온다 */
     attendByChat: rules.byChat && attendance === "ready",
+    /** 대화 출석을 운영한다(내일도 첫 대화가 출석이 된다) */
+    chatAttend: rules.byChat,
+    /** 다음 KST 자정. 출석과 무료 답변이 다시 열리는 시각 */
+    nextDayAt,
+    /** 실제로 결제한 적이 있다(전액 환불·시험 결제 제외). 잔액이 모자랄 때 충전 상품을 무료 방법보다 먼저 보여 준다 */
+    paidBefore: !!paid,
     points: account?.points ?? 0, spendable: available.value, freeUsed: free?.count ?? 0, freeReply, refreshAt,
     passes: passes.filter(p => p.startsAt <= now).map(p => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() })),
   };

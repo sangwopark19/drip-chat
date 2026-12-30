@@ -34,7 +34,10 @@ export function advertisedScene(id: string, query: EntryQuery): AdScene | null {
   const { utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: creative } = query;
   if (id !== AD_WORK || medium !== "paid_social" || query.scene !== undefined || query.tab !== undefined) return null;
   const key = creativeKey(source, campaign, creative);
-  return key ? CREATIVES[key].scene : null;
+  if (!key || Array.isArray(query.utm_term)) return null;
+  // 같은 광고명으로 비용을 수집하는 쇼츠 두 편 중 릴스 A만 상자 장면이다.
+  if (key === "return_dialogue" && query.utm_term === "meta_reel_a") return "box";
+  return CREATIVES[key].scene;
 }
 
 /** 광고가 아닌 커뮤니티 글의 링크. 글에 인용한 대사로 시작하고, 상세 화면의 장면·댓글 링크는 체험으로 바꾸지 않는다. */
@@ -86,7 +89,7 @@ export type GuestView = {
   work: string;
   scene: string;
   /** answer의 화자 표시는 경계 글자로 바꾼 글이다 (cast-format.ts encodeSpeakerMarks) */
-  turns: { text: string; answer: string }[];
+  turns: { text: string; answer: string; /** 성인 인증을 함께 안내하는 답변 */ adult?: true }[];
   /** 이 브라우저에 남은 무료 답변 수. 다른 작품에서 쓴 횟수도 뺀 값이다. */
   left: number;
 };
@@ -96,11 +99,12 @@ export function trialPath(work: string, scene: string) {
   return `/character/${work}?${new URLSearchParams({ scene, trial: "1" })}`;
 }
 
-export function guestPath(id: string) {
-  return "/chat/guest?resume=" + id;
+/** 가입·로그인 뒤 체험 대화를 잇는 주소. adult면 대화를 저장한 다음 성인 인증 화면을 연다. */
+export function guestPath(id: string, adult = false) {
+  return "/chat/guest?resume=" + id + (adult ? "&adult=1" : "");
 }
 
 export function guestResumeId(next: string) {
-  const id = /^\/chat\/guest\?resume=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.exec(next)?.[1];
+  const id = /^\/chat\/guest\?resume=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:&adult=1)?$/.exec(next)?.[1];
   return id || undefined;
 }

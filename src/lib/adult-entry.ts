@@ -6,7 +6,12 @@ export function adultDestination(path: string | null) {
     ? path : null;
 }
 
+/** 성인 인증 화면. 인증을 마치거나 미루면 back으로 돌아간다. */
+export function adultCheckPath(back: string) {
+  return `/settings/safety?next=${encodeURIComponent(back)}`;
+}
+
 export function adultEntryHref(destination: string, guest: boolean) {
-  const settings = `/settings/safety?next=${encodeURIComponent(adultDestination(destination) ?? "/adult")}`;
+  const settings = adultCheckPath(adultDestination(destination) ?? "/adult");
   return guest ? withNext("/login", settings) : settings;
 }

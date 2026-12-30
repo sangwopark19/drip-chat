@@ -1,4 +1,4 @@
-import { shiftDay } from "@/lib/points";
+import { shiftDay } from "@/lib/kst-day";
 
 /*
  * 주간 사람 수 집계의 단계 정의와 계산 (순수 함수). 조회는 lib/queries/weekly-funnel.ts.

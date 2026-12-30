@@ -25,14 +25,16 @@ async function verify() {
             const html = webViewDocument("1");
             return route.fulfill({ body: await html.text(), headers: Object.fromEntries(html.headers) });
           }
-          if (/^\/m\/(?:shared\.css|(?:shared|view|media|community|studio|attendance)\.js)$/.test(path) || path === "/icons/app-192.png")
-            return route.fulfill({ body: await readFile("public" + path), contentType: path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "image/png" });
+          if (/^\/m\/(?:shared\.css|(?:shared|view|media|studio|attendance)\.js|fonts\/hahmlet-[\w-]+\.woff2)$/.test(path) || path === "/icons/app-192.png")
+            return route.fulfill({ body: await readFile("public" + path), contentType: path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".woff2") ? "font/woff2" : "image/png" });
           const reply = (data: unknown) => route.fulfill({ json: { v: 1, data } });
           if (path === "/api/mobile/v1/views/redeem")
             return reply({ screen, epoch: 1, params: screen === "room" ? { roomId: "test" } : {}, csrf: "test", expiresAt: new Date(Date.now() + 600000) });
           if (screen === "explore" && path === "/api/mobile/v1/works")
             return reply({ items: [{ workId, title: "시계 공방", version: 3,
-              scenes: [{ key: "first", label: "낮의 공방" }, { key: "night", label: "밤의 공방" }] }] });
+              tags: ["시계", "겨울"], pairing: "bl", publishedAt: new Date().toISOString(),
+              scenes: [{ key: "first", label: "낮의 공방", firstMessage: "어서 와요." }, { key: "night", label: "밤의 공방", preview: "종이 울렸다." }] },
+              { workId: picture, title: "겨울 등대", version: 1, tags: ["겨울"], scenes: [] }] });
           if (screen === "explore" && path === "/api/mobile/v1/intents") {
             assert.deepEqual(route.request().postDataJSON(), { workId, version: 3, sceneKey: "night" });
             return reply({ intent: "intent" });
@@ -41,11 +43,13 @@ async function verify() {
             assert.deepEqual(route.request().postDataJSON(), { intent: "intent", mode: "resume" });
             return reply({ roomId: "test" });
           }
+          if (screen === "room" && path === `/api/mobile/v1/works/${workId}`)
+            return reply({workId,title:"시계 공방",description:"어느 겨울의 공방",scenes:[{key:"night",label:"밤의 공방"}]});
           if (screen === "room" && path === `/api/mobile/v1/works/${workId}/cover/${picture}`)
             return route.fulfill({ contentType: "image/webp", body: Buffer.from(
               "UklGRjwAAABXRUJQVlA4IDAAAAAQAgCdASoCAAIAAUAmJaACdLoB+AH4AAPIAP7v/cP/ewWCc+/9bv/0YN/lF8sYAAA=", "base64") });
           if (screen === "room" && path === "/api/mobile/v1/rooms/test")
-            return reply({ title: "시계 공방", workId, versionId: "version", base: 60, seq: 1,
+            return reply({ title: "시계 공방", workId, versionId: "version", base: 60, seq: 1, memory: "종소리를 기억한다.",
               opening: { title: "밤의 공방", speaker: "도윤", situation: "종이 울렸다.", firstMessage: '"열두 시예요."',
                 playGuide: "시계를 찾으세요.", replySuggestions: ["고장 났나요?"] },
               commands: [{ id: "command0", name: "수리", description: "시계를 고친다." }],
@@ -53,6 +57,8 @@ async function verify() {
               messages: [{ role: "assistant", id: "a", text: '@도윤@ "반가워요."\nimg:clock' }],
               statusWindow: { display: { title: "게임 현황", fields: [{ id: "gameLevel", label: "레벨", key: "레벨", initial: "1" }] }, values: { gameLevel: "2" } } });
           if (screen === "room" && path === "/api/mobile/v1/rooms/test/position") return reply({});
+          if (screen === "room" && path === "/api/mobile/v1/reports/preview")
+            return reply({ items: [{ id: "a", text: "반가워요.", role: "assistant" }], previewProof: "test" });
           if (screen === "room" && path === "/api/mobile/v1/attendance")
             return reply({ state: "ready", reward: 150, days: 7, stamps: { filled: 2, total: 28, bonuses: [{ day: 3, bonus: 50 }] },
               next: null, free: { name: "무료 모델", limit: 2, left: 2, ready: true, own: false } });
@@ -71,16 +77,29 @@ async function verify() {
         } } });
       });
       await page.goto(origin + "/m/bootstrap");
-      const dispatch = (type: string) => page.evaluate(type => {
+      const dispatch = (type: string, landing?: string) => page.evaluate(([type, landing]) => {
         window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({
-          type, epoch: 1, sessionEpoch: 1, ticket: "test", nonce: "test-session-nonce", guest: false,
+          type, epoch: 1, sessionEpoch: 1, ticket: "test", nonce: "test-session-nonce", guest: false, landing,
         }) }));
-      }, type);
+      }, [type, landing] as const);
       await dispatch("HELLO");
       await page.locator("html[data-ready=yes]").waitFor();
-      await dispatch("INIT");
+      await dispatch("INIT", screen === "explore" ? "home" : undefined);
       if (screen === "explore") {
-        await page.getByRole("button", { name: /밤의 공방/ }).click();
+        await page.getByRole("button", { name: "시계 공방 상세 보기" }).click();
+        await page.getByText("어서 와요.").waitFor();
+        // 하단 탭을 누르면 상세를 닫고 그 목록을 보인다.
+        await dispatch("LAND", "rank");
+        await page.getByRole("heading", { name: "캐릭터 랭킹" }).waitFor();
+        assert.equal(await page.getByText("작품 상세").count(), 0);
+        await page.getByRole("button", { name: "태그", exact: true }).click();
+        await page.getByRole("button", { name: /^#시계/ }).click();
+        await page.getByText("캐릭터 1개").waitFor();
+        assert.equal(await page.getByRole("button", { name: "겨울 등대 상세 보기" }).count(), 0);
+        assert.ok(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Hahmlet") && font.status === "loaded")));
+        await page.getByRole("button", { name: "시계 공방 상세 보기" }).click();
+        await page.getByRole("radio", { name: /밤의 공방/ }).click();
+        await page.getByRole("button", { name: "대화 시작하기" }).click();
         await page.locator("html[data-room=test]").waitFor();
       } else if (screen === "room") {
         await page.getByText("게임 현황", { exact: true }).first().waitFor();
@@ -92,6 +111,28 @@ async function verify() {
         const field = page.getByRole("textbox", { name: "메시지 입력" });
         await page.getByRole("button", { name: /추천 답변 1/ }).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
+        await page.getByRole("button", {name:"캐릭터로 돌아가기"}).click();
+        await page.getByText("어느 겨울의 공방").first().waitFor();
+        await page.getByRole("button",{name:"대화로 돌아가기"}).click();
+        await page.getByRole("button",{name:"대화방 메뉴"}).click();
+        await page.getByRole("button",{name:"메모리북",exact:true}).click();
+        await page.getByRole("dialog").getByText("종소리를 기억한다.").waitFor();
+        await page.getByRole("dialog").getByRole("button",{name:"닫기",exact:true}).last().click();
+        await page.getByRole("button",{name:"설정",exact:true}).click();
+        await page.getByRole("button",{name:"크게",exact:true}).click();
+        await page.getByRole("button",{name:"닫기",exact:true}).click();
+        assert.equal(await field.inputValue(), "고장 났나요?");
+        // 기기의 뒤로 가기는 겹쳐 연 창 가운데 맨 위부터 닫는다.
+        const reasons = page.locator('dialog[aria-label="답변 신고"]'), review = page.locator('dialog[aria-label="보낼 내용 확인"]');
+        await page.getByRole("button", { name: "답변 신고" }).first().click();
+        await reasons.getByText("스팸·광고").click();
+        await reasons.getByRole("button", { name: "다음" }).click();
+        await review.waitFor();
+        await dispatch("BACK");
+        await review.waitFor({ state: "detached" });
+        assert.equal(await reasons.count(), 1);
+        await dispatch("BACK");
+        await reasons.waitFor({ state: "detached" });
         await page.getByRole("button", { name: "단축어 열기" }).click();
         await page.getByRole("option", { name: /시계를 고친다/ }).click();
         assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");

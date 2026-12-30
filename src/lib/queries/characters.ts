@@ -524,6 +524,7 @@ export async function getCharacter(id: string) {
   const [row] = await db
     .select({
       character: characters,
+      tags: tagNames,
       likeCount: publicLikeCount,
       creator: { id: user.id, name: user.name, image: user.image },
       category: { id: categories.id, name: categories.name },
@@ -533,13 +534,7 @@ export async function getCharacter(id: string) {
     .leftJoin(categories, eq(categories.id, characters.categoryId))
     .where(eq(characters.id, id));
   if (!row) return null;
-  const tagRows = await db
-    .select({ name: tags.name })
-    .from(characterTags)
-    .innerJoin(tags, eq(tags.id, characterTags.tagId))
-    .where(eq(characterTags.characterId, id))
-    .orderBy(characterTags.sortOrder);
-  return { ...row.character, likeCount: row.likeCount, creator: row.creator, category: row.category?.id ? row.category : null, tags: tagRows.map((t) => t.name) };
+  return { ...row.character, likeCount: row.likeCount, creator: row.creator, category: row.category?.id ? row.category : null, tags: row.tags };
 }
 
 export type CharacterWithMeta = NonNullable<Awaited<ReturnType<typeof getCharacter>>>;

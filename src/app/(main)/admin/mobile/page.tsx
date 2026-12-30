@@ -1,3 +1,4 @@
+import { AdminSubmit } from "@/components/admin/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { randomUUID } from "node:crypto";
@@ -200,7 +201,7 @@ async function Panel({ params }: { params: Params }) {
               ))}
             </div>
             <input className={field} required name="reason" maxLength={150} placeholder="변경 사유" />
-            <button className={button}>설정 저장</button>
+            <AdminSubmit className={button}>설정 저장</AdminSubmit>
           </form>
         ))}
       </div>
@@ -245,7 +246,7 @@ async function Panel({ params }: { params: Params }) {
                   <input name="stopped" type="checkbox" defaultChecked={row?.stopped} /> 새 호출 중단
                 </label>
                 <input name="reason" required className={field} maxLength={150} placeholder="변경 사유" />
-                <button className={button}>한도와 중단 상태 저장</button>
+                <AdminSubmit className={button}>한도와 중단 상태 저장</AdminSubmit>
               </>
             )}
           </form>
@@ -285,7 +286,7 @@ async function Panel({ params }: { params: Params }) {
         <form action={queue.bind(null, draft.data, preview.proof)} className={card}>
           <p>(광고) 아른 · {labels[draft.data.kind]} 소식이 있어요. 설정에서 무료 수신거부</p>
           <p>예상 {preview.eligible.length}명 · 전달 직전 차단과 시간 및 횟수 제한을 다시 확인해요.</p>
-          <button className={button}>발송 예약</button>
+          <AdminSubmit className={button}>발송 예약</AdminSubmit>
         </form>
       ) : query.kind ? (
         <p>추천 작품과 시각을 확인해 주세요. 야간 지정은 이벤트만 가능해요.</p>
@@ -297,7 +298,7 @@ async function Panel({ params }: { params: Params }) {
       ))}
       {process.env.NODE_ENV !== "production" && (
         <form action={tick}>
-          <button className={button}>지금 대기 건 재검사</button>
+          <AdminSubmit className={button}>지금 대기 건 재검사</AdminSubmit>
         </form>
       )}
     </>

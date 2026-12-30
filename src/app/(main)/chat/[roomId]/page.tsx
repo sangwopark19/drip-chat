@@ -81,21 +81,20 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     // 세계관 로어북도 적용 개수에 함께 세므로 개수만 쓴다(세계관 글·로어북 내용은 화면에 내려보내지 않는다).
     loadLinkedWorld(character),
   ]);
-  // 광고 전환 '첫 대화'용. 광고 설정이 있는 빌드에서만, 이 방에 보낸 메시지가 없을 때 다른 방까지 확인한다.
-  const firstChat =
-    adsConfig() !== null && !hideContent && !rows.some((m) => m.role === "user") && !(await hasSentMessage(current.id));
-  // 캐릭터 그림을 참조로 그리면 참조 편집 가격을 보여 준다 (장면 이미지 라우트의 차감과 같은 규칙).
-  const editCost = sceneModel.model ? await referenceEditCost(character, sceneModel.explicit) : null;
-
   const generationIds = [...new Set(rows.flatMap((m) => m.attachments.map((a) => a.generationId)))].filter((id) =>
     /^[0-9a-f-]{36}$/i.test(id),
   );
-  const imageRatings = generationIds.length
-    ? await db
+  const checkFirst = adsConfig() !== null && !hideContent && !rows.some(m => m.role === "user");
+  const [hasSent, editCost, imageRatings] = await Promise.all([
+    checkFirst ? hasSentMessage(current.id) : false,
+    sceneModel.model ? referenceEditCost(character, sceneModel.explicit) : null,
+    generationIds.length ? db
         .select({ id: imageGenerations.id, rating: imageGenerations.rating, feedback: imageGenerations.feedback })
         .from(imageGenerations)
         .where(inArray(imageGenerations.id, generationIds))
-    : [];
+      : [],
+  ]);
+  const firstChat = checkFirst && !hasSent;
 
   const scenario = roomScenario(character, room);
   const names = { user: persona.name, char: character.name };

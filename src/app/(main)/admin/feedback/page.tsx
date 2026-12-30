@@ -6,6 +6,7 @@ import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, Filter
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { feedbackReasonLabel } from "@/lib/actions/admin-options";
 import { adminFeedback, FEEDBACK_PERIODS, param, parsePage, pick, type FeedbackPeriod } from "@/lib/queries/admin";
+import { talkOpinionReport } from "@/lib/queries/return-report";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "답변 평가" };
@@ -29,7 +30,7 @@ async function Feedback({ searchParams }: { searchParams: PageProps<"/admin/feed
   const period = pick(sp.period, FEEDBACK_PERIODS, "30");
   const model = param(sp.model, 200);
   const page = parsePage(sp.page);
-  const { byModel, reasons, recent } = await adminFeedback({ period, model, page });
+  const [{ byModel, reasons, recent }, opinions] = await Promise.all([adminFeedback({ period, model, page }), talkOpinionReport(period)]);
 
   const href = (patch: { period?: FeedbackPeriod; model?: string; page?: number }) => {
     const p = patch.period ?? period;
@@ -41,6 +42,37 @@ async function Feedback({ searchParams }: { searchParams: PageProps<"/admin/feed
   return (
     <>
       <FilterChips items={FEEDBACK_PERIODS.map((p) => ({ label: PERIOD_LABEL[p], href: href({ period: p }), active: p === period }))} />
+
+      <AdminSection title="오늘 대화 의견" description="무료 답변을 다 쓴 화면에서 고른 횟수">
+        {opinions.length === 0 ? (
+          <EmptyState>아직 없어요</EmptyState>
+        ) : (
+          <TableFrame>
+            <Table className="min-w-[620px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">모델</TableHead>
+                  <TableHead className="text-right">좋았어요</TableHead>
+                  <TableHead className="text-right">아쉬웠어요</TableHead>
+                  <TableHead className="pr-4">아쉬운 점</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {opinions.map((o) => (
+                  <TableRow key={o.modelId || "none"} className="align-top">
+                    <TableCell className="px-4 font-medium">{o.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{num(o.good)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{num(o.bad)}</TableCell>
+                    <TableCell className="whitespace-normal pr-4 text-xs text-muted-foreground">
+                      {o.reasons.map((r) => `${feedbackReasonLabel(r.reason)} ${num(r.count)}`).join(" · ") || "-"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        )}
+      </AdminSection>
 
       <AdminSection title="모델별 평가" description="모델 이름을 누르면 그 모델의 아쉬워요만 볼 수 있어요.">
         {byModel.length === 0 ? (

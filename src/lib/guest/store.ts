@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, chatRooms, guestChats, messages, user } from "@/db/schema";
@@ -10,8 +10,9 @@ import { readWork } from "@/lib/access/works";
 import { openingUnlocks } from "@/lib/chat/opening-unlocks";
 import { isSuspended } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
-import { listableWhere } from "@/lib/queries/characters";
-import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, sceneStart, type AdScene, type GuestView } from "./scenes";
+import { faceImageUrl, listableWhere } from "@/lib/queries/characters";
+import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
+import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, sceneStart, trialPath, type AdScene, type GuestView } from "./scenes";
 
 export const GUEST_COOKIE = "areun-guest";
 export const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -37,7 +38,7 @@ function left(rows: Pick<Trial, "turns">[]) {
 function toView(row: Trial, rows: Pick<Trial, "turns">[]): GuestView {
   return {
     id: row.id, work: row.characterId, scene: row.scene, left: left(rows),
-    turns: row.turns.map(({ text, answer }) => ({ text, answer })),
+    turns: row.turns.map(({ text, answer, adult }) => ({ text, answer, ...(adult && { adult }) })),
   };
 }
 
@@ -50,7 +51,19 @@ export async function guestState(token: string | undefined, workId: string): Pro
   return { view: row ? toView(row, rows) : null, left: left(rows) };
 }
 
-/** 이어가기 번호는 이 브라우저가 시작한 체험에만 보여 준다. */
+/** 홈에서 이어 갈 가장 최근 체험. 지금도 공개 목록에 있는 작품만 보여 주고 대화 내용은 돌려주지 않는다. */
+export async function guestResume(token: string | undefined) {
+  if (!token) return null;
+  const rows = await db.select({
+    turns: guestChats.turns, scene: guestChats.scene, expiresAt: guestChats.expiresAt,
+    work: characters.id, name: characters.name, imageUrl: faceImageUrl, open: sql<boolean>`${listableWhere(null)}`,
+  }).from(guestChats).leftJoin(characters, eq(characters.id, guestChats.characterId))
+    .where(live(ownedBy(token))).orderBy(desc(guestChats.expiresAt));
+  const row = rows.find(r => r.turns.length && r.open && r.work);
+  return row ? { path: trialPath(row.work!, sceneStart(row.scene)), name: row.name!, imageUrl: row.imageUrl, left: left(rows) } : null;
+}
+
+/** 이어받기 표와 이어가기 번호는 이 브라우저가 시작한 체험에만 준다. */
 export async function ownsGuest(token: string | undefined, id: string) {
   if (!token) return false;
   const rows = await db.select({ id: guestChats.id }).from(guestChats).where(live(and(ownedBy(token), eq(guestChats.id, id))));
@@ -64,7 +77,24 @@ export async function guestWork(id: string) {
   return row ?? null;
 }
 
-// URL에는 조회·이관 권한이 없는 번호만 넣는다. 외부 브라우저에서는 원래 브라우저에서 본 번호가 추가로 필요하다.
+const passSignature = (id: string, expires: string, secret: string) =>
+  createHmac("sha256", secret).update(`guest-pass:${id}:${expires}`).digest();
+
+/** 이 체험 하나만 옮길 수 있는 표. 로그인 권한은 없고, 옮긴 뒤에는 enterTrialRoom이 다른 계정을 막는다. */
+export function guestPass(id: string, secret: string, now = Date.now()) {
+  const expires = (Math.floor(now / 1000) + GUEST_PASS_TTL).toString(36);
+  return expires + "." + passSignature(id, expires, secret).toString("base64url");
+}
+
+/** 표가 이 체험의 것이고 만료 전이면 발급한 시각을 돌려준다. */
+export function guestPassIssued(id: string, pass: string | undefined, secret: string, now = Date.now()) {
+  const [, expires, signature] = GUEST_PASS_FORMAT.exec(pass ?? "") ?? [];
+  if (!expires || !timingSafeEqual(Buffer.from(signature, "base64url"), passSignature(id, expires, secret))) return null;
+  const until = parseInt(expires, 36) * 1000;
+  return until > now ? new Date(until - GUEST_PASS_TTL * 1000) : null;
+}
+
+/** 표 없이 다른 브라우저로 옮겼거나 표가 만료됐을 때 쓰는 예비 번호. 원래 브라우저에서만 볼 수 있고 주소에는 넣지 않는다. */
 export function recoveryCode(id: string, secret: string) {
   const value = createHmac("sha256", secret).update("guest-transfer:" + id).digest().readUInt32BE();
   return String(value % 100_000_000).padStart(8, "0");
@@ -102,7 +132,10 @@ export async function reserveTurn(token: string, { id, work, scene }: Pick<Guest
     if (started || row.turns.length !== expected || (expected && scene !== row.scene) || row.ownerHash !== trialKey(token, work, scene))
       return { error: "changed" } as const;
     const pending = randomUUID();
-    await tx.update(guestChats).set({ pending: null, pendingUntil: null }).where(live(ownedBy(token)));
+    // 다른 작품에 만료된 예약이 있을 때만 정리한다. 현재 행은 아래에서 바로 교체한다.
+    if (rows.some(r => r.id !== id && r.pending)) {
+      await tx.update(guestChats).set({ pending: null, pendingUntil: null }).where(live(ownedBy(token)));
+    }
     await tx.update(guestChats).set({ scene, pending, pendingUntil: new Date(Date.now() + 90_000) }).where(eq(guestChats.id, id));
     return { pending, turns: row.turns } as const;
   });
@@ -189,7 +222,8 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
     }
     // 광고 도입은 별도 앱 심사 전이므로 웹에서만 연다. 작품의 시작 설정은 회원이 새로 연 방과 같은 기준을 쓴다.
     const approved = ad ? null : await readWork(tx, uid, work.id);
-    await classifyRoom(tx, room.id, false, approved?.scenes.some(s => s.key === start.id) ? start.id : undefined);
+    // 성인 인증을 안내한 장면이 있는 대화는 앱에서 열지 않는다.
+    await classifyRoom(tx, room.id, turns.some(turn => turn.adult), approved?.scenes.some(s => s.key === start.id) ? start.id : undefined);
     if (guest) await tx.update(guestChats).set({ roomId: room.id, turns: [], pending: null, pendingUntil: null })
       .where(eq(guestChats.id, guest.id));
     const membership = guest && turns.length

@@ -279,7 +279,7 @@ const workColumns = {
     from jsonb_array_elements(${workVersions.source}->'scenarios') with ordinality a(s,n)), '[]'::jsonb)`,
 };
 
-function displayWork(w: { title: string; description: string; scenes: { key: string; label: string }[] }) {
+export function displayWork(w: { title: string; description: string; scenes: { key: string; label: string }[] }) {
   return [w.title, w.description, ...w.scenes.flatMap((s) => [s.key, s.label])].every(
     (t) => typeof t === "string" && plainText(t),
   );

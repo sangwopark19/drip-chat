@@ -1,7 +1,7 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { analyticsScope } from "@/lib/analytics/audience";
+import { analyticsScope, readerAccounts } from "@/lib/analytics/audience";
 import { GUEST_LIMIT } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay } from "@/lib/points";
@@ -28,15 +28,7 @@ const weekOf = (at: SQL) => sql`to_char(date_trunc('week', ${at} at time zone 'A
 function audience(since: Date, until: Date) {
   return sql`
     ${analyticsScope({ readers: true })},
-    makers as (
-      select creator_id as id from characters
-      union select id from "user" where founding_status <> ''
-      union select granted_user_id from beta_creator_recipients where granted_user_id is not null
-    ), readers as (
-      select u.id, u.created_at from "user" u where u.role = 'user'
-        and not exists(select 1 from internal_users i where i.id = u.id)
-        and not exists(select 1 from makers m where m.id = u.id)
-    ), maker_visitors as (
+    ${readerAccounts}, maker_visitors as (
       select distinct s.visitor_id from analytics_sessions s join makers m on m.id = s.user_id where s.visitor_id is not null
     ), seen as (
       -- 자정을 넘겨 이어진 방문의 행동도 찾도록 하루 앞서 시작한 방문까지 읽는다.

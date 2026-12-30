@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import type { authBrowser } from "@/components/auth/auth-entry";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ArrowUp, ChevronLeft, Crown, Loader2, Send, X } from "lucide-react";
 import { PosterImage } from "@/components/character/poster-image";
@@ -8,18 +10,24 @@ import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { withNext } from "@/components/auth/safe-next";
 import { elapsedMs, nowMs, whenVisible } from "@/lib/analytics/visible";
 import { trackEvent } from "@/lib/analytics/track";
+import { adultCheckPath } from "@/lib/adult-entry";
 import { speakerResolver } from "@/lib/cast-format";
 import { segmentReply } from "@/lib/chat-segments";
-import { GUEST_LIMIT, GUEST_TEXT_MAX, guestName, guestPath, isScene, type GuestView } from "@/lib/guest/scenes";
+import { GUEST_TEXT_MAX, guestName, guestPath, isScene, type GuestView } from "@/lib/guest/scenes";
 import type { trialStage } from "@/lib/guest/stage";
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { guestEntry } from "./guest-entry";
+import { GuestRequestError, requestGuest, submitGuestTurn } from "./guest-request";
 import { MessageBody } from "./message-body";
 import { ReplySegments, type ResolveSpeaker, type SpeakerInfo } from "./reply-segments";
 
+// 첫 화면에서는 인증 모듈을 내려받지 않는다.
+const SocialAuth = dynamic(() => import("@/components/auth/social-auth").then(m => m.SocialAuth));
+
 type Props = {
+  kakao: { browser: ReturnType<typeof authBrowser>; authOrigin?: string } | null;
   /** 광고 도입 이름 또는 작품의 시작 설정 ID. 하던 대화가 있으면 그 대화의 장면이다. */
   scene: string;
   stage: ReturnType<typeof trialStage>;
@@ -31,15 +39,6 @@ type Props = {
   signupBonus: boolean;
 };
 
-async function request(body: object): Promise<GuestView> {
-  const response = await fetch("/api/chat/guest", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  return data.view;
-}
-
 function Answer({ text, main, resolve }: { text: string; main: SpeakerInfo; resolve: ResolveSpeaker }) {
   const segments = useMemo(() => segmentReply(text, { source: "assistant", speakers: [] }) ?? [], [text]);
   return <ReplySegments segments={segments} character={main} resolveSpeaker={resolve} textClassName="leading-7" />;
@@ -48,12 +47,28 @@ function Answer({ text, main, resolve }: { text: string; main: SpeakerInfo; reso
 /** 가입 권유는 남은 횟수가 이만큼일 때 한 번만 끼워 넣는다. 답장하거나 닫으면 사라진다. */
 const NUDGE_LEFT = 2;
 
-export function GuestChat({ scene, stage, initial, left: available, start, signupBonus }: Props) {
+function ReplyProgress({ speaker }: { speaker: string }) {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaiting(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" />
+      {waiting ? "답장이 조금 늦어지고 있어요. 다시 보내지 않아도 돼요." : speaker + "답장을 쓰고 있어요"}
+    </p>
+  );
+}
+
+export function GuestChat({ kakao, scene, stage, initial, left: available, start, signupBonus }: Props) {
   const { id: work, name, cover, creator, main, speaks } = stage;
   const [view, setView] = useState(initial);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; reload: boolean } | null>(null);
+  /** 입력창 대신 성인 인증 안내를 보여 주는지. 안내가 붙은 답변을 받은 채 새로고침해도 다시 보여 준다. */
+  const [gated, setGated] = useState(Boolean(initial?.turns.at(-1)?.adult));
   const [nudged, setNudged] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const choices = useRef<HTMLDivElement>(null);
@@ -78,10 +93,12 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
   const short = variant === "short";
   const showChoices = !count && !sending && !draft;
   const done = left <= 0;
-  const nudge = left === NUDGE_LEFT && Boolean(count) && !sending && !nudged;
+  const nudge = left === NUDGE_LEFT && Boolean(count) && !sending && !nudged && !gated;
   const next = view && (count || ad) ? guestPath(view.id) : start;
   const signup = withNext("/signup", next);
   const login = withNext("/login", next);
+  // 나눈 대화가 있으면 저장한 뒤, 없으면 바로 성인 인증 화면을 연다.
+  const adultNext = view && (count || ad) ? guestPath(view.id, true) : adultCheckPath(start);
   const resolve = useMemo<ResolveSpeaker>(() => {
     const speaker = speakerResolver({ mainName: name, userName: guestName(scene), cast: [], images: [] });
     return value => {
@@ -160,9 +177,9 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
     if (!count) trackEvent("guest_first_send", { suggested });
     setSending(text);
     setDraft("");
-    setError("");
+    setError(null);
     try {
-      const session = view ?? await request({ work, scene });
+      const session = view ?? await requestGuest({ work, scene });
       // 다른 탭에서 먼저 시작한 대화가 다른 장면이면 그 장면으로 화면을 다시 만든다.
       if (session.turns.length && session.scene !== scene && !(ad && isScene(session.scene))) return location.reload();
       setView(session);
@@ -171,18 +188,33 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
         setDraft(text);
         return;
       }
-      const updated = await request({
-        work, id: session.id, expected: count, scene: count ? session.scene : scene, text,
-        visit: window.__dripAnalytics?.visit?.(),
-      });
+      const { view: updated, outcome } = await submitGuestTurn(
+        session, count ? session.scene : scene, text, window.__dripAnalytics?.visit?.(),
+      );
       setView(updated);
+      if (outcome === "changed") {
+        submitted.current.delete(count + 1);
+        setDraft(text);
+        setError({ message: "다른 화면에서 받은 답변을 불러왔어요. 작성한 답장을 확인해 주세요.", reload: false });
+        return;
+      }
       if (updated.turns.length === 1) trackEvent("guest_first_reply");
       if (updated.left === 0) trackEvent("guest_signup_prompt");
+      if (updated.turns.at(-1)?.adult) {
+        trackEvent("guest_adult_gate", { turn: updated.turns.length });
+        setGated(true);
+      }
     } catch (e) {
       submitted.current.delete(count + 1);
-      trackEvent("guest_submit_error", { turn: count + 1 });
       setDraft(text);
-      setError(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : "연결이 끊겼어요. 새로고침해서 마지막 답변을 확인해 주세요.");
+      if (e instanceof GuestRequestError && e.adult) {
+        trackEvent("guest_adult_gate", { turn: count + 1 });
+        return setGated(true);
+      }
+      const status = e instanceof GuestRequestError ? e.status : 0;
+      trackEvent("guest_submit_error", { turn: count + 1, status });
+      const message = e instanceof GuestRequestError && e.message ? e.message : "연결이 끊겼어요. 작성한 답장은 남아 있어요.";
+      setError({ message, reload: status === 403 || status === 409 });
     } finally {
       locked.current = false;
       setSending("");
@@ -215,10 +247,10 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
             <p className="text-xs text-muted-foreground [@container(height<26rem)]:hidden">제작자 {creator}</p>
           </div>
           <span className="mr-2 text-sm font-medium text-primary" aria-live="polite">
-            {short ? "가입 없이 " + GUEST_LIMIT + "회 무료" : done ? "무료 대화 완료" : "무료 답변 " + left + "회 남음"}
+            {short && !done ? "가입 없이 AI 대화 " + left + "회" : done ? "무료 대화 완료" : "무료 답변 " + left + "회 남음"}
           </span>
         </header>
-        {/* 쇼츠에서는 남은 높이에 따라 표지, 지문 순으로 접어 마지막 대사를 먼저 보여 준다. */}
+        {/* 광고 첫 화면에서는 남은 높이에 따라 표지, 지문 순으로 접어 마지막 대사를 먼저 보여 준다. */}
         <div ref={scroll} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", short && "[container-type:size]")}>
           <div className={cn("mx-auto max-w-xl text-[15px] leading-relaxed break-words",
             short ? "flex h-full max-h-[38rem] flex-col gap-3 p-4 [@container(height<10rem)]:gap-1 [@container(height<10rem)]:p-2 [@container(height<7rem)]:justify-center-safe" : "space-y-5 px-5 py-5")}>
@@ -230,8 +262,8 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
               <PosterImage src={cover} priority />
             </div>
             {ad ? <>
-            <p className={short ? "break-keep font-semibold [@container(height<7rem)]:hidden [@container(height<10rem)]:text-sm" : "break-keep font-serif leading-7 text-muted-foreground"}>{ad.situation}</p>
-            <div className="flex items-start gap-2.5">
+            <p className={short ? "shrink-0 break-keep font-semibold [@container(height<7rem)]:hidden [@container(height<10rem)]:text-sm" : "break-keep font-serif leading-7 text-muted-foreground"}>{ad.situation}</p>
+            <div className="flex shrink-0 items-start gap-2.5">
               <AvatarImg className="size-9 object-top" src={cover} name={name} />
               <p ref={el => { firstLine.current = el; }} className={cn("whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3 font-medium",
                 short && "[@container(height<10rem)]:px-3 [@container(height<10rem)]:py-1 [@container(height<10rem)]:leading-5")}>{ad.firstMessage}</p>
@@ -252,7 +284,7 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
               ))}
               {sending && <>
                 <div className={bubble}>{mine(sending)}</div>
-                <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{speaks && withJosa(name, "이") + " "}답장을 쓰고 있어요</p>
+                <ReplyProgress speaker={speaks ? withJosa(name, "이") + " " : ""} />
               </>}
             </div>
             {/* 작품의 첫 장면은 길다. 대화방처럼 장면을 읽은 자리에서 첫 답장을 고르게 한다. */}
@@ -274,12 +306,38 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
         <div className={cn("shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]",
           "max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain",
           short && "[@container(height<26rem)]:pt-2", done && "border-primary/15 bg-linear-to-b from-primary/5 to-background")}>
-          {done ? (
+          {gated ? (
+            <div ref={prompt} role="alert" className="mx-auto max-w-md text-center break-keep">
+              <h2 className="flex items-center justify-center gap-2 text-lg font-bold tracking-tight [@container(height<26rem)]:text-base">
+                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-red-600 bg-white text-xs font-black text-black">19</span>
+                여기부터는 성인 인증이 필요해요
+              </h2>
+              <p className="mt-1 text-balance text-sm text-muted-foreground">
+                가입하고 휴대폰으로 만 19세 이상인지 확인하면 성인 작품을 볼 수 있어요.{Boolean(count) && " 지금까지 나눈 대화도 저장돼요."}
+              </p>
+              {signupBonus && (
+                <p className="mt-2 text-sm [@container(height<26rem)]:hidden">
+                  <strong className="text-primary">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
+                  <span className="text-xs text-muted-foreground"> · {SIGNUP_BONUS_DAYS}일간 사용</span>
+                </p>
+              )}
+              <a href={withNext("/signup", adultNext)} onClick={() => trackEvent("guest_early_entry", { place: "adult", target: "signup" })}
+                className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2">
+                가입하고 성인 인증하기<ArrowRight aria-hidden className="size-4" />
+              </a>
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-x-5 text-sm">
+                {!done && <button type="button" onClick={() => { setGated(false); requestAnimationFrame(() => input.current?.focus()); }}
+                  className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">다른 말로 이어가기</button>}
+                <a href={withNext("/login", adultNext)} onClick={() => trackEvent("guest_early_entry", { place: "adult", target: "login" })}
+                  className="inline-flex min-h-11 items-center text-muted-foreground underline underline-offset-4">로그인</a>
+              </div>
+            </div>
+          ) : done ? (
             <div ref={prompt} className="mx-auto max-w-md text-center break-keep">
               <h2 className="text-lg font-bold tracking-tight [@container(height<26rem)]:text-base" aria-live="polite">
-                {!count ? "무료 대화를 모두 썼어요" : speaks ? name + "에게 다음 답장을 보내볼까요?" : "다음 이야기를 이어가 볼까요?"}
+                {!count ? "무료 대화를 모두 썼어요" : ad || speaks ? name + "에게 다음 답장을 보내볼까요?" : "다음 이야기를 이어가 볼까요?"}
               </h2>
-              <p className="mt-1 text-sm text-muted-foreground">{count ? "가입하면 지금까지 나눈 대화가 그대로 저장돼요." : "가입하면 이 장면으로 바로 대화를 시작해요."}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{count ? "가입하거나 로그인하면 지금까지 나눈 대화가 저장돼요." : "가입하면 이 장면으로 바로 대화를 시작해요."}</p>
               {signupBonus && (
                 <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1 text-sm [@container(height<26rem)]:mt-1">
                   <Crown aria-hidden className="size-4 text-primary" />
@@ -287,24 +345,36 @@ export function GuestChat({ scene, stage, initial, left: available, start, signu
                   <span className="text-xs text-muted-foreground">· {SIGNUP_BONUS_DAYS}일간 사용</span>
                 </p>
               )}
-              <a href={signup} onClick={() => trackEvent("guest_auth_entry", { target: "signup" })}
-                className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2">
-                {count ? "가입하고 이어서 대화하기" : "가입하고 대화 시작하기"} <ArrowRight aria-hidden className="size-4" />
-              </a>
-              <a href={login} onClick={() => trackEvent("guest_auth_entry", { target: "login" })}
-                className="inline-flex min-h-11 items-center gap-1.5 px-3 text-sm text-muted-foreground">
-                이미 계정이 있나요? <span className="font-semibold text-foreground underline underline-offset-4">로그인</span>
-              </a>
+              {kakao && (
+                <div className="mt-3">
+                  <SocialAuth mode="guest" next={next} providers={{ kakao: true, google: false, apple: false }}
+                    browser={kakao.browser} authOrigin={kakao.authOrigin} />
+                </div>
+              )}
+              <div className={kakao ? "mt-1 flex flex-wrap items-center justify-center gap-x-5 text-sm" : undefined}>
+                <a href={signup} onClick={() => trackEvent("guest_auth_entry", { target: "signup" })}
+                  className={kakao ? "inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
+                    : "mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2"}>
+                  {kakao ? "다른 방법으로 가입" : count ? "가입하고 이어서 대화하기" : "가입하고 대화 시작하기"}
+                  {!kakao && <ArrowRight aria-hidden className="size-4" />}
+                </a>
+                <a href={login} onClick={() => trackEvent("guest_auth_entry", { target: "login" })}
+                  className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-muted-foreground">
+                  {!kakao && "이미 계정이 있나요?"} <span className="font-semibold text-foreground underline underline-offset-4">로그인</span>
+                </a>
+              </div>
             </div>
           ) : (
             <>
-              {error && <p role="alert" className="mb-2 text-sm text-destructive">{error} <button className="underline" onClick={() => location.reload()}>새로고침</button></p>}
+              {error && <p role="alert" className="mb-2 text-sm text-destructive">{error.message} {error.reload
+                ? <button type="button" className="underline" onClick={() => location.reload()}>새로고침</button>
+                : <button type="button" className="underline" onClick={() => { setError(null); input.current?.focus(); }}>답장 수정</button>}</p>}
               {showChoices && short && <p className="mb-2 text-center text-xs text-muted-foreground [@container(height<26rem)]:mb-1">답장을 고르면 바로 전송돼요</p>}
               {ad && replies}
               <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); void send(draft); }}>
                 <textarea ref={input} aria-label="메시지" rows={1} maxLength={GUEST_TEXT_MAX} placeholder={speaks ? name + "에게 답장하기" : "답장 쓰기"}
                   className="max-h-28 min-h-12 flex-1 resize-none rounded-2xl bg-muted px-4 py-3 text-base [field-sizing:content] min-w-0"
-                  readOnly={Boolean(sending)} value={draft} onChange={e => setDraft(e.target.value)}
+                  readOnly={Boolean(sending)} value={draft} onChange={e => { setDraft(e.target.value); setError(null); }}
                   onKeyDown={e => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault(); void send(draft);

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { adDailyCosts } from "@/db/schema";
 import { creativeKeys, type Creative } from "@/lib/ads/creatives";
+import { withCreativeCosts } from "@/lib/ads/metrics";
 import { AD_WORK } from "@/lib/guest/scenes";
 import { adAttribution } from "./ad-attribution";
 
@@ -25,12 +26,19 @@ export const TRIAL_LAUNCH = "2026-12-21T17:02:22+09:00";
  * 체험 유입은 같은 브라우저를 단계당 한 번만, 전체 가입·결제는 계정과 주문으로 센다.
  * 외부 인증 화면은 새 광고 방문이 아니다. 이관이 확인되면 원래 방문과 계정을 연결한다.
  */
-export async function creativeFunnel(since: Date, from: string, today: string): Promise<CreativeReport[]> {
+export async function creativeFunnel(since: Date, from: string, today: string,
+  savedCosts?: (typeof adDailyCosts.$inferSelect)[]): Promise<CreativeReport[]> {
   await connection();
-  const [costs, result] = await Promise.all([
-    db.select()
-      .from(adDailyCosts).where(and(gte(adDailyCosts.day, from), lte(adDailyCosts.day, today))),
-    db.execute(sql`
+  const [costs, counts] = await Promise.all([
+    savedCosts ?? db.select().from(adDailyCosts).where(and(gte(adDailyCosts.day, from), lte(adDailyCosts.day, today))),
+    creativeCounts(since),
+  ]);
+  return withCreativeCosts(counts, costs);
+}
+
+export async function creativeCounts(since: Date): Promise<CreativeCounts[]> {
+  await connection();
+  const result = await db.execute(sql`
       with ${adAttribution(since)}, landings as (
         select * from visits where creative <> '' and landing_path = ${"/character/" + AD_WORK}
       ), totals as (
@@ -103,18 +111,11 @@ export async function creativeFunnel(since: Date, from: string, today: string): 
         coalesce(m.signups, 0) signups, coalesce(m.first_payers, 0) as "firstPayers",
         coalesce(t.first_charges, 0) as "firstCharges", coalesce(t.payers, 0) payers, coalesce(t.revenue, 0) revenue
       from stages s left join joined j using (creative) left join totals t using (creative) left join members m using (creative)
-    `),
-  ]);
+  `);
   const rows = (Array.isArray(result) ? result : (result as { rows: CreativeCounts[] }).rows) as CreativeCounts[];
   return creativeKeys.map(creative => {
     const row = rows.find(r => r.creative === creative);
-    const spend = costs.filter(c => c.creative === creative);
-    return {
-      ...(row ?? { creative, visitors: 0, entries: 0, started: 0, completed: 0, joined: 0,
-        earlyJoined: 0, resumed: 0, converted: 0, paidAfterResume: 0, signups: 0, firstPayers: 0, firstCharges: 0, payers: 0, revenue: 0, visitDays: [] }),
-      originals: Object.fromEntries(spend.map(c => [c.day, c.reportedAmount])),
-      fixedDays: spend.filter(c => c.fixed).map(c => c.day),
-      costs: Object.fromEntries(spend.map(c => [c.day, c.amount])),
-    };
+    return row ?? { creative, visitors: 0, entries: 0, started: 0, completed: 0, joined: 0,
+        earlyJoined: 0, resumed: 0, converted: 0, paidAfterResume: 0, signups: 0, firstPayers: 0, firstCharges: 0, payers: 0, revenue: 0, visitDays: [] };
   });
 }

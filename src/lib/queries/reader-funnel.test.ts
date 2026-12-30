@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, closeDb, getDb } from "@/db";
 import {
   aiUsage, analyticsEvents, analyticsSessions, characters, chatRooms,
   coupons, couponRedemptions, creatorEarnings, messages, orders, pointTransactions, pointLots, starTransactions, user,
 } from "@/db/schema";
 import { countSocialReturn } from "@/lib/analytics/callback-count";
-import { readerFunnel } from "./reader-funnel";
+import { readerCohortQuery, readerFunnel } from "./reader-funnel";
 
 delete process.env.DATABASE_URL;
 process.env.PGLITE_DIR = "memory://";
@@ -92,7 +92,15 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   await event("switch","guest_first_send",22.4, "/", { suggested: true });
   await event("switch","guest_reply_visible",22.5, "/", { turn: 1, ms: 800 });
   await event("switch","guest_join_error",23.01,"/chat/guest",{ reason: "code" });
+  await event("switch","guest_code_copy",22.95,"/signup",{ copied: true });
   await event("switch","guest_join_code",23.05);
+  await event("switch","guest_join_pass",23.06,"/chat/guest",{ membership: "new" });
+  await event("switch","room_free_visible",23.4,"/chat/" + target,{ kind: "use", first: true });
+  await event("switch","room_free_select",23.45,"/chat/" + target,{ first: true });
+  await event("share","room_free_select",44.6,"/chat/" + copy,{ first: true });
+  await event("switch","room_checkout_close",23.71,"/chat/" + target,{ step: "consent" });
+  await event("switch","store_checkout_close",24.25,"/store",{ step: "coupon", fromRoom: true });
+  await event("share","store_checkout_close",44.13,"/store",{ step: "ready", test: true });
   await event("switch","room_offer_later",23.6,"/chat/" + target);
   await event("switch","room_defer_reason",23.61,"/chat/" + target,{reason:"method"});
   await event("switch","room_defer_reason",23.62,"/chat/" + target,{reason:"method"});
@@ -183,6 +191,9 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   const a = data.actions;
   assert.deepEqual([a.storeVisible,a.linked,a.linkedVisible,a.linkedProduct,a.linkedConsent,a.linkedReady,a.linkedBack], [2,1,1,1,0,1,1]);
   assert.deepEqual([a.storeCouponUnclear,a.storePrice,a.storeReady,a.roomReady], [1,0,1,1]);
+  assert.deepEqual([v.passed, v.fresh], [1,1]);
+  assert.deepEqual([v.codeCopied, a.freeShown, a.freeSelected, a.afterFree], [1,1,2,1], "답변을 못 받은 전환을 구분한다");
+  assert.deepEqual([a.closed,a.closeConsent,a.closeCoupon,a.closeReady,a.closeError], [1,1,1,0,0]);
   assert.deepEqual([a.later,a.method,a.price,a.freeOnly],[1,1,0,0]);
   assert.deepEqual([a.roomCouponVisible,a.roomVerify,a.roomCouponError,a.storeCouponVisible,
     a.storeAttempt,a.storeRegistered,a.storeProduct,a.storeConsent],[1,1,0,1,1,1,1,0]);
@@ -213,4 +224,26 @@ test("첫 화면 조작만 남긴 수집기는 방문과 첫 조작에서 함께
   ].map((e, i) => ({ ...e, id: "scope" + i, type: "event", createdAt: at(2001.1) })));
   const v = (await readerFunnel(from, at(2024))).entries.find(e => e.dimension === "total")!;
   assert.deepEqual([v.browsers, v.interaction, v.send], [3, 2, 1]);
+});
+
+test("독자 전환의 계정별 집계를 회원 수만큼 다시 실행하지 않는다", async t => {
+  t.mock.property(process, "env", {
+    ...process.env, ANALYTICS_INTERNAL_IPS: "203.0.113.1",
+    ANALYTICS_INTERNAL_USER_IDS: ["staff", ...Array.from({ length: 14 }, (_, i) => "internal" + i)].join(","),
+  });
+  await db.insert(user).values(Array.from({ length: 32 }, (_, i) => ({
+    id: "cohort-" + i, name: "회원", email: "cohort-" + i + "@example.invalid", createdAt: at(1),
+  })));
+  // 제외 목록의 크기에 따라 플래너가 다른 조인 순서를 고르더라도 전체 집계는 한 번만 수행해야 한다.
+  type Node = { "Subplan Name"?: string; "Actual Loops": number; Plans?: Node[] };
+  const result = await db.execute(sql`explain (analyze, timing off, format json) ${readerCohortQuery(start, until)}`) as unknown as { rows: { "QUERY PLAN": { Plan: Node }[] }[] };
+  const calls = new Map<string, number>();
+  function collect(node: Node) {
+    if (node["Subplan Name"]) calls.set(node["Subplan Name"], node["Actual Loops"]);
+    node.Plans?.forEach(collect);
+  }
+  collect(result.rows[0]["QUERY PLAN"][0].Plan);
+  for (const name of ["offers", "engaged", "first_room", "costs", "allocation", "before_signup"]) {
+    assert.ok((calls.get("CTE " + name) ?? Infinity) <= 1, name);
+  }
 });

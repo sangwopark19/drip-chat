@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { num } from "@/components/admin/format";
-import { EmptyState, TableFrame } from "@/components/admin/ui";
+import { EmptyState, FilterChips, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AnalyticsPeriod } from "@/lib/queries/analytics";
-import { cn } from "@/lib/utils";
 
 /*
  * 방문 분석 관리자 화면 공용 부품 (서버 컴포넌트).
@@ -12,33 +10,29 @@ import { cn } from "@/lib/utils";
 
 export const PERIOD_LABEL: Record<AnalyticsPeriod, string> = { "1": "오늘", "7": "최근 7일", "30": "최근 30일", "90": "최근 90일" };
 
-const TABS = [
-  { href: "/admin/analytics", label: "개요" },
+const MAIN = [
+  { href: "/admin/analytics", label: "한눈에 보기" },
+  { href: "/admin/analytics/ads", label: "광고비·가입" },
+] as const;
+/** 원인을 찾을 때만 여는 화면. 보고할 숫자는 한눈에 보기에서 읽는다. */
+const DETAILS = [
   { href: "/admin/analytics/weekly", label: "주간 사람 수" },
   { href: "/admin/analytics/readers", label: "독자 전환" },
-  { href: "/admin/analytics/ads", label: "광고 전환" },
+  { href: "/admin/analytics/return", label: "재방문" },
+  { href: "/admin/analytics/pages", label: "페이지·기기" },
   { href: "/admin/analytics/visitors", label: "방문자" },
   { href: "/admin/analytics/heatmap", label: "클릭 히트맵" },
 ] as const;
 
-export function AnalyticsTabs({ active }: { active: (typeof TABS)[number]["href"] }) {
-  return (
-    <nav aria-label="방문 분석 화면" className="grid grid-cols-2 gap-1 rounded-xl border border-border/70 bg-card p-1 sm:flex sm:self-start">
-      {TABS.map((tab) => (
-        <Link
-          key={tab.href}
-          href={tab.href}
-          aria-current={tab.href === active ? "page" : undefined}
-          className={cn(
-            "flex h-8 flex-1 items-center justify-center rounded-lg px-3 text-[13px] font-medium whitespace-nowrap transition-colors sm:flex-none",
-            tab.href === active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {tab.label}
-        </Link>
-      ))}
-    </nav>
-  );
+export function AnalyticsTabs({ active }: { active: (typeof MAIN | typeof DETAILS)[number]["href"] }) {
+  const detail = DETAILS.some(tab => tab.href === active);
+  return <div className="flex min-w-0 flex-col gap-4">
+    <FilterChips label="방문 분석 화면" variant="tabs" items={[
+      ...MAIN.map(tab => ({ ...tab, active: tab.href === active })),
+      { href: DETAILS[0].href, label: "상세 분석", active: detail },
+    ]} />
+    {detail && <FilterChips label="상세 분석 화면" variant="views" items={DETAILS.map(tab => ({ ...tab, active: tab.href === active }))} />}
+  </div>;
 }
 
 /** 3분 12초 / 48초 */

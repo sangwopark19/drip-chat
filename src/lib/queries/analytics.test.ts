@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
+import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { analyticsEvents, analyticsSessions, session, user } from "@/db/schema";
+import { analyticsEvents, analyticsSessions, orders, payoutRequests, refundRequests, reports as flags, session, user } from "@/db/schema";
+import { analyticsScope } from "@/lib/analytics/audience";
 export async function connection() {}
 let reports: typeof import("./analytics");
+let pending: typeof import("./admin").adminPendingCounts;
 
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
@@ -19,6 +22,7 @@ before(async () => {
   });
   try {
     reports = await import("./analytics");
+    pending = (await import("./admin")).adminPendingCounts;
   } finally {
     hooks.deregister();
   }
@@ -54,7 +58,6 @@ test("방문 분석 전 화면에서 사내 계정·연결 브라우저와 무�
   })));
   const d = await reports.analyticsOverview("7");
   assert.deepEqual([d.totals.sessions, d.totals.visitors, d.totals.pageviews, d.totals.clicks], [6, 5, 6, 1]);
-  assert.deepEqual([d.funnel.allSignups, d.funnel.signups], [1, 1]);
   assert.deepEqual(d.devices.map(r => [r.label, r.visitors, r.sessions]), [["desktop", 4, 5], ["mobile", 1, 1]]);
   const list = await reports.analyticsVisitors({ filter: "all", q: "", userId: "", page: 1 });
   assert.deepEqual(list.items.map(v => v.visitorId).sort(), ["active", "kr", "member", "mobile", "ordinary"]);
@@ -100,4 +103,64 @@ test("첫 화면 조작만 남긴 수집기는 전 화면에서 빼고, 클릭·
   const heat = await reports.analyticsHeatmap({ period: "7", device: "desktop", path: "" });
   assert.deepEqual([heat.path, heat.total, heat.pageviews], ["/click", 1, 1]);
   assert.equal((await reports.analyticsHeatmap({ period: "7", device: "desktop", path: "/wheel" })).pageviews, 0);
+});
+
+test("회원 한 명이나 작품 하나를 볼 때 방문 전체를 먼저 만들지 않고 색인으로 찾는다", async () => {
+  const plan = (scope: ReturnType<typeof analyticsScope>, where: ReturnType<typeof sql>) => db.transaction(async (tx) => {
+    // 표가 작아도 색인을 고를 수 있는지 보려고 전체 읽기를 끈다.
+    await tx.execute(sql`set local enable_seqscan = off`);
+    const result = await tx.execute(sql`explain with ${scope} select count(*) from report_sessions s where ${where}`) as unknown as { rows: Record<string, string>[] };
+    return result.rows.map(r => r["QUERY PLAN"]).join("\n");
+  });
+  const one = await plan(analyticsScope(), sql`s.user_id = 'real'`);
+  assert.doesNotMatch(one, /CTE report_sessions/);
+  assert.match(one, /analytics_sessions_user_idx on analytics_sessions s\b/);
+  const work = await plan(analyticsScope({ readers: true }), sql`s.started_at >= now() - interval '28 days'
+    and (s.landing_path = ${"/character/a"} or (s.landing_path in ('/login','/signup') and s.utm_term = 'x'))`);
+  assert.doesNotMatch(work, /CTE report_sessions/);
+  assert.match(work, /analytics_sessions_landing_idx/);
+  assert.match(await plan(analyticsScope({ repeated: true }), sql`true`), /CTE report_sessions/);
+});
+
+test("페이지·기기는 이전 방문과 자정을 넘긴 기록을 보존하고 동점 상위 목록을 일정하게 표시한다", async () => {
+  await db.delete(analyticsSessions);
+  const { since } = reports.periodRange("1");
+  const before = new Date(since.getTime() - 1000);
+  await db.insert(analyticsSessions).values([
+    { id: "prior", visitorId: "repeat", startedAt: before, lastSeenAt: before, consent: true },
+    ...Array.from({ length: 16 }, (_, i) => ({
+      id: "today" + i, visitorId: i === 0 ? "repeat" : "v" + i, consent: true,
+      landingPath: "/sample/" + (100 - i), pageviews: 1,
+    })),
+  ]);
+  await db.insert(analyticsEvents).values({ id: "after", sessionId: "prior", type: "pageview", path: "/after" });
+  const data = await reports.analyticsOverview("1");
+  assert.equal(data.totals.sessions, 16);
+  assert.equal(data.totals.returning, 1);
+  assert.equal(data.totals.pageviews, 1);
+  assert.equal(data.daily[0].visitors, 1);
+  assert.equal(data.landings.length, 15);
+  assert.equal(data.landings[0].path, "/sample/100");
+  assert.equal(data.landings.at(-1)?.path, "/sample/98");
+});
+
+test("관리자 대기 건수는 신고자 수와 대상 수, 정산 합계, 가장 오래된 미처리 환불을 구분한다", async () => {
+  const initial = await pending();
+  assert.equal(initial.reports, 0);
+  assert.equal(initial.refundRequestOldest, null);
+  const ids = ["pending-a", "pending-b"];
+  await db.insert(user).values(ids.map(id => ({ id, email: id + "@example.test", name: id })));
+  await db.insert(flags).values(ids.map(reporterId => ({ reporterId, targetId: "same", targetType: "character", reason: "spam" })));
+  await db.insert(payoutRequests).values([{ stars: 100 }, { stars: 300 }, { stars: 400, status: "paid" }]);
+  await db.insert(orders).values(ids.map(id => ({ id, kind: "charge", productId: "test", orderName: "test", amount: 1000, provider: "mock" })));
+  const oldest = new Date("2026-12-20T19:11:12.123Z");
+  const quote = { crowns: 1000, quotedAmount: 900, quotedFee: 100, quotedBonus: 0 };
+  await db.insert(refundRequests).values([
+    { ...quote, orderId: ids[0], createdAt: oldest },
+    { ...quote, orderId: ids[1], createdAt: new Date(0), status: "completed" },
+  ]);
+  const counts = await pending();
+  assert.deepEqual([counts.reports, counts.reportTargets, counts.payouts, counts.payoutStars], [2, 1, 2, 400]);
+  assert.equal(counts.refundRequests, 1);
+  assert.deepEqual(counts.refundRequestOldest, oldest);
 });

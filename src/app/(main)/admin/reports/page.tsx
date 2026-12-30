@@ -1,3 +1,4 @@
+import { AdminSubmit } from "@/components/admin/navigation";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -81,7 +82,7 @@ async function ReportList({ searchParams }: { searchParams: PageProps<"/admin/re
           "use server";
           await rotateEvidence(db, (await requireAdmin()).id);
         }}>
-          <button className="rounded-xl border px-4 py-2 text-sm">미종결 사본 최대 50건을 현재 키로 다시 암호화</button>
+          <AdminSubmit className="rounded-xl border px-4 py-2 text-sm">미종결 사본 최대 50건을 현재 키로 다시 암호화</AdminSubmit>
         </form>
       )}
       {visibleCases.map(row => (

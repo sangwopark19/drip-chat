@@ -64,6 +64,8 @@ async function register() {
 test("이메일 가입 훅과 이전 계정 로그인, 회전 유실·탈취 및 설치 세대 폐기", async () => {
   const { userId, guest, email, member } = await register();
   await call("/me", undefined, guest.access, 401);
+  const { data: me } = await call("/me", undefined, member.access);
+  assert.deepEqual([me.name, me.email, me.band], ["합성", email, null]);
   assert.equal((await db.select().from(session).where(eq(session.userId, userId))).length, 0);
   assert.equal(
     (

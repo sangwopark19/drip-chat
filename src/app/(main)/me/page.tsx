@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { Award, Bell, FileText, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, Settings2, Shield, Ticket, UserPlus, Gift } from "lucide-react";
+import { Award, Bell, FileText, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, Settings2, Shield, Ticket, UserPlus, Gift } from "lucide-react";
 import { ResumeRow } from "@/components/home/home-sections";
 import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
@@ -17,6 +17,8 @@ import { getWallet } from "@/lib/points";
 import { listLikedCharacters } from "@/lib/queries/characters";
 import { listPersonas } from "@/lib/queries/chats";
 import { countMyWork } from "@/lib/queries/creator";
+import { fortuneAccess } from "@/lib/fortune/access";
+import { getSajuProfile } from "@/lib/fortune/profile";
 import { recentResumes } from "@/lib/queries/home";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -41,12 +43,14 @@ export default function MePage() {
 
 async function MeContent() {
   const me = await requireUser("/me");
-  const [wallet, work, resumes, liked, personas] = await Promise.all([
+  const [wallet, work, resumes, liked, personas, saju, fortune] = await Promise.all([
     getWallet(me.id),
     countMyWork(me.id),
     recentResumes(me, 4),
     listLikedCharacters(me, 12),
     listPersonas(me.id),
+    getSajuProfile(me.id),
+    fortuneAccess(),
   ]);
   const badge = findBadge(me.representativeBadge);
   const grade = gradeInfo(me.creatorGrade);
@@ -57,6 +61,8 @@ async function MeContent() {
   const activity: MeLink[] = [
     { href: "/following", label: "팔로잉", icon: UserPlus },
     { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
+    // 새해 운세 기간이거나 저장한 사주가 있을 때만 보인다
+    ...(saju || fortune.usable ? [{ href: "/me/saju", label: "내 사주", icon: MoonStar }] : []),
     { href: "/badges", label: "활동 배지", icon: Award, value: badge?.emoji },
     // 제작자는 '제작 활동'에 후원 내역(받은 후원)이 있으므로 여기서는 비제작자(보낸 후원)에게만 둔다
     ...(creator ? [] : [{ href: donationsHref(false), label: "후원 내역", icon: Gift }]),

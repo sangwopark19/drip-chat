@@ -185,6 +185,8 @@ export const AX_EXPORT: Readonly<Record<string, AxTableRule>> = {
 
 /** 내보내지 않는 표와 그 까닭 */
 export const AX_WITHHELD: Readonly<Record<string, string>> = {
+  saju_profiles: "회원이 저장한 태어난 시각과 사주 결과",
+  fortune_daily_totals: "새해 운세 일별 합계(내보낼지 정하지 않음)",
   mobile_environment: "앱 영역·설치·인증·연령·세션",
   mobile_accounts: "앱 영역·설치·인증·연령·세션",
   mobile_installs: "앱 영역·설치·인증·연령·세션",
@@ -253,6 +255,9 @@ export const AX_WITHHELD: Readonly<Record<string, string>> = {
   ad_daily_costs: "광고 소재별 지출 내역",
   ad_guest_trials: "방문과 체험 전환의 연결 정보",
   social_callback_counts: "인증 제공자 오류·복귀 진단",
+  reader_daily: "재방문 집계(관리자 화면에서 확인)",
+  talk_opinions: "대화 의견 집계(관리자 화면에서 확인)",
+  return_reminders: "재방문 메일 발송 이력과 수신 거부 주소",
   analytics_sessions: "방문 분석 원본(보관 기한 뒤 지움)",
   analytics_events: "방문 분석 원본(보관 기한 뒤 지움)",
   refund_requests: "환불 신청 사유와 답변",

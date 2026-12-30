@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
@@ -39,6 +40,7 @@ import {
   user,
   venicePrices,
 } from "@/db/schema";
+import { reportMembers } from "@/lib/analytics/audience";
 import { publicLikeCount } from "@/lib/like-counts";
 import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { creatorStats } from "@/lib/creator";
@@ -110,13 +112,16 @@ export async function adminDashboard() {
   const t = todayStart.toISOString();
   const paidOrder = inArray(orders.provider, [...REAL_ORDER_PROVIDERS]);
   const testOrder = inArray(orders.provider, [...TEST_ORDER_PROVIDERS]);
+  const counted = sql`${user.id} in (with ${reportMembers()} select id from members)`;
 
   const [signups, activity, revenue, drip, images, pending, modelUsage, feedback, modelNames] = await Promise.all([
     db
       .select({
-        today: sql<number>`count(*) filter (where ${user.createdAt} >= ${t}::timestamptz)::int`,
-        week: sql<number>`count(*) filter (where ${user.createdAt} >= ${weekStart.toISOString()}::timestamptz)::int`,
-        total: sql<number>`count(*)::int`,
+        // 방문 분석·광고비·가입과 같은 회원만 센다. 전체 계정 수는 따로 보여 준다.
+        today: sql<number>`count(*) filter (where ${counted} and ${user.createdAt} >= ${t}::timestamptz)::int`,
+        week: sql<number>`count(*) filter (where ${counted} and ${user.createdAt} >= ${weekStart.toISOString()}::timestamptz)::int`,
+        total: sql<number>`count(*) filter (where ${counted})::int`,
+        accounts: sql<number>`count(*)::int`,
       })
       .from(user),
     db
@@ -271,47 +276,25 @@ export async function adminConversationLengths() {
   return { from, today, ...row };
 }
 
-/** 처리 대기 건수 (대시보드·내비 배지) */
-export async function adminPendingCounts() {
+/** 내비·대시보드·목록이 같은 요청에서 대기 건수를 공유한다. 상태 변경 후에는 새로 읽는다. */
+export const adminPendingCounts = cache(async () => {
   await connection();
-  const [r, c, p, tr, feedback, refunds, refundAsks, cases] = await Promise.all([
-    db
-      .select({
-        reports: sql<number>`count(*)::int`,
-        targets: sql<number>`count(distinct (${reports.targetType}, ${reports.targetId}))::int`,
-      })
-      .from(reports)
-      .where(eq(reports.status, "open")),
-    db
-      .select({ value: count() })
-      .from(characters)
-      .where(and(eq(characters.reviewStatus, "pending"), ne(characters.status, "deleted"))),
-    db
-      .select({ value: count(), stars: sql<number>`coalesce(sum(${payoutRequests.stars}), 0)::bigint`.mapWith(Number) })
-      .from(payoutRequests)
-      .where(eq(payoutRequests.status, "requested")),
-    db.select({ value: count() }).from(tagRequests).where(eq(tagRequests.status, "pending")),
-    db.select({ value: count() }).from(feedbackThreads).where(eq(feedbackThreads.status, "waiting")),
-    // 결제사 결과를 모르는 환불은 그 주문의 재화를 보류하고 있어 관리자가 확인해야 끝난다.
-    db.select({ value: count() }).from(orderRefunds).where(eq(orderRefunds.status, "pending")),
-    // 회원이 앱에서 낸 환불 신청: 받은 날부터 3영업일 안에 환불해야 한다(이용약관).
-    db.select({ value: count(), oldest: sql<Date | null>`min(${refundRequests.createdAt})`.mapWith(refundRequests.createdAt) }).from(refundRequests).where(eq(refundRequests.status, "requested")),
-    db.select({ value: count() }).from(messageCases).where(sql`${messageCases.closedAt} is null`),
-  ]);
-  return {
-    reports: (r[0]?.reports ?? 0) + cases[0].value,
-    reportTargets: (r[0]?.targets ?? 0) + cases[0].value,
-    reviews: c[0]?.value ?? 0,
-    payouts: p[0]?.value ?? 0,
-    payoutStars: p[0]?.stars ?? 0,
-    tagRequests: tr[0]?.value ?? 0,
-    feedback: feedback[0]?.value ?? 0,
-    refunds: refunds[0]?.value ?? 0,
-    refundRequests: refundAsks[0]?.value ?? 0,
-    /** 가장 오래된 환불 신청을 받은 때 (처리 기한 표시용) */
-    refundRequestOldest: refundAsks[0]?.oldest ?? null,
-  };
-}
+  const [row] = await db.select({
+    reports: sql<number>`count(*)::int`,
+    reportTargets: sql<number>`count(distinct (${reports.targetType}, ${reports.targetId}))::int`,
+    cases: sql<number>`(select count(*)::int from ${messageCases} where ${messageCases.closedAt} is null)`,
+    reviews: sql<number>`(select count(*)::int from ${characters} where ${characters.reviewStatus} = 'pending' and ${characters.status} <> 'deleted')`,
+    payouts: sql<number>`(select count(*)::int from ${payoutRequests} where ${payoutRequests.status} = 'requested')`,
+    payoutStars: sql<number>`(select coalesce(sum(${payoutRequests.stars}), 0)::bigint from ${payoutRequests} where ${payoutRequests.status} = 'requested')`.mapWith(Number),
+    tagRequests: sql<number>`(select count(*)::int from ${tagRequests} where ${tagRequests.status} = 'pending')`,
+    feedback: sql<number>`(select count(*)::int from ${feedbackThreads} where ${feedbackThreads.status} = 'waiting')`,
+    refunds: sql<number>`(select count(*)::int from ${orderRefunds} where ${orderRefunds.status} = 'pending')`,
+    refundRequests: sql<number>`(select count(*)::int from ${refundRequests} where ${refundRequests.status} = 'requested')`,
+    refundRequestOldest: sql<Date | null>`(select min(${refundRequests.createdAt}) from ${refundRequests} where ${refundRequests.status} = 'requested')`.mapWith(refundRequests.createdAt),
+  }).from(reports).where(eq(reports.status, "open"));
+  const { cases, ...counts } = row;
+  return { ...counts, reports: row.reports + cases, reportTargets: row.reportTargets + cases };
+});
 
 export type AdminPendingCounts = Awaited<ReturnType<typeof adminPendingCounts>>;
 

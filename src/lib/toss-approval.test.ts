@@ -10,7 +10,7 @@ import { activePasses } from "./passes";
 import { GET as failRoute } from "@/app/api/payments/toss/fail/[orderId]/route";
 import { GET as returnRoute } from "@/app/api/payments/toss/return/route";
 import { payRouteKey, type PayMethod } from "./pay-methods";
-import { payMenu, selectPayment, tossStageReady } from "./pay-routing";
+import { hasTossRoute, payMenu, selectPayment, tossStageReady } from "./pay-routing";
 import { countsAsRealPayment, createOrder, maybeAutoRecharge, paymentProviderFor, PaymentError, realPaymentsOpen, tossChargeLeft } from "./payments";
 import { getBalance, getWallet, InsufficientPointsError, spendPoints } from "./points";
 import { payMethodStats } from "./queries/pay-stats";
@@ -32,7 +32,7 @@ before(async () => {
 });
 beforeEach(async () => {
   const id = randomUUID();
-  review = { id, email: id + "@example.invalid", role: "user" };
+  review = { id, email: id + "@example.invalid", role: "user", adultVerifiedAt: new Date() };
   await db.insert(user).values({ ...review, name: "심사", emailVerified: true });
   delete process.env.VERCEL;
   delete process.env.TOSS_CLIENT_KEY;
@@ -227,7 +227,7 @@ async function liveBuyer(routes: string, role = "user"): Promise<Buyer> {
   process.env.TOSS_SECRET_KEY = "live_sk_fixture";
   await setSetting("payRoutes", routes);
   const id = randomUUID();
-  const buyer = { id, email: id + "@example.invalid", role };
+  const buyer = { id, email: id + "@example.invalid", role, adultVerifiedAt: new Date() };
   await db.insert(user).values({ ...buyer, name: "회원", emailVerified: true });
   return buyer;
 }
@@ -271,6 +271,37 @@ test("키가 있어도 설정에서 열기 전에는 퍼스트페이 카드만 �
   Object.assign(process.env, { TOSS_CLIENT_KEY: "live_ck_fixture", TOSS_SECRET_KEY: "live_sk_fixture", FIRSTPAY_ENV: "develop" });
   assert.ok(!(await names(admin)).includes("toss.kakaopay"));
   await assert.rejects(live(buyer), PaymentError);
+});
+
+test("토스 결제는 심사 계정과 일반 회원 모두 성인 인증을 마쳐야 주문할 수 있고, KPN 결제는 그대로다", async () => {
+  const count = async (id: string) => (await db.select().from(orders).where(eq(orders.userId, id))).length;
+  const expired = new Date();
+  expired.setUTCMonth(expired.getUTCMonth() - 13);
+  for (const adultVerifiedAt of [undefined, null, expired]) {
+    const reviewer = { ...review, adultVerifiedAt };
+    assert.equal((await payMenu(reviewer)).adultUntil, null);
+    assert.equal(await hasTossRoute(reviewer), true, "성인 콘텐츠를 숨겨도 인증을 시작할 수 있어야 한다");
+    await assert.rejects(createOrder(reviewer, "charge", "drip-1000", "toss"), /성인 인증/);
+    await assert.rejects(createOrder(reviewer, "pass", "memory-plus-30", "toss"), /성인 인증/);
+    await assert.rejects(selectPayment(reviewer, "card", "charge", 1000), /성인 인증/);
+  }
+  assert.equal(await count(review.id), 0, "주문을 만들기 전에 멈춘다");
+  assert.ok((await payMenu(review)).adultUntil! > new Date().toISOString());
+  assert.equal((await charge()).provider, "toss_test");
+
+  const member = { ...(await liveBuyer("toss.kakaopay:all,toss.card:all")), adultVerifiedAt: null };
+  await assert.rejects(live(member), /성인 인증/);
+  await assert.rejects(selectPayment(member, "kakaopay", "charge", 1000), /성인 인증/);
+  assert.equal(await count(member.id), 0);
+  // 토스 카드가 열려 있어도 인증하지 않은 회원의 카드는 KPN으로 받는다.
+  assert.deepEqual(await selectPayment(member, "card", "charge", 1000), { gateway: "firstpay", method: "card" });
+  assert.equal((await createOrder(member, "charge", "drip-1000", "firstpay")).provider, "firstpay");
+  const verified = { ...member, adultVerifiedAt: new Date() };
+  assert.deepEqual(await selectPayment(verified, "card", "charge", 1000), { gateway: "toss", method: "card" });
+  assert.equal((await live(verified)).provider, "toss");
+
+  await setSetting("payRoutes", "");
+  assert.equal(await hasTossRoute(member), false);
 });
 
 test("심사 계정은 설정이 비어 있으면 지금 경로 그대로이고, 열린 수단도 테스트 키로만 결제한다", async () => {

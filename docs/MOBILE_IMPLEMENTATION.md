@@ -37,11 +37,12 @@ iOS와 Android의 [SecureView](../apps/mobile/src/SecureView.tsx)는 앱 호스�
 | 제작 입구·가이드·모드·작품 작성 | [creation-choices](../src/components/character-editor/creation-choices.tsx), [guide](../src/components/character-editor/guide.tsx), [editor-mode](../src/components/character-editor/editor-mode.tsx), [assisted-fields](../src/components/character-editor/assisted-fields.tsx), [game-settings](../src/components/character-editor/game-settings.tsx) | [앱 제작](../src/components/mobile/studio.tsx)은 본인확인, 표지 검사, 일반 작품 검토를 거친다. 웹과 같은 탭 바와 입력 컴포넌트를 쓰며 프로필·설정·인물·에셋·시작 상황·로어북·등록을 오갈 때 한 초안을 유지한다. |
 | 이식과 등록 | [transfer-fields](../src/components/character-editor/transfer-fields.tsx), [registration-fields](../src/components/character-editor/registration-fields.tsx) | 일반 작품의 기기 내 변환, 선택적 AI 정리, 최대 세 장면, 공개·링크 공개를 지원한다. 이미지 선택·검사와 검토 요청에는 앱 API를 사용한다. |
 | 인물·시작 상황·로어북 | [cast-tab](../src/components/character-editor/cast-tab.tsx), [start-tab](../src/components/character-editor/start-tab.tsx), [keyword-fields](../src/components/character-editor/keyword-fields.tsx) | 본인 초안과 현재 승인본에서 로어북을 읽는다. 저장할 때 검사된 파일 ID로만 인물 얼굴과 삽화를 연결한다. |
+| 탐색·작품 상세·댓글 | [poster-summary](../src/components/home/poster-summary.tsx), 웹과 같은 글꼴·색·간격 | [앱 탐색과 상세](../src/components/mobile/explore.tsx), [댓글과 팔로우](../src/components/mobile/community.tsx). 앱 공개 조건을 통과한 작품만 보인다. |
 | AI와 미리보기 | [editor-request](../src/components/character-editor/editor-request.ts), [public-preview-data](../src/components/character-editor/public-preview-data.ts), [preview-checks](../src/components/character-editor/preview-checks.tsx) | [앱 요청](../src/components/mobile/studio-service.ts)은 V1 브리지만 사용한다. [제작 API](../src/lib/mobile/studio-ai.ts)는 대화 동의·수신처·호출량·안전 기준을 확인한다. |
 
 다중 장면은 기존 탐색 화면에서 승인된 장면 키를 골라 방을 연다. [앱의 대화 처리](../src/lib/mobile/turn-context.ts)는 웹의 인물 카드·로어북 선택, 단축어, 게임 규칙을 재사용한다. 장면과 적용된 설정은 서버에서 확정하며 독자에게 비공개 설정 원문을 내려주지 않는다. 앱에서 외부 이미지와 임의 HTML, 웹 결제·정산, 웹 전용 유료 제작 경로는 계속 차단한다.
 
-`pnpm build`는 [웹뷰 빌드](../scripts/mobile/webview.mjs)를 먼저 실행하고 Next.js를 빌드한다. 생성된 `public/m/shared.js`와 `shared.css`는 커밋하지 않는다. 운영 배포 후 앱이 문서를 다음에 열 때 해당 배포의 화면을 받는다. 이미 열려 있는 방이나 입력 중인 초안은 강제로 다시 열지 않는다. 공통 화면의 변경은 양쪽에 반영된다. 웹에만 추가한 기능이나 새 앱 권한·브리지 메시지, 네이티브 SDK 변경은 해당 연결과 별도 검증이 필요하다.
+`pnpm build`는 [웹뷰 빌드](../scripts/mobile/webview.mjs)를 먼저 실행하고 Next.js를 빌드한다. 생성된 `public/m/shared.js`, `shared.css`와 글꼴 폴더 `public/m/fonts`는 커밋하지 않는다. 운영 배포 후 앱이 문서를 다음에 열 때 해당 배포의 화면을 받는다. 이미 열려 있는 방이나 입력 중인 초안은 강제로 다시 열지 않는다. 공통 화면의 변경은 양쪽에 반영된다. 웹에만 추가한 기능이나 새 앱 권한·브리지 메시지, 네이티브 SDK 변경은 해당 연결과 별도 검증이 필요하다.
 
 - [앱 브리지](../public/m/view.js)가 기존 문서 수명, 일회권, 세션 갱신, 요청과 잠금을 관리한다. 앱 코드에는 동작을 인자로 주입한다. 공통 컴포넌트에 Next 라우터나 웹 서버 액션을 직접 가져오지 않는다.
 - 개발 중에는 `pnpm mobile:dev`에 더해 `pnpm mobile:ui --watch`를 실행하면 공통 컴포넌트를 저장할 때 다시 빌드한다. 확인할 때 방이나 제작 화면을 다시 연다.
@@ -95,3 +96,20 @@ V 번호는 연결되는 시험 항목을 가리킨다. 한 행에 적힌 범위
 - `pnpm mobile:postgres` 6건 통과. 로컬 Docker의 Postgres 17 이미지를 사용한다. 0041의 합성 데이터에 0042~0047을 적용하고 두 번째 실행에서 원본 보존·저널 48건·공개 스키마 120개 테이블의 RLS를 확인했다. 별도 연결로 차감 복구·비용 예약·광고 발송이 경합하도록 했다. Drizzle 스냅숏 검사와 스키마 비교도 통과했다.
 - [작품과 신고](MOBILE_CONTENT.md), [구매와 정산](MOBILE_COMMERCE.md), [개발 빌드와 증빙 대조](../scripts/mobile/release.md)에 구체적인 시험 방법을 기록했다. 웹 기준 1.3배는 개발용 가격이다. 첫 출시의 원화 판매가와 본인확인된 만 19세 이상 신규 구매 조건은 [한국 첫 출시의 앱 내 구매](MOBILE_COMMERCE.md#한국-첫-출시의-앱-내-구매)를 따른다.
 - 외부 서비스에 대한 동의와 실제 매출을 추정하지 않는다. 이번 시험에서는 운영·스토어 계정, 운영 DB, 실제 발신·AI 호출·결제·지급, 약관 변경, 업로드·심사·배포를 사용하지 않았다. 로컬 설정은 운영 모드에서 차단한다. 원격 CI는 실행하지 않았다.
+
+### 2026-12-29 · 웹과 앱의 탐색·작품 상세·대화방
+
+- 홈의 [표지와 소개](../src/components/home/poster-summary.tsx)를 웹과 [앱 탐색](../src/components/mobile/explore.tsx)이 공유한다. 앱에서는 앱 공개 조건·계정 차단을 먼저 적용한 목록만 제목, 제작자, 태그로 검색하고 누적 대화 순으로 정렬한다. 인기 수치는 보내지 않는다.
+- 작품 상세에서 승인된 이미지와 시작 장면을 보고, 선택한 키와 판 번호로 기존 시작 절차를 사용한다. 비회원은 로그인으로 이어진다. 웹 전용 체험, 외부 결제, 정산, 성인물 경로는 앱에 넣지 않는다.
+- 방에서 작품명을 누르면 같은 웹뷰 안에서 상세를 열고 작성 중인 답장을 유지한다. 대화방 메뉴에는 글자 크기, 메모리북, 차단, 댓글과 팔로우가 있다. 출석과 크라운 가격은 앱 응답에 따른다.
+- 빌드 7부터 네이티브 홈·랭킹·제작·채팅·마이 탭을 표시하고 상세와 방에서는 숨긴다. INIT에 landing을 보내는 앱만 탐색 헤더를 웹뷰에서 표시한다. 구형 앱은 기존 네이티브 헤더와 탭을 유지하며 탐색 본문·상세·대화방은 서버에서 갱신한다. EXPLORE와 PANEL은 화면 상태만 알리며 새 접근 권한을 부여하지 않는다.
+
+### 2026-12-29 · 앱 화면을 웹 휴대폰 화면에 맞춘 빌드 8
+
+웹뷰 화면(탐색·작품 상세·대화방·제작)은 서버를 배포하면 설치된 빌드 7에도 적용된다. 네이티브 화면(로그인·준비·채팅 목록·마이·설정·지갑·계정·출석·알림)은 빌드 8부터 바뀐다. **서버를 먼저 배포한 뒤 빌드 8을 낸다.** 빌드 8의 채팅 목록 삭제는 새 API를 쓴다.
+
+- **네이티브 화면** — 색·글자 크기·버튼·입력칸은 [ui.tsx](../apps/mobile/src/ui.tsx) 한 곳에서 웹 토큰과 맞춘다. 아이콘은 `node scripts/mobile/icons.mjs`로 웹과 같은 lucide 원본에서 PNG를 만들어 함께 커밋한다. 화면별 파일은 [Login](../apps/mobile/src/Login.tsx), [Chats](../apps/mobile/src/Chats.tsx), [Me](../apps/mobile/src/Me.tsx), [Settings](../apps/mobile/src/Settings.tsx), [Wallet](../apps/mobile/src/Wallet.tsx)이다. 탭을 옮겨도 이전 목록과 스크롤 자리를 유지하고, 같은 탭을 다시 누르면 맨 위로 간다.
+- **탐색을 유지한 채 이동** — 대화방·제작을 여는 동안 탐색 웹뷰를 닫지 않는다. 이용권은 설치마다 하나이므로 앱이 `SLEEP`으로 재우고, 돌아오면 `RENEW`로 새 이용권을 준다. 하단 탭은 `LAND`로 화면만 바꾼다.
+- **브리지 메시지** — 웹뷰는 첫 화면을 그리면 `PAINTED`, 창을 열고 닫으면 `SHADE`(상태 표시줄까지 어둡게), 글자 크기를 바꾸면 `TEXT_SIZE`를 보낸다. 앱은 크기를 기기에 저장했다가 다음 `INIT`의 `size`로 돌려준다. 빌드 7은 새 메시지를 버리므로 그대로 동작한다.
+- **키보드** — iOS 웹뷰는 키보드가 뜨면 `innerHeight`까지 줄어든다. `documentElement.clientHeight`와 비교해 판정하고 `--view-top`·`--view-height`·`--view-bottom`으로 머리와 창을 맞춘다.
+- **대화방** — 보낸 글을 답변 완료 전에 바로 말풍선으로 보이고, 실패하면 입력칸으로 되돌린다. 다시 생성하는 동안 이전 답변을 가린다. 출석 안내가 늦게 와 입력칸이 커져도 대화 끝을 보고 있었으면 끝을 따라간다.

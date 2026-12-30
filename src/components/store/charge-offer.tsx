@@ -64,7 +64,8 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
           </Link>
         ) : null}
       >
-        <p role="status" className="text-[13px] font-medium break-keep">
+        {/* 대화방에서는 쿠폰 이름과 받는 양만 보여 준다. 쓸지 아껴둘지는 결제 확인 창에서 고른다. */}
+        <p role="status" className={surface === "room" && !inDialog ? "sr-only" : "text-[13px] font-medium break-keep"}>
           {preview.theme === "first" ? "처음 충전하면 자동으로 2배가 돼요."
             : held ? "결제할 때 이번에 쓸지 아껴둘지 고를 수 있어요." : "받아 두면 원하는 결제에 한 번 쓸 수 있어요."}
         </p>

@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { publicCollectionMetadata } from "@/components/discover/genre-shelf";
-import { FilterChips, pickParams } from "@/components/discover/filter-chips";
+import { pickParams } from "@/lib/discover";
+import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, CoverGridSkeleton, TabHeader } from "@/components/discover/tab-board";
 import { CATEGORY_RENAMES } from "@/lib/category-renames";
@@ -50,13 +51,10 @@ async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | 
   const sort = params.sort === "new" ? "new" : params.sort === "likes" ? "likes" : "popular";
   const items = await listCharacters({ viewer: await getCurrentUser(), categoryId: id, sort, pairing: params.pairing, limit: 60 });
   return (
-    <div className="flex flex-col gap-6 pb-10 lg:gap-8">
+    <FilterPanel basePath={`/category/${id}`} params={params} className="flex flex-col gap-6 pb-10 lg:gap-8">
       <TabHeader title={category.name}>
         <FilterChips
-          variant="segmented"
           label="정렬"
-          basePath={`/category/${id}`}
-          params={params}
           name="sort"
           options={[
             { value: "popular", label: "대화순" },
@@ -64,9 +62,9 @@ async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | 
             { value: "new", label: "최신순" },
           ]}
         />
-        <FilterChips variant="segmented" label="관계 장르" basePath={`/category/${id}`} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />
+        <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
       </TabHeader>
       {items.length ? <CoverGrid items={items} /> : <EmptyState title="조건에 맞는 캐릭터가 없어요" />}
-    </div>
+    </FilterPanel>
   );
 }

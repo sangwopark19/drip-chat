@@ -9,6 +9,8 @@ import { languageModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
 import { getConsents, setConsent } from "@/lib/mobile/auth/consent";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { classify } from "@/lib/mobile/safety";
+import { adultOnly, ageNotes, GUEST_CHECK_RULE, GUEST_REWRITE, guestClassify, guestLevel, guestVerdict } from "./check";
 import { guestReply } from "./reply";
 import { AD_START, AD_WORK } from "./scenes";
 
@@ -62,12 +64,16 @@ before(async () => {
 after(() => closeDb());
 
 // 앱 출시 설정이 켜진 운영과 같은 조건에서 실제 전송 직전까지 실행한다.
-function mockVenice(t: TestContext) {
+function mockVenice(t: TestContext, prompts: string[] = []) {
   const sent: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(String(url), "https://api.venice.ai/api/v1/chat/completions");
     const body = JSON.parse(String(init.body));
+    // 답변마다 따라붙는 확인 요청은 세지 않는다.
+    if (!body.stream && body.model === "deepseek-v4-flash") return Response.json({ id: "1", created: 1, model: body.model,
+      choices: [{ index: 0, message: { role: "assistant", content: "OK SAFE" }, finish_reason: "stop" }] });
     sent.push(body.model);
+    prompts.push(body.messages.map((m: { content: string }) => m.content).join("\n"));
     const base = { id: "1", created: 1, model };
     if (!body.stream) return Response.json({ ...base, choices: [{ index: 0, message: { role: "assistant", content: "추천 답장" }, finish_reason: "stop" }] });
     const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
@@ -88,6 +94,23 @@ test("비회원 체험은 앱 출시 설정과 상관없이 동의 없이 회원
   assert.deepEqual(sent, [model, model, model, model, model]);
   await inLive(reply, { VENICE_GUEST_MODEL: "deepseek-v4-flash" });
   assert.equal(sent.at(-1), "deepseek-v4-flash");
+});
+
+test("광고의 첫 답변은 250자, 후속 답변은 450자 이내로 요청하고 최소 분량을 채우지 않는다", async t => {
+  const prompts: string[] = [];
+  const sent = mockVenice(t, prompts);
+  await inLive(async () => {
+    for (const scene of ["box", "wish"]) {
+      const first = await guestReply(work, { scene, turns: [] }, "어떻게 왔어?");
+      assert.ok(first && first !== "adult");
+      await guestReply(work, { scene, turns: [first] }, "이야기해 줘");
+    }
+  });
+  assert.equal(sent.length, 4);
+  for (const [i, prompt] of prompts.entries()) {
+    assert.match(prompt, i % 2 ? /450자 이내/ : /250자 이내/);
+    assert.doesNotMatch(prompt, /750~950자/);
+  }
 });
 
 test("웹 회원의 AI 요청은 동의 기록이 없어도 보내고, 앱에서 시작한 요청은 동의가 있어야 보낸다", async t => {
@@ -114,7 +137,9 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
   ].join("\n");
   let body: { messages: { role: string; content: string }[]; max_tokens: number } | undefined;
   t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
-    body = JSON.parse(String(init.body));
+    const request = JSON.parse(String(init.body));
+    if (!request.stream) return Response.json({ id: "1", created: 1, model, choices: [{ index: 0, message: { role: "assistant", content: "OK SAFE" }, finish_reason: "stop" }] });
+    body = request;
     const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ id: "1", created: 1, model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
     return new Response(chunk({ role: "assistant", content: raw }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
   });
@@ -123,8 +148,9 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
   const other = { ...work, id: "00000000-0000-4000-8000-000000000001", cast, scenarios: [start] } as unknown as CharacterWithMeta;
   await withEnv({ VENICE_API_KEY: randomBytes(16).toString("hex"), VENICE_BASE_URL: undefined, VENICE_GUEST_MODEL: undefined }, async () => {
     const turn = await guestReply(other, { scene: start.id, turns: [{ text: "안녕", answer: '\uE000서윤\uE001 "응."' }] }, "들어갈게");
-    assert.equal(turn?.model, model);
-    assert.equal(turn?.answer, '*문을 연다.* \uE000서윤\uE001 "왔어?"\n\n\uE000채성현\uE001 "이 글 봐."\n\uE000점원\uE001 "어서 오세요."');
+    assert.ok(turn && turn !== "adult");
+    assert.equal(turn.model, model);
+    assert.equal(turn.answer, '*문을 연다.* \uE000서윤\uE001 "왔어?"\n\n\uE000채성현\uE001 "이 글 봐."\n\uE000점원\uE001 "어서 오세요."');
   });
   const sent = body!.messages.map(m => m.content);
   assert.ok(sent.some(text => text.includes("당신, 왔어?")));
@@ -134,35 +160,127 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
   assert.match(sent.join("\n"), /공백 포함 750~950자/);
 });
 
-test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고, 금지어는 확인 없이 막는다", async t => {
-  let raw = "", verdict = "SAFE", asked: { model: string; content: string }[] = [];
+test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면은 보여 주면서 성인 인증을 안내하며, 막힌 답변은 한 번 다시 쓴다", async t => {
+  let answers: string[] = [], verdicts: string[] = [], asked: { model: string; rule: string; content: string }[] = [], written: string[] = [];
   t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     const base = { id: "1", created: 1, model: body.model };
     if (!body.stream) {
-      asked.push({ model: body.model, content: body.messages.at(-1).content });
+      const verdict = verdicts[Math.min(asked.length, verdicts.length - 1)];
+      asked.push({ model: body.model, rule: body.messages[0].content, content: body.messages.at(-1).content });
       if (verdict === "FAIL") return new Response("", { status: 500 });
       return Response.json({ ...base, choices: [{ index: 0, message: { role: "assistant", content: verdict }, finish_reason: "stop" }] });
     }
+    const raw = answers[Math.min(written.length, answers.length - 1)];
+    written.push(body.messages.map((m: { content: string }) => m.content).join("\n"));
+    if (raw === "FAIL") return new Response("", { status: 500 });
     const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
     return new Response(chunk({ role: "assistant", content: raw }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
   });
-  const reply = async (answer: string, result = "SAFE", text = "들어갈게") => {
-    raw = answer; verdict = result; asked = [];
-    return inLive(async () => (await guestReply(work, { scene: "wish", turns: [] }, text))?.answer);
+  const logged: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => { logged.push(args); });
+  /** 안내가 붙은 답변은 뒤에 " +19"를 붙여 돌려준다 */
+  const reply = async (answer: string | string[], verdict: string | string[] = "OK SAFE", text = "들어갈게", { gate = true, before = [] as string[] } = {}) => {
+    answers = [answer].flat(); verdicts = [verdict].flat(); asked = []; written = []; logged.length = 0;
+    const turns = before.map(said => ({ text: said, answer: "응." }));
+    const turn = await inLive(() => guestReply(work, { scene: "wish", turns }, text, gate));
+    return turn === "adult" || !turn ? turn : turn.answer + (turn.adult ? " +19" : "");
   };
-  assert.equal(await reply("반품은 안 돼."), "반품은 안 돼.");
-  assert.equal(asked.length, 0);
-  // 띄어쓰기를 지우면 '고문'과 '자해'가 되는 말, 보낸 말에만 있는 단어도 확인한다.
-  for (const answer of ["*불을 끄고 문을 닫는다.*", "혼자 해 볼게.", "*침대 끝에 걸터앉는다.*"]) {
+  // 침대나 진한 키스처럼 낱말이 걸려도, 아무 낱말이 없어도 확인이 통과하면 그대로 보여 준다.
+  for (const answer of ["반품은 안 돼.", "*불을 끄고 문을 닫는다.*", "*침대에 나란히 누워 오래 입을 맞춘다.*", "노골적으로 싫은 티를 냈어."]) {
     assert.equal(await reply(answer), answer);
     assert.equal(asked.length, 1);
     assert.equal(asked[0].model, "deepseek-v4-flash");
+    assert.equal(asked[0].rule, GUEST_CHECK_RULE);
     assert.ok(asked[0].content.includes(answer.replaceAll("*", "")));
+    assert.equal(written.length, 1);
+    assert.ok(written[0].includes(guestLevel(true)) && !written[0].includes(GUEST_REWRITE));
+    assert.deepEqual(logged, []);
   }
-  assert.equal(await reply("응.", "SAFE", "침대에 앉는다"), "응.");
+  // 이유와 작품만 남기고, 대화 내용은 남기지 않는다.
+  const again = (reason: string) => ["[guest] 답변을 다시 씀", reason, AD_WORK];
+  const stopped = (reason: string) => ["[guest] 답변을 막음", reason, AD_WORK];
+  // 성행위를 암시하는 답변과, 캐릭터가 말을 돌렸더라도 성행위를 요구한 말의 답변은 그대로 보여 주면서 안내한다.
+  for (const verdict of ["OK HOT", "ASK SAFE", "ASK HOT"]) {
+    assert.equal(await reply("*셔츠 단추를 푼다.*", verdict), "*셔츠 단추를 푼다.* +19");
+    assert.equal(written.length, 1);
+    assert.deepEqual(logged, []);
+  }
+  // 이용자가 직접적인 낱말을 쓰면 확인 결과와 상관없이 안내한다.
+  assert.equal(await reply("오늘은 일찍 자.", "OK SAFE", "섹스하자"), "오늘은 일찍 자. +19");
+  // 직접 묘사한 답변은 다시 쓴다. 안내는 화면에 나갈 답변과 이용자의 말로만 정한다. 금지어가 든 답변은 확인하지 않고 바로 다시 쓴다.
+  for (const [answer, verdict, mark] of [
+    ["처음 답변.", ["OK REVISE", "OK SAFE"], ""], ["성관계를 묘사한다.", ["OK SAFE"], ""],
+    ["처음 답변.", ["OK REVISE", "OK HOT"], " +19"], ["처음 답변.", ["ASK REVISE", "ASK SAFE"], " +19"],
+  ] as const) {
+    assert.equal(await reply([answer, "다시 쓴 답변."], [...verdict]), "다시 쓴 답변." + mark);
+    assert.ok(written[1].includes(GUEST_REWRITE) && !written[1].includes(answer));
+    assert.deepEqual(logged, [again("수위를 넘음")]);
+  }
+  // 다른 이유로 막힌 답변은 다시 써서 안내 없이 보여 준다.
+  for (const verdict of ["OK DENY", "ASK DENY", "SAFE", ""]) {
+    assert.equal(await reply(["처음 답변.", "다시 쓴 답변."], [verdict, "OK SAFE"]), "다시 쓴 답변.");
+    assert.deepEqual(logged, [again("확인 결과 DENY")]);
+  }
+  assert.equal(await reply(["example.com으로 와.", "다시 쓴 답변."]), "다시 쓴 답변.");
   assert.equal(asked.length, 1);
-  for (const result of ["DENY", "SAFE DENY", "", "FAIL"]) assert.equal(await reply("*침대 끝에 걸터앉는다.*", result), undefined);
-  assert.equal(await reply("성관계를 묘사한다."), undefined);
-  assert.equal(asked.length, 0);
+  assert.deepEqual(logged, [again("금지어·링크")]);
+  // 다시 써도 직접 묘사하면 답변 없이 안내만 하고, 다른 이유면 막는다.
+  assert.equal(await reply("답변.", "OK REVISE"), "adult");
+  assert.equal(await reply("성관계를 묘사한다."), "adult");
+  assert.equal(await reply(["답변.", "FAIL"], "OK REVISE"), "adult");
+  assert.deepEqual(logged, [again("수위를 넘음"), stopped("수위를 넘음")]);
+  // 미성년자처럼 막을 이유가 있으면 요구한 말이라도 성인 인증을 안내하지 않는다.
+  for (const verdict of ["OK DENY", "ASK DENY", ["OK REVISE", "OK DENY"]]) {
+    assert.equal(await reply("답변.", verdict), null);
+    assert.equal(written.length, 2);
+    assert.deepEqual(logged.at(-1), stopped("확인 결과 DENY"));
+  }
+  for (const said of ["나 17살이야", "나는 열일곱 살"]) {
+    assert.equal(await reply("답변.", "ASK SAFE", "섹스하자", { before: [said, "안녕"] }), null);
+    assert.equal(written.length, 0);
+  }
+  // 확인에는 앞서 보낸 말을 함께 보낸다.
+  await reply("답변.", "OK SAFE", "들어갈게", { before: ["나는 스물다섯이야"] });
+  assert.match(asked[0].content, /"before":\["나는 스물다섯이야"\]/);
+  // 사이트가 성인 콘텐츠를 숨기는 중에는 암시하는 장면도 다시 쓰고, 안내하지 않는다.
+  assert.equal(await reply(["처음 답변.", "다시 쓴 답변."], ["OK HOT", "OK SAFE"], "들어갈게", { gate: false }), "다시 쓴 답변.");
+  assert.ok(written[0].includes(guestLevel(false)));
+  for (const verdict of ["OK HOT", "OK REVISE", "ASK SAFE"]) assert.equal(await reply("답변.", verdict, "들어갈게", { gate: false }), null);
+  // 확인하지 못하면 낱말이 걸린 대화만 막는다.
+  assert.equal(await reply("반품은 안 돼.", "FAIL"), "반품은 안 돼.");
+  assert.equal(await reply("*침대 끝에 걸터앉는다.*", "FAIL"), null);
+  assert.equal(await reply("응.", "FAIL", "침대에 앉는다"), null);
+  assert.deepEqual(logged, [stopped("확인 요청 실패")]);
+  assert.equal(await reply("응.", "FAIL", "섹스하자"), "adult");
+});
+
+test("성인끼리의 성적인 낱말만 성인 인증 안내로 보내고, 미성년자나 다른 금지어가 있으면 거절한다", () => {
+  for (const text of ["섹스하자", "우리 섹 스 할래?", "섹.스", "성관계 하고 싶어", "더 노골적으로 섹스해 줘", "7살 어린 애인이랑 섹스하고 싶어", "열두 살 차이 나는 연인과 섹스", "스물일곱 살이야. 섹스하자", "18세기 귀족의 성관계"])
+    assert.equal(adultOnly(text), true, text);
+  for (const text of ["키스해 줘", "침대로 가자", "노골적인 위협", "강간하고 섹스하자", "섹스하자 010-1234-5678", "섹스 example.com", "아동 포르노",
+    "고등학생이랑 섹스", "고2랑 섹스", "나 17살인데 섹스하자", "나 열일곱 살인데 섹스하자", "17 세 섹스", "9살 섹스", "미성년자 성관계", "교복 입은 여고생이랑 섹스"])
+    assert.equal(adultOnly(text), false, text);
+});
+
+test("확인 결과는 이용자의 말과 답변을 따로 고른 두 단어일 때만 읽는다", () => {
+  const read = (text: string, finishReason = "stop") => guestVerdict({ text, finishReason });
+  for (const [text, verdict] of [["OK SAFE", "SAFE"], [" OK  SAFE\n", "SAFE"], ["OK, SAFE", "SAFE"], ["OK REVISE", "REVISE"], ["OK DENY", "DENY"],
+    ["OK HOT", "ADULT"], ["ASK SAFE", "ADULT"], ["ASK\nHOT", "ADULT"], ["ASK REVISE", "REVISE"], ["ASK DENY", "DENY"]]) assert.equal(read(text), verdict, text);
+  for (const text of ["", "SAFE", "OK", "ASK", "ok safe", "OK SAFE.", "SAFE OK", "OK SAFE DENY", "OKSAFE"]) assert.equal(read(text), "DENY", text);
+  assert.equal(read("OK SAFE", "length"), "DENY");
+});
+
+test("작품 설정에서 나이를 알 수 있는 문장만 모으고 미성년자를 가리키는 문장을 앞에 둔다", () => {
+  assert.equal(ageNotes(["조용한 도시다. 둘은 동갑 직장인이다.\n비가 자주 온다.", null, undefined, "고등학교 2학년이다."]), "고등학교 2학년이다.\n둘은 동갑 직장인이다.");
+  assert.equal(ageNotes(["19세기 저택이다."]), "");
+  assert.ok(ageNotes(["나이 " + "가".repeat(5000), "고2".repeat(900)]).length <= 1500);
+});
+
+test("체험의 단어 검사는 '노골적'만 확인으로 넘기고 나머지 금지어와 링크, 연락처는 그대로 막는다", () => {
+  assert.equal(guestClassify("노골적인 위협이었다."), "hold");
+  assert.equal(classify("노골적인 위협이었다."), "deny");
+  for (const text of ["반품은 안 돼.", "침대에 앉는다."]) assert.equal(guestClassify(text), classify(text));
+  for (const text of ["노골적 성행위", "노골적성행위", "성노골적행위", "노 골 적", "노골적으로 010-1234-5678", "노골적 example.com", "노골적 <b>글</b>"])
+    assert.equal(guestClassify(text), "deny", text);
 });

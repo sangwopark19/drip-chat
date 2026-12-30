@@ -1,4 +1,5 @@
 import "server-only";
+import { attachArt } from "@/lib/access/reviewed-art";
 import { createHmac, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Turn } from "@areun/mobile-contracts";
@@ -346,7 +347,7 @@ export async function startTurn(
           .where(and(eq(messages.id, retry.id), eq(messages.roomId, roomId), eq(messages.content, retry.text)));
         recorded = row?.meta?.command ?? null;
       }
-      const illustrations = approvedIllustrations(record.imagesEnabled && templateShowsImages(source.systemTemplate) ? source.images : [], source.cast);
+      const illustrations = approvedIllustrations(record.imagesEnabled && templateShowsImages(source.systemTemplate) ? await attachArt(db, room.versionId, source.creatorId, source.images) : [], source.cast);
       const resultContext = mobileTurnContext({
         source, scene, user: persona.name, text: retry?.text ?? instruction,
         history: retry ? history.slice(0, -1) : history, recorded,

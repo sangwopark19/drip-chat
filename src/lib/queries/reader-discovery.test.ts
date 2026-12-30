@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { categories, characters, characterTags, chatRooms, contentBlocks, homeSections, tags, user, userBlocks } from "@/db/schema";
+import { categories, characters, characterTags, chatRooms, contentBlocks, homeSections, messages, tags, user, userBlocks } from "@/db/schema";
 import { genreFilter, visibleTopic } from "@/lib/genre";
 import type { CurrentUser } from "@/lib/session";
 
@@ -14,6 +14,7 @@ export function refresh() {}
 let queries: typeof import("./characters");
 let social: typeof import("./social");
 let home: typeof import("./home");
+let chats: typeof import("./chats");
 let roomActions: typeof import("@/app/(main)/chats/actions");
 let reader: CurrentUser | null = { id: "viewer" } as CurrentUser;
 export async function getCurrentUser() { return reader; }
@@ -35,6 +36,7 @@ before(async () => {
     queries = await import("./characters");
     social = await import("./social");
     home = await import("./home");
+    chats = await import("./chats");
     roomActions = await import("@/app/(main)/chats/actions");
   } finally {
     hooks.deregister();
@@ -66,9 +68,9 @@ before(async () => {
     const labels = work.name === "소재 일치" ? ["로맨스판타지", "기차역"] :
       work.name === "일부 일치" ? ["로맨스판타지가아님"] :
       work.name === "표제" ? ["GL", "밤", "막차", "기차역"] : [work.name];
-    for (const name of labels) {
+    for (const [sortOrder, name] of labels.entries()) {
       const [tag] = await db.insert(tags).values({ name }).onConflictDoUpdate({ target: tags.name, set: { name } }).returning();
-      await db.insert(characterTags).values({ characterId: work.id, tagId: tag.id });
+      await db.insert(characterTags).values({ characterId: work.id, tagId: tag.id, sortOrder });
     }
   }
   await db.insert(contentBlocks).values([
@@ -78,6 +80,11 @@ before(async () => {
   await db.insert(userBlocks).values({ blockerId: "muted", blockedId: "viewer" });
 });
 after(closeDb);
+
+test("작품과 한 번에 조회한 태그는 제작자가 정한 순서를 지킨다", async () => {
+  const item = await queries.getCharacter(workIds.get("표제")!);
+  assert.deepEqual(item?.tags, ["GL", "밤", "막차", "기차역"]);
+});
 
 test("관계 미지정·단독·장르와 소재 조합은 공개 상태, 연령, 양방향 차단을 지킨다", async () => {
   const opts = genreFilter("romance", "none");
@@ -123,6 +130,10 @@ test("이어보기 고정은 로그인한 본인의 접근 가능한 방만 허�
   assert.equal((await home.recentResumes(owner))[0].roomId, old.id);
   assert.equal((await roomActions.saveResumeHint(old.id, null)).ok, true);
   assert.equal((await home.recentResumes(owner))[0].roomId, recent.id);
+  // 홈은 맨 앞 방의 마지막 한 줄만 읽고, 남의 방과 19세 작품의 내용은 띄우지 않는다.
+  await db.insert(messages).values([recent, other, hidden].map(({ id }) => ({ id: "last-" + id, roomId: id, role: "assistant", content: "*문을 연다.* “내일도 올 거지?”" })));
+  assert.deepEqual((await home.homePersonal(owner, "all", [])).lead, { last: { line: "내일도 올 거지?", quoted: true, mine: false }, free: 0 });
+  for (const { id } of [other, hidden]) assert.equal(await chats.roomLastLine(owner, id), null);
   reader = null;
   assert.equal((await roomActions.saveResumeHint(old.id, "ask")).ok, false);
   reader = owner;

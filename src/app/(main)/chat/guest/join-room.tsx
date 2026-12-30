@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics/track";
 import { reportAdConversion } from "@/lib/ads/pixels";
+import { adultCheckPath } from "@/lib/adult-entry";
 import type { AdScene } from "@/lib/guest/scenes";
 import { withJosa } from "@/lib/josa";
 import { joinTrial } from "./actions";
@@ -14,33 +15,36 @@ const issues = {
   busy: "아직 답변을 만들고 있어요. 잠시 후 다시 시도해 주세요.",
   network: "연결이 끊겼어요. 다시 시도해 주세요.",
   limited: "시도 횟수를 초과했어요. 10분 뒤에 다시 시도해 주세요.",
-  code: "처음 대화한 브라우저의 가입 또는 로그인 화면에서 이어가기 번호를 확인해 주세요.",
+  confirm: "다른 브라우저에서 나누던 대화를 지금 로그인한 계정에 저장할까요?",
+  code: "대화를 자동으로 잇지 못했어요. 처음 대화한 화면에서 ‘대화가 안 이어지나요?’를 누르면 나오는 8자리 번호를 입력해 주세요.",
   incorrect: "번호가 맞지 않아요. 처음 대화한 브라우저에서 다시 확인해 주세요.",
 };
 
-export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?: { id: string; name: string } }) {
-  const { work } = props;
+/** verify면 대화를 저장한 뒤 성인 인증 화면을 먼저 연다. */
+export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?: { id: string; name: string }; verify?: boolean }) {
+  const { work, verify } = props;
   const [issue, setIssue] = useState<keyof typeof issues>();
   const pending = useRef(false);
   const auto = useRef<HTMLFormElement>(null);
   const needsCode = issue === "code" || issue === "incorrect";
-  async function enter(code?: string) {
+  async function enter(code?: string, confirmed?: boolean) {
     if (pending.current) return;
     pending.current = true;
     const transfer = "id" in props;
-    if (transfer && !code) trackEvent("guest_join_start");
+    if (transfer && !code && !confirmed) trackEvent("guest_join_start");
 
     try {
-      const result = await joinTrial("id" in props ? { id: props.id, code, measure: !!window.__dripAnalytics?.visit?.() } : { scene: props.scene });
+      const result = await joinTrial("id" in props ? { id: props.id, code, confirmed, measure: !!window.__dripAnalytics?.visit?.() } : { scene: props.scene });
       if ("error" in result) {
         pending.current = false;
-        if (transfer) trackEvent("guest_join_error", { reason: result.error });
+        if (transfer && result.error !== "confirm") trackEvent("guest_join_error", { reason: result.error });
         setIssue(result.error);
         return;
       }
-      if (transfer) trackEvent(code ? "guest_join_code" : "guest_join_auto", { membership: result.membership ?? "reentry" });
+      if (transfer) trackEvent(code ? "guest_join_code" : "carried" in result && result.carried ? "guest_join_pass" : "guest_join_auto", { membership: result.membership ?? "reentry" });
       if (result.first) reportAdConversion("first_chat");
-      window.location.replace("/chat/" + result.roomId);
+      const room = "/chat/" + result.roomId;
+      window.location.replace(verify ? adultCheckPath(room) : room);
     } catch {
       pending.current = false;
       if (transfer) trackEvent("guest_join_error", { reason: "network" });
@@ -56,10 +60,11 @@ export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?:
       {needsCode && (
         <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void enter(String(new FormData(e.currentTarget).get("code"))); }}>
           <input className="h-12 rounded-xl border text-center tracking-widest" inputMode="numeric" autoComplete="off"
-            pattern="[0-9]{8}" required maxLength={8} aria-label="이어가기 번호" name="code" placeholder="8자리 번호" />
+            pattern="[0-9]{8}" required maxLength={8} aria-label="이어가기 번호" name="code" placeholder="8자리 번호 붙여넣기" />
           <Button>대화 이어가기</Button>
         </form>
       )}
+      {issue === "confirm" && <Button onClick={() => void enter(undefined, true)}>이 계정에서 이어가기</Button>}
       {(issue === "busy" || issue === "network") && <Button onClick={() => void enter()}>다시 시도</Button>}
       {issue && <a className="text-sm underline" href={work ? "/character/" + work.id : "/"}>{work ? "작품 상세 보기" : "홈으로"}</a>}
     </section>

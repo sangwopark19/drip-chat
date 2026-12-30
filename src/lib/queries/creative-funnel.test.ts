@@ -18,6 +18,7 @@ export async function connection() {}
 export const canSeeAdult = () => false;
 export function revalidatePath() {}
 export async function getCurrentUser() { return { id: "admin", role: admin ? "admin" : "user" }; }
+let details: typeof import("@/app/api/admin/analytics/ads/route").GET;
 let creativeFunnel: typeof import("./creative-funnel").creativeFunnel;
 let adConversions: typeof import("./ad-conversions").adConversions;
 let importAdReport: typeof import("@/app/(main)/admin/analytics/ads/actions").importAdReport;
@@ -41,6 +42,7 @@ before(async () => {
     },
   });
   try {
+    ({ GET: details } = await import("@/app/api/admin/analytics/ads/route"));
     ({ creativeFunnel } = await import("./creative-funnel"));
     ({ adConversions } = await import("./ad-conversions"));
     ({ saveAdCosts, importAdReport, manageGoogleScript } = await import("@/app/(main)/admin/analytics/ads/actions"));
@@ -92,6 +94,16 @@ test("가입한 광고만 전환, 뒤에 누른 소재에만 실결제 귀속, �
   assert.deepEqual([y.visitors, y.signups, y.firstPayers, y.payers, y.revenue], [2,0,0,2,20000]);
   assert.equal(x.converted, 0);
   assert.equal((await report("return_dialogue")).visitors, 0);
+});
+
+test("유튜브 릴스 A의 첫 체험은 같은 광고의 원본 방문에 잘못 연결하지 않는다", async () => {
+  await visit("original", "return_dialogue");
+  await visit("reel", "return_dialogue", { utmTerm: "meta_reel_a" });
+  const row = await store.createGuest("reel", AD_WORK, "box");
+  const hold = await store.reserveTurn("reel", row, 0);
+  const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
+  for (const id of ["original", "reel"]) await measureGuestReply(view, { session: id, visitor: id });
+  assert.deepEqual((await db.select().from(adGuestTrials)).map(t => t.sessionId), ["reel"]);
 });
 
 test("커뮤니티 글의 체험은 독자 전환에 따로 남고 가입·결제까지 광고 보고서에 섞이지 않는다", async () => {
@@ -378,4 +390,22 @@ test("유튜브 전송 키는 관리자만 발급하고 다른 소재, 재발급
   assert.equal((await send(key)).status, 401);
   assert.ok((await manageGoogleScript("revoke")).ok);
   assert.equal((await send(next)).status, 401);
+});
+
+test("광고 상세는 관리자와 날짜·종류를 확인하고 집계만 캐시 없이 응답한다", async () => {
+  const read = (section: string, from = day) => details(new Request(`https://example.invalid/api/admin/analytics/ads?from=${from}&section=${section}`));
+  admin = false;
+  assert.equal((await read("campaigns")).status, 403);
+  assert.equal((await read("creatives")).status, 403);
+  admin = true;
+  assert.equal((await read("other")).status, 400);
+  assert.equal((await read("campaigns", "2026-02-31")).status, 400);
+  assert.equal((await read("creatives", "2999-01-01")).status, 400);
+  const response = await read("creatives");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  const rows = await response.json();
+  assert.equal(rows.length, Object.keys(CREATIVES).length);
+  assert.ok(!("costs" in rows[0]));
+  assert.equal((await read("campaigns")).status, 200);
 });

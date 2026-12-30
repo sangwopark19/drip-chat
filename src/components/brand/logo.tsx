@@ -1,5 +1,5 @@
 import { useId } from "react";
-import Link from "next/link";
+import { IntentLink } from "@/components/layout/intent-link";
 import { MARK_A_PATH, MARK_ARC_PATH, MARK_COLORS, MARK_VIEWBOX, WORDMARK_PATH, WORDMARK_VIEWBOX } from "@/components/brand/logo-paths";
 import { APP_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -43,10 +43,10 @@ export function DripMark({ className }: { className?: string }) {
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <Link href="/" className={cn("flex items-end gap-2", className)} aria-label={`${APP_NAME} 홈`}>
+    <IntentLink href="/" className={cn("flex items-end gap-2", className)} aria-label={`${APP_NAME} 홈`}>
       {/* 워드마크 바닥을 아이콘(글자 a) 바닥에 맞춘다. 아이콘 위쪽은 호가 차지한다 */}
       <AreunMark className="size-6" />
       <AreunWordmark className="h-4 text-foreground" />
-    </Link>
+    </IntentLink>
   );
 }

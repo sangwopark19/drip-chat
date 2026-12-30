@@ -21,7 +21,7 @@ const dimensions = sql`case when grouping(source) = 0 then 'source' when groupin
 type Group = { dimension: "total" | "source" | "screen" | "day"; label: string };
 
 /** 세션 인증 또는 서버의 체험 이관 기록으로만 방문과 계정을 연결한다. 검색어·원문 경로·광고 클릭 ID를 반환하지 않는다. */
-function visits(since: Date, until: Date) {
+function visits(since: Date, until: Date, linkedOnly = false) {
   return sql`
     ${analyticsScope({ readers: true })},
     visits as (
@@ -49,16 +49,20 @@ function visits(since: Date, until: Date) {
       from report_sessions s
       where s.started_at >= ${time(since)} - interval '24 hours' and s.started_at < ${time(until)}
         and s.consent and s.visitor_id is not null and ${externalTrialVisit}
+        -- 가입 연결에는 로그인했거나 이관을 마친 방문만 필요하다. 익명 방문의 매체·기기 계산을 건너뛴다.
+        ${linkedOnly ? sql`and (s.user_id is not null or s.id in (
+          select session_id from ad_guest_trials where user_id is not null and imported_through < ${time(until)}
+        ))` : sql``}
     )`;
 }
 
 export type Entry = Group & {
   browsers: number; interaction: number; input: number; send: number; suggested: number; failed: number;
-  opening: number; promptSignup: number; promptLogin: number;
+  opening: number; promptSignup: number; promptLogin: number; codeCopied: number;
   suggestions: number; inputMs: number | null;
   reply: number; five: number; early: number; prompt: number;
   signup: number; google: number; kakao: number; apple: number; consent: number; completed: number;
-  switched: number; resumed: number; login: number; automatic: number; challenge: number; recovered: number;
+  switched: number; resumed: number; login: number; automatic: number; passed: number; challenge: number; recovered: number;
   fresh: number; previous: number; shareCount: number; choices: number;
   expired: number; blocked: number; guestMs: number | null; pricing: number; genres: number;
 };
@@ -75,6 +79,7 @@ function browserRows(since: Date, until: Date) {
         case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms
       from analytics_events e where e.created_at >= ${time(since)} - interval '15 minutes'
         and e.created_at < ${time(until)} and e.type in ('event', 'pageview')
+        and (e.name <> '' or e.path in ('/login','/signup','/pricing','/bl','/hl','/gl','/romance','/drip-only'))
     )
     select ${dimensions}, count(distinct v.visitor_id)::int as browsers,
       ${count(sql`name = 'reader_interaction' and path = v.landing_path`)} as interaction,
@@ -94,13 +99,15 @@ function browserRows(since: Date, until: Date) {
       ${event("auth_google_start")} as google, ${event("auth_kakao_start")} as kakao,
       ${event("auth_apple_start")} as apple, ${event("auth_social_consent")} as consent,
       ${event("auth_social_complete")} as completed,
-      ${count(sql`name in ('auth_chrome_open','auth_kakao_chrome_open','auth_browser_copy')`)} as switched,
-      ${count(sql`name in ('auth_google_resume','auth_kakao_resume')`)} as resumed,
-      ${event("guest_join_start")} as login, ${event("guest_join_auto")} as automatic,
+      ${count(sql`name in ('auth_chrome_open','auth_kakao_chrome_open','auth_apple_chrome_open',
+        'auth_safari_open','auth_apple_safari_open','auth_browser_copy')`)} as switched,
+      ${count(sql`name in ('auth_google_resume','auth_kakao_resume','auth_apple_resume')`)} as resumed,
+      ${event("guest_code_copy")} as "codeCopied", ${event("guest_join_start")} as login, ${event("guest_join_auto")} as automatic,
+      ${event("guest_join_pass")} as passed,
       ${count(sql`name = 'guest_join_error' and reason = 'code'`)} as challenge,
       ${event("guest_join_code")} as recovered,
-      ${count(sql`name in ('guest_join_code','guest_join_auto') and membership='new'`)} as fresh,
-      ${count(sql`name in ('guest_join_code','guest_join_auto') and membership='existing'`)} as previous,
+      ${count(sql`name in ('guest_join_code','guest_join_auto','guest_join_pass') and membership='new'`)} as fresh,
+      ${count(sql`name in ('guest_join_code','guest_join_auto','guest_join_pass') and membership='existing'`)} as previous,
       count(*) filter(where name='scene_shared')::int as "shareCount", ${event("scene_choice")} as choices,
       ${count(sql`name = 'guest_join_error' and reason = 'expired'`)} as expired,
       ${count(sql`name = 'guest_join_error' and reason not in ('code','expired')`)} as blocked,
@@ -124,10 +131,10 @@ export type Cohort = Group & {
 };
 
 /** 하나의 계정은 가입 직전 24시간의 마지막 연결 유입 한 곳에 고정한다. 후속 결제일의 유입으로 옮기지 않는다. */
-function cohortRows(since: Date, until: Date) {
+export function readerCohortQuery(since: Date, until: Date) {
   const end = time(until);
-  return rows<Cohort>(sql`
-    with ${visits(since, until)}, linked_visits as (
+  return sql`
+    with ${visits(since, until, true)}, linked_visits as (
       select id, user_id from visits where user_id is not null
       union
       -- 인앱에서 시작해 외부 브라우저에서 가입하면 원래 방문의 user_id가 비어 있을 수 있다.
@@ -162,10 +169,12 @@ function cohortRows(since: Date, until: Date) {
       left join messages m on m.room_id = r.id and m.reader_submit is true and m.created_at >= r.created_at
         and m.created_at < least(u.joined + interval '48 hours', ${end})
       group by u.id, r.id, c.creator_id
-    ), first_room as (
+    -- 아래 계정별 집계는 한 행씩 회원에 붙인다. 인라인되면 조인 순서에 따라
+    -- 같은 전체 집계(특히 충전 제안의 이벤트·대화방 조인)를 회원마다 다시 계산할 수 있다.
+    ), first_room as materialized (
       select distinct on (id) * from rooms where not own and (guest_turns > 0 or sent is not null or answered is not null)
       order by id, coalesce(guest_turns > 0, false) desc, case when guest_turns > 0 then created_at end, answered, sent, created_at, room_id
-    ), engaged as (
+    ), engaged as materialized (
       select r.id, bool_or(r.own and r.answered < u.joined + interval '24 hours') as own,
         bool_or(not r.own and r.sent < u.joined + interval '24 hours') as sent,
         bool_or(not r.own and r.answers > 0) as answered
@@ -193,7 +202,7 @@ function cohortRows(since: Date, until: Date) {
         row_number() over(partition by u.id, (a.ok and a.kind='chat') order by a.created_at, a.id) as n
       from members u join ai_usage a on a.user_id = u.id and a.created_at >= u.joined and a.created_at < ${end}
       join characters c on c.id = a.character_id and c.creator_id <> u.id where a.room_id is not null
-    ), costs as (
+    ), costs as materialized (
       select a.id, sum(a.usd_cost) as usd, count(*) filter(where a.usd_cost is null) as unpriced,
         sum(a.usd_cost) filter(where a.created_at < b.purchased) as prior_cost,
         sum(a.usd_cost) filter(where a.charged_drips=0) as free_cost,
@@ -210,19 +219,19 @@ function cohortRows(since: Date, until: Date) {
       where t.type in ('chat','length','refund') and coalesce(t.chat_charged_at,t.created_at) >= b.purchased
         and t.created_at < ${end} and not exists(select 1 from chat_charge_reservations h where h.transaction_id=t.id)
       group by u.id, t.character_id, charged_day, (t.chat_charge_id is null)
-    ), allocation as (
+    ), allocation as materialized (
       -- 일별 작품 전체 적립을 사용량 비율로 안분한다. 계정별 실제 지급액으로 해석하지 않는다.
       select t.id, sum(t.paid) as spend, sum(t.paid) filter(where coalesce(e.paid_spent,0)=0) as unsettled,
         sum(t.paid * e.stars::numeric / nullif(e.paid_spent,0)) as maker
       from settled_usage t left join creator_earnings e on e.character_id=t.character_id and e.day=t.charged_day
         and e.created_at < ${end}
       group by t.id
-    ), before_signup as (
+    ), before_signup as materialized (
       select u.id, bool_or(e.path='/pricing') as pricing,
         bool_or(e.path in ('/bl','/hl','/gl','/romance','/drip-only')) as genres
       from members u join analytics_events e on e.session_id = u.visit and e.type = 'pageview' and e.created_at <= u.joined
       group by u.id
-    ), offers as (
+    ), offers as materialized (
       select u.id, bool_or(e.name='room_offer_visible') as offered, bool_or(e.name='room_product_select') as selected,
         bool_or(e.name='room_checkout_consent') as accepted
       from members u join report_sessions s on s.user_id = u.id and s.consent and s.visitor_id is not null
@@ -278,7 +287,7 @@ function cohortRows(since: Date, until: Date) {
       coalesce(sum(free_cost),0)::float8 as "freeCost", coalesce(sum(maker),0)::float8 as "makerStars",
       coalesce(sum(fan),0)::float8 as "fanStars", coalesce(sum(unsettled),0)::float8 as unsettled
     from measured ${groups} order by members desc, label
-  `);
+  `;
 }
 
 export type RoomActions = {
@@ -290,6 +299,8 @@ export type RoomActions = {
   linkedConsent: number; linkedReady: number; linkedBack: number;
   storePrice: number; storeMethod: number; storeCouponUnclear: number; storeFree: number; storePause: number;
   low: number; empty: number; registered: number; afterOffer: number; ordersAfterOffer: number; testOffer: number; insufficient: number; offer: number; product: number; minimum: number; consent: number;
+  freeShown: number; freeSelected: number; afterFree: number;
+  closed: number; closeCoupon: number; closeConsent: number; closeReady: number; closeError: number;
   attended: number; afterAttendance: number; success: number; cancel: number; failure: number;
   firstText: number | null; finished: number | null; displayed: number;
   transferred: number; returnedMembers: number; existingReply: number;
@@ -303,6 +314,10 @@ async function roomActions(since: Date, until: Date) {
   const event = (name: string) => accounts(sql`name = ${name}`);
   const reason = (key: string) => accounts(sql`name='room_defer_reason' and reason=${key}`);
   const storeReason = (key: string) => accounts(sql`name='store_defer_reason' and reason=${key}`);
+  // 확인 창은 대화방과 상점이 함께 쓴다. 닫은 단계는 두 곳을 합쳐 센다.
+  const closed = (step?: string) => accounts(sql`name in ('room_checkout_close','store_checkout_close')${step ? sql` and step=${step}` : sql``}`);
+  const answeredAfter = (name: string) => accounts(sql`name=${name} and exists(select 1 from messages m where m.room_id = rid
+        and m.reader_submit is true and m.role='assistant' and m.created_at >= events.created_at and m.created_at < ${end})`);
   const linked = (key: string) => accounts(sql`name=${key} and from_room`);
   const [actions] = await rows<RoomActions>(sql`
     with ${analyticsScope({ readers: true })}, readers as (
@@ -317,19 +332,20 @@ async function roomActions(since: Date, until: Date) {
     ), events as (
       select r.uid, r.rid, case when e.props->>'test'='true' then 'test_' || e.name else e.name end as name,
         e.created_at, e.props->>'reason' as reason, e.props->>'empty' as empty_balance, e.props->>'amount' as amount, e.props->>'outcome' as outcome,
+        e.props->>'step' as step,
         case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms, false as from_room
       from analytics_events e join report_sessions s on s.id = e.session_id and s.consent and s.visitor_id is not null
       join readers r on r.uid = s.user_id and e.path = '/chat/' || r.rid::text
       where e.created_at >= ${start} and e.created_at < ${end} and e.type = 'event'
         and (e.name like 'room_%' or e.name in ('reader_first_text','reader_answer_visible'))
       union all
-      select s.user_id, null::uuid, e.name, e.created_at, e.props->>'reason', null, null, null, null::int, e.props->>'fromRoom'='true'
+      select s.user_id, null::uuid, e.name, e.created_at, e.props->>'reason', null, null, null, e.props->>'step', null::int, e.props->>'fromRoom'='true'
       from analytics_events e join report_sessions s on s.id=e.session_id
       where e.created_at >= ${start} and e.created_at < ${end} and e.path='/store'
         and s.consent and s.visitor_id is not null and s.user_id is not null
         and e.type='event' and e.props->>'test' is distinct from 'true'
         and e.name in ('store_coupon_visible','store_coupon_verify','store_coupon_attempt','store_coupon_error',
-                       'store_coupon_registered','store_product_select','store_checkout_consent','store_order_ready',
+                       'store_coupon_registered','store_product_select','store_checkout_consent','store_checkout_close','store_order_ready',
                        'store_offer_visible','store_room_ready','store_room_back','store_defer_reason')
     )
     select ${accounts(sql`name='room_low' and empty_balance='true'`)} as empty,
@@ -356,8 +372,11 @@ async function roomActions(since: Date, until: Date) {
       ${event("room_low")} as low, ${event("room_insufficient")} as insufficient, ${event("room_offer_visible")} as offer,
       ${event("room_product_select")} as product, ${accounts(sql`name='room_product_select' and amount='1000'`)} as minimum,
       ${event("room_checkout_consent")} as consent, ${event("room_attendance")} as attended,
-      ${accounts(sql`name='room_attendance' and exists(select 1 from messages m where m.room_id = rid
-        and m.reader_submit is true and m.role='assistant' and m.created_at >= events.created_at and m.created_at < ${end})`)} as "afterAttendance",
+      ${answeredAfter("room_attendance")} as "afterAttendance",
+      ${event("room_free_visible")} as "freeShown", ${event("room_free_select")} as "freeSelected",
+      ${answeredAfter("room_free_select")} as "afterFree",
+      ${closed()} as closed, ${closed("coupon")} as "closeCoupon", ${closed("consent")} as "closeConsent",
+      ${closed("ready")} as "closeReady", ${closed("error")} as "closeError",
       ${accounts(sql`name='room_checkout_return' and outcome='success'`)} as success,
       ${accounts(sql`name='room_checkout_return' and outcome='cancel'`)} as cancel,
       ${accounts(sql`name='room_checkout_return' and outcome='fail'`)} as failure,
@@ -435,7 +454,7 @@ export type Callback = { provider: SocialProvider; device: string; total: number
 /** 호출하는 서버 화면에서 requireAdmin()을 먼저 수행한다. since는 한국 날짜의 자정이다. */
 export async function readerFunnel(since: Date, until = new Date()) {
   const [entries, cohorts, actions, sales, callbacks] = await Promise.all([
-    browserRows(since, until), cohortRows(since, until), roomActions(since, until), commerce(since, until),
+    browserRows(since, until), rows<Cohort>(readerCohortQuery(since, until)), roomActions(since, until), commerce(since, until),
     rows<Callback>(sql`
       select provider, device, sum(total)::int as total,
         coalesce(sum(total) filter(where outcome='session'),0)::int as session,

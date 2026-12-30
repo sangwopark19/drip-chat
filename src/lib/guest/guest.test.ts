@@ -5,11 +5,12 @@ import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { asc, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { browserEntryPath } from "@/components/auth/auth-entry";
+import { browserEntryPath, withGuestPass } from "@/components/auth/auth-entry";
 import { db, closeDb, getDb } from "@/db";
-import { characters, chatRooms, guestChats, messages, user, userBlocks } from "@/db/schema";
+import { characters, chatRooms, guestChats, messages, roomClassifications, user, userBlocks } from "@/db/schema";
 import { COMMUNITY_SOURCES } from "@/lib/community-entry";
 import { AD_START, AD_WORK, advertisedScene, chosenScene, communityScene, guestEligible, guestPath, guestResumeId, guestScenario, openings, roomScenario, trialPath } from "./scenes";
+import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
 let store: typeof import("./store");
 export async function connection() {}
 
@@ -100,6 +101,12 @@ test("무료 답변 5회는 작품을 옮겨도 이어서 세고, 답변은 한 
   assert.equal((await send(first, a.id, 3)).error, "limit");
   assert.equal((await store.guestState(token, a.id)).view?.left, 0);
   assert.equal((await store.guestState("other", a.id)).left, 5);
+  // 홈에는 가장 최근 체험의 작품과 이어 갈 주소만 주고, 공개를 멈춘 작품은 건너뛴다.
+  assert.deepEqual(await store.guestResume(token), { path: trialPath(b.id, scene.id), name: "나", imageUrl: null, left: 0 });
+  await db.update(characters).set({ visibility: "private" }).where(eq(characters.id, b.id));
+  assert.equal((await store.guestResume(token))?.name, "가");
+  assert.equal(await store.guestResume("other"), null);
+  assert.equal(await store.guestResume(undefined), null);
 });
 
 test("만료된 대화는 횟수에서 빠지고 같은 작품을 다시 시작할 수 있다", async () => {
@@ -173,6 +180,23 @@ test("가입하면 시작한 장면의 방으로 옮기고, 다른 작품의 대
   assert.equal((await store.guestState(token, a.id)).view, null);
 });
 
+test("성인 인증을 안내한 답변은 새로고침하거나 가입한 뒤에도 남고, 그 대화는 앱에서 열지 않는다", async () => {
+  const [plain, hot] = [await publish("가"), await publish("나")];
+  await talk(plain.id, 2);
+  const id = await talk(hot.id, 1);
+  const hold = await store.reserveTurn(token, { id, work: hot.id, scene: scene.id }, 1);
+  const saved = await store.finishTurn(id, hold.pending!, { ...answer(1), adult: true });
+  assert.deepEqual(saved?.turns.map(turn => turn.adult), [undefined, true]);
+  assert.deepEqual((await store.guestState(token, hot.id)).view?.turns, saved?.turns);
+  const entered = await store.enterTrialRoom("reader", { id, token });
+  assert.ok("roomId" in entered);
+  const [other] = await store.moveOtherTrials("reader", { token });
+  const rooms = await db.select().from(roomClassifications);
+  assert.deepEqual([entered.roomId, other.roomId].map(room => rooms.find(r => r.roomId === room)?.adultSeen), [true, false]);
+  const moved = await db.select().from(messages).where(eq(messages.roomId, entered.roomId)).orderBy(asc(messages.createdAt));
+  assert.deepEqual(moved.map(m => m.content), ["질문 0", saved!.turns[0].answer.replace(/[\uE000\uE001]/g, "@"), "질문 1", "답변 1"]);
+});
+
 test("이관하기 전의 번호로 작품과 장면만 알 수 있고 대화 내용은 읽을 수 없다", async () => {
   const a = await publish("가");
   const id = await talk(a.id, 1);
@@ -211,10 +235,39 @@ test("커뮤니티 글은 등록한 유입 값 하나만 있을 때 열고, 광�
   assert.equal(communityScene(AD_WORK, youtube), null);
 });
 
-test("다른 브라우저로 이어가기 번호나 쿼리를 전달하지 않는다. 주소만 알아서는 이관할 수 없다", async () => {
+test("이어받기 표는 발급한 체험에만, 한 시간 안에만 쓸 수 있다", () => {
+  const [id, other, now] = [randomUUID(), randomUUID(), 1_800_000_000_500];
+  const pass = store.guestPass(id, "secret", now);
+  assert.match(pass, GUEST_PASS_FORMAT);
+  assert.equal(store.guestPassIssued(id, pass, "secret", now)?.getTime(), 1_800_000_000_000);
+  assert.ok(store.guestPassIssued(id, pass, "secret", now + GUEST_PASS_TTL * 1000 - 1000));
+  assert.equal(store.guestPassIssued(id, pass, "secret", now + GUEST_PASS_TTL * 1000), null);
+  assert.equal(store.guestPassIssued(other, pass, "secret", now), null);
+  assert.equal(store.guestPassIssued(id, pass, "other", now), null);
+  // 만료 시각만 늘리면 서명이 맞지 않는다.
+  const [expires, signature] = pass.split(".");
+  assert.equal(store.guestPassIssued(id, (parseInt(expires, 36) + 3600).toString(36) + "." + signature, "secret", now), null);
+  for (const bad of [undefined, "", "x", expires, "." + signature, pass + "a", pass + "\n", store.recoveryCode(id, "secret")])
+    assert.equal(store.guestPassIssued(id, bad, "secret", now), null, String(bad));
+});
+
+test("다른 브라우저로 여는 주소에는 비회원 대화일 때만 이어받기 표를 붙인다", () => {
+  const id = randomUUID();
+  const pass = store.guestPass(id, "secret");
+  const url = new URL(withGuestPass(browserEntryPath("signup", guestPath(id)), pass), "https://areun.ai");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { next: guestPath(id), pass });
+  assert.equal(withGuestPass(browserEntryPath("signup", guestPath(id))), "/signup?next=" + encodeURIComponent(guestPath(id)));
+  for (const next of ["/", "/store?tab=rewards", "/chat/guest?resume=x", guestPath(id) + "&a=1"])
+    assert.equal(new URL(withGuestPass(browserEntryPath("login", next), pass), "https://areun.ai").searchParams.has("pass"), false, next);
+});
+
+test("표 없이 여는 주소에는 이어가기 번호나 쿼리를 전달하지 않는다. 주소만 알아서는 이관할 수 없다", async () => {
   const row = await store.createGuest(token, AD_WORK, "wish");
   const path = guestPath(row.id);
   assert.equal(guestResumeId(path), row.id);
+  // 성인 인증으로 이어지는 주소는 가입·로그인과 브라우저 전환을 거쳐도 남는다.
+  assert.equal(guestResumeId(guestPath(row.id, true)), row.id);
+  assert.equal(browserEntryPath("signup", guestPath(row.id, true)), "/signup?next=" + encodeURIComponent(path + "&adult=1"));
   assert.equal(browserEntryPath("login", path), "/login?next=" + encodeURIComponent(path));
   assert.equal(browserEntryPath("signup", path + "&code=private"), "/signup");
   assert.match(store.recoveryCode(row.id, "test"), /^\d{8}$/);

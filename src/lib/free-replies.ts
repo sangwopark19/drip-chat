@@ -3,8 +3,9 @@ import { and, count, eq, gt, inArray, isNull, lt, lte, ne, not, or } from "drizz
 import { db } from "@/db";
 import { aiModels, chatGenerations, freeReplyUses, user } from "@/db/schema";
 import { staleGeneration } from "@/lib/chat/stale-generation";
-import { shiftDay, type Executor } from "@/lib/points";
-import type { AttendanceRules } from "@/lib/settings";
+import { mailEnabled } from "@/lib/mail";
+import { kstDay, shiftDay, type Executor } from "@/lib/points";
+import { attendanceRules, type AttendanceRules } from "@/lib/settings";
 
 /*
  * 출석한 날의 무료 답변: 관리자가 정한 모델 하나의 답변을 하루 몇 번까지 기본 차감 없이 준다.
@@ -61,6 +62,14 @@ export async function freeReplies(userId: string, day: string, rules: Attendance
     freeRepliesUsed(userId, day),
   ]);
   return model ? { modelId: rules.modelId, name: model.name, limit: rules.limit, left: Math.max(0, rules.limit - used), ready } : null;
+}
+
+/** 홈에서 알려 줄 오늘 남은 무료 답변 수. 그날 첫 대화가 출석이 되지 않으면 바로 쓸 수 있다고 말할 수 없어 0이다. */
+export async function homeFreeReplies(viewer: { id: string; emailVerified: boolean }) {
+  const day = kstDay();
+  const rules = await attendanceRules(day);
+  if (!rules.byChat || (mailEnabled() && !viewer.emailVerified)) return 0;
+  return (await freeReplies(viewer.id, day, rules.free, true))?.left ?? 0;
 }
 
 /** 차감 예약과 함께 무료 답변 하나를 쓴다. 같은 이용자의 동시 요청은 지갑 잠금으로 줄을 세워 횟수를 넘기지 않는다. */

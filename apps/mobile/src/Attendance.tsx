@@ -1,24 +1,19 @@
-import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { attendance, type Attendance as Info } from "@areun/mobile-contracts";
+import { attendance } from "@areun/mobile-contracts";
+import { useLoad, type Call } from "./load";
+import { Bone, Button, c, Card, Empty, Heading, Icon, number } from "./ui";
 
-type Props = { call: (path: string) => Promise<unknown> };
 const WEEK = 7;
-const number = (n: number) => n.toLocaleString("ko-KR");
 
-/** 오늘의 출석 보상과 도장판. 값은 모두 서버의 운영 설정에서 온다. 이 조회를 모르는 서버이거나 읽지 못하면 보이지 않는다. */
-export function Attendance({ call }: Props) {
-  const [info, setInfo] = useState<Info>();
-  useEffect(() => {
-    let live = true;
-    call("/attendance")
-      .then((data) => live && setInfo(attendance.parse(data)))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [call]);
-  if (!info || (info.state === "off" && !info.stamps)) return null;
+/** 오늘의 출석 보상과 도장판. 값은 모두 서버의 운영 설정에서 온다. */
+export function Attendance({ call, chats }: { call: Call; chats: () => void }) {
+  const { data: info, failed, reload } = useLoad(async () => attendance.parse(await call("/attendance")), "attendance");
+  if (!info) return (
+    <View style={s.page}>
+      <Heading>출석</Heading>
+      {failed ? <Empty icon="stamp" title="출석을 불러오지 못했어요"><Button small kind="line" icon="restore" title="다시 불러오기" press={() => void reload()} /></Empty> : <Bone h={360} r={16} />}
+    </View>
+  );
   const { state, reward, days, stamps, next, free } = info;
   const today = {
     done: `오늘 출석했어요. ${number(reward)}크라운을 받았어요.`,
@@ -27,8 +22,10 @@ export function Attendance({ call }: Props) {
     off: "오늘은 아직 출석하지 않았어요.",
   }[state];
   return (
-    <View style={s.card}>
-      <Text style={s.title}>{stamps ? `출석 도장 ${stamps.filled}/${stamps.total}` : "출석"}</Text>
+    <View style={s.page}>
+    <Heading>출석</Heading>
+    <Card style={s.card}>
+      <Text style={s.title}>{stamps ? `출석 도장 ${stamps.filled}/${stamps.total}` : "오늘의 출석"}</Text>
       <Text lineBreakStrategyIOS="hangul-word" style={s.text}>{today}</Text>
       {stamps && (
         <View style={s.board}>
@@ -46,7 +43,7 @@ export function Attendance({ call }: Props) {
                     accessibilityLabel={`${day}번째 도장 ${done ? "완료" : "전"}${bonus ? `, 보너스 ${number(bonus)}크라운` : ""}`}
                     style={[s.slot, s.stamp, !!bonus && s.bonus, done && s.done]}
                   >
-                    <Text style={done ? s.check : s.day}>{done ? "✓" : day}</Text>
+                    {done ? <Icon name="check" size={15} color={c.brand} /> : <Text style={s.day}>{day}</Text>}
                     {!!bonus && <Text style={s.extra}>+{number(bonus)}</Text>}
                   </View>
                 );
@@ -69,22 +66,24 @@ export function Attendance({ call }: Props) {
         </Text>
       )}
       <Text lineBreakStrategyIOS="hangul-word" style={s.note}>보상 크라운은 받은 날부터 {days}일 동안 쓸 수 있어요.{stamps ? " 하루 빠져도 도장은 이어져요." : ""}</Text>
+    </Card>
+    {state === "ready" && <Button title="대화하고 출석하기" press={chats} />}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 18, backgroundColor: "#f6f1fe", padding: 18, gap: 10 },
-  title: { fontSize: 17, fontWeight: "700", color: "#272331" },
-  text: { fontSize: 15, lineHeight: 22, color: "#272331" },
-  note: { fontSize: 14, lineHeight: 21, color: "#615a6f" },
+  page: { gap: 18 },
+  card: { gap: 12 },
+  title: { fontSize: 17, fontWeight: "700", color: c.ink },
+  text: { fontSize: 15, lineHeight: 22, color: c.ink },
+  note: { fontSize: 13, lineHeight: 20, color: c.sub },
   board: { gap: 5 },
   week: { flexDirection: "row", gap: 5 },
   slot: { flex: 1 },
-  stamp: { aspectRatio: 1, borderRadius: 9, borderWidth: 1, borderColor: "#e0d8ea", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
-  bonus: { borderColor: "#b79bdc", borderStyle: "dashed" },
-  done: { backgroundColor: "#e6d9f8", borderColor: "#b79bdc", borderStyle: "solid" },
-  day: { fontSize: 12, color: "#71647a" },
-  check: { fontSize: 14, fontWeight: "700", color: "#7044b3" },
-  extra: { fontSize: 10, fontWeight: "600", color: "#7044b3" },
+  stamp: { aspectRatio: 1, borderRadius: 9, borderWidth: 1, borderColor: c.line, backgroundColor: c.bg, alignItems: "center", justifyContent: "center" },
+  bonus: { borderColor: "#dca7c2", borderStyle: "dashed" },
+  done: { backgroundColor: c.tint, borderColor: "#dca7c2", borderStyle: "solid" },
+  day: { fontSize: 12, color: c.sub },
+  extra: { fontSize: 10, fontWeight: "600", color: c.brand },
 });

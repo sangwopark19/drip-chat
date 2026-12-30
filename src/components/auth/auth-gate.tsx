@@ -1,5 +1,6 @@
 import { guestResumeId } from "@/lib/guest/scenes";
-import { GUEST_COOKIE, ownsGuest, recoveryCode } from "@/lib/guest/store";
+import { GUEST_PASS_COOKIE } from "@/lib/guest/pass";
+import { GUEST_COOKIE, guestPass, guestPassIssued, ownsGuest, recoveryCode } from "@/lib/guest/store";
 import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -17,6 +18,7 @@ import { authCharacter } from "./auth-character";
 import { authBrowser, couponTarget } from "./auth-entry";
 import { authErrorMessage } from "./auth-error";
 import { AuthShell, AuthSwitch } from "./auth-shell";
+import { GuestTransfer } from "./guest-transfer";
 import { LoginForm } from "./login-form";
 import { safeNext, withNext } from "./safe-next";
 import { SignupForm } from "./signup-form";
@@ -53,26 +55,26 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     error = "SOCIAL_SIGNUP_EXPIRED";
   }
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
-  const ua = authProviders.google || authProviders.kakao ? (await headers()).get("user-agent") : null;
+  const ua = Object.values(authProviders).some(Boolean) ? (await headers()).get("user-agent") : null;
   const browser = authBrowser(ua, error ? undefined : params.open, authProviders);
   const character = await authCharacter(destinationPath, params.scene, params.start, params.inviteWork);
   const next = character?.resumedChatPath ?? destinationPath;
   const resume = guestResumeId(next);
-  const code = resume && await ownsGuest((await cookies()).get(GUEST_COOKIE)?.value, resume) ? recoveryCode(resume, (await auth.$context).secret) : null;
+  const jar = resume ? await cookies() : undefined;
+  const secret = (await auth.$context).secret;
+  const owned = resume && await ownsGuest(jar?.get(GUEST_COOKIE)?.value, resume);
+  const carried = resume && !owned && guestPassIssued(resume, jar?.get(GUEST_PASS_COOKIE)?.value, secret);
   const signupHref = withNext("/signup", next);
   const loginHref = withNext("/login", next);
   return (
     <AuthShell character={character}>
-      <div className="flex flex-col gap-4">
+      <div className={resume ? "flex flex-col gap-2.5" : "flex flex-col gap-4"}>
         <AuthSwitch mode={mode} signupHref={signupHref} loginHref={loginHref} />
         <AuthIntro mode={mode} next={next} recommended={character?.recommended} />
-        {resume && <div data-track-mask className="rounded-xl bg-muted/60 px-4 py-3 text-sm leading-relaxed">
-          <p>가입하거나 로그인하면 지금까지 나눈 대화가 이 계정에 저장돼요.</p>
-          {code && <p className="mt-1 text-xs text-muted-foreground">
-            다른 브라우저에서 열 때만 필요한 이어가기 번호 <strong className="select-all text-sm tracking-wider text-foreground">{code}</strong>
-            <br />번호를 다른 사람에게 알려주지 마세요.
-          </p>}
-        </div>}
+        {resume && <p className="break-keep text-sm">
+          {owned || carried ? "가입하거나 로그인하면 나누던 대화가 바로 이어져요."
+            : "처음 대화한 화면이 아니라면, 로그인한 뒤 그 화면의 이어가기 번호를 입력해 주세요."}
+        </p>}
         <SocialAuth
           mode={mode}
           next={next}
@@ -83,6 +85,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           workId={character?.publicWorkId}
           scene={character?.publicScene}
           selection={character?.selection}
+          pass={owned ? guestPass(resume, secret) : undefined}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}
         >
           {mode === "login" ? <LoginForm next={next} /> : <SignupForm next={next} />}
@@ -93,6 +96,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
             {mode === "login" ? "회원가입" : "로그인"}
           </Link>
         </p>
+        {owned && <GuestTransfer key={resume} code={recoveryCode(resume, secret)} />}
       </div>
     </AuthShell>
   );
@@ -111,9 +115,10 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
   const gift = events && findEvent("christmas-gift", now, events);
   const active = gift && christmasCoupon(gift, now);
   const action = mode === "login" ? "로그인" : "가입";
+  const resume = mode !== "consent" && guestResumeId(next);
   return (
     <div className="flex flex-col gap-1.5 break-keep">
-      <h1 className="text-2xl font-bold tracking-tight">
+      <h1 className={resume ? "sr-only" : "text-2xl font-bold tracking-tight"}>
         {mode === "consent" ? "가입 동의 확인" : coupon ? `${action}하고 쿠폰 ${christmas ? "받기" : "등록하기"}` : mode === "login" ? "아른 로그인" : "아른 회원가입"}
       </h1>
       {bonus && (

@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
-import { FilterChips } from "@/components/discover/filter-chips";
+import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
 import { RecentSearches, RememberSearch } from "@/components/discover/recent-searches";
 import { SearchSection } from "@/components/discover/search-section";
 import { EmptyState } from "@/components/discover/section";
@@ -96,7 +96,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
   if (sortKey !== "relevance") params.sort = sortKey;
 
   return (
-    <div className="flex flex-col gap-6 pb-10 lg:gap-9">
+    <FilterPanel basePath="/search" params={params} className="flex flex-col gap-6 pb-10 lg:gap-9">
       <RememberSearch query={q} />
       <SearchForm q={q} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
@@ -104,7 +104,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
           검색 결과
         </h1>
         {items.length > 1 && (
-          <FilterChips variant="segmented" label="정렬" basePath="/search" params={params} name="sort" options={SORT_OPTIONS} />
+          <FilterChips label="정렬" name="sort" options={SORT_OPTIONS} />
         )}
       </div>
       {creators.length > 0 && <CreatorResults creators={creators} />}
@@ -133,7 +133,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
           }
         />
       )}
-    </div>
+    </FilterPanel>
   );
 }
 

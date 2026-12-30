@@ -56,7 +56,7 @@ if (expo.name !== "아른" || expo.ios.bundleIdentifier !== appId || expo.androi
     expo.ios.buildNumber !== build || String(expo.android.versionCode) !== build || expo.updates.enabled !== false) throw Error("expo");
 checkAppLinks(expo);
 run("pnpm", ["exec", "expo", "prebuild", "--no-install", "--platform", platform], app);
-const result = { platform, sha, build, version: expo.version, appId, signed: false, uploaded: false };
+const result = { platform, sha, build, version: ios ? expo.version : expo.android.version ?? expo.version, appId, signed: false, uploaded: false };
 if (ios) {
   const plist = read("plutil", ["-convert", "xml1", "-o", "-", join(app, "ios/app/Info.plist")]);
   if (/NSBonjourServices|NSLocalNetworkUsageDescription|exp\+areun|NSAllows(?:LocalNetworking|ArbitraryLoads)<\/key>\s*<true/.test(plist)) throw Error("development networking");

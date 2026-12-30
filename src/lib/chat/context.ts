@@ -101,6 +101,8 @@ export async function freeRepliesToday(userId: string) {
 }
 
 type BuildOptions = {
+  /** 요금 계산 때 읽은 노트가 있으면 같은 내용·확장 여부를 그대로 쓴다. */
+  note?: Awaited<ReturnType<typeof resolveUserNote>>;
   room: ChatRoom;
   character: CharacterWithMeta;
   persona: { name: string; description: string; gender?: string };
@@ -263,13 +265,13 @@ export async function buildChatContext(opts: BuildOptions) {
 
   // 세부기억: 문맥 밖(기억 범위 이전) 대화 요약 중 마지막 사용자 메시지와 관련된 조각.
   // 최근 메시지를 이어 붙이면 긴 캐릭터 답변이 질문을 덮어 질문과 상관없는 조각이 온다(memory-text.ts 실측 메모).
-  let memories: { id: string; content: string }[] = [];
-  if (opts.memoryChunks && opts.memoryChunks > 0 && start > 0) {
-    memories = await retrieveMemories(opts.room.id, memoryQuery(turns, statusWindowOn), opts.memoryChunks, windowed[0]?.createdAt);
-  }
-
-  // 연결한 세계관은 턴마다 새로 읽는다. 세계관을 고치기 전에는 글이 그대로라 시스템 프롬프트 캐시가 유지된다.
-  const [note, world] = await Promise.all([resolveUserNote(opts.room), loadLinkedWorld(opts.character)]);
+  const [memories, note, world] = await Promise.all([
+    opts.memoryChunks && opts.memoryChunks > 0 && start > 0
+      ? retrieveMemories(opts.room.id, memoryQuery(turns, statusWindowOn), opts.memoryChunks, windowed[0]?.createdAt)
+      : [],
+    opts.note ?? resolveUserNote(opts.room),
+    loadLinkedWorld(opts.character),
+  ]);
   // 로어북과 인물 카드는 채팅 테스트와 같은 함수로 고른다. 인물 카드는 로어북 적용 개수에 세지 않는다.
   // 세계관 로어북은 작품 로어북 뒤에 이어 같은 적용 개수 안에서 고른다.
   const settings = selectTurnSettings({
