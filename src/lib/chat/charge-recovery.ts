@@ -1,3 +1,4 @@
+import { currentRoomMode, ordinaryRoom } from "@/lib/chat/room-mode";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull, lt, not, or, sql } from "drizzle-orm";
@@ -42,7 +43,8 @@ export async function reserveChatCharge(input: Omit<ChatCharge, "chargeId"> & {
     const [row] = await tx.update(chatGenerations).set({ chargeId }).where(and(
       eq(chatGenerations.id, generationId), eq(chatGenerations.roomId, roomId),
       eq(chatGenerations.status, "streaming"), isNull(chatGenerations.chargeId), not(staleGeneration),
-      sql`exists (select 1 from ${chatRooms} where ${chatRooms.id} = ${roomId} and ${chatRooms.userId} = ${userId} and ${chatRooms.characterId} = ${characterId})`,
+      sql`exists (select 1 from ${chatRooms} where ${chatRooms.id} = ${roomId} and ${chatRooms.userId} = ${userId} and ${chatRooms.characterId} = ${characterId}
+        and ${currentRoomMode(userId)} and ${chargeId || freeReply ? ordinaryRoom : sql`true`})`,
     )).returning({ id: chatGenerations.id });
     if (!row) throw new Error("이미 끝났거나 차감된 대화입니다.");
     if (chargeId) await tx.insert(chatChargeReservations).values({ transactionId: chargeId, spent });

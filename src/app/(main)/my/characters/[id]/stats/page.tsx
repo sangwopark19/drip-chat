@@ -1,3 +1,4 @@
+import { ordinaryRoom } from "@/lib/chat/room-mode";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -73,7 +74,7 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
   const since = new Date(`${days[0]}T00:00:00+09:00`);
   const msgDay = kstDayExpr(messages.createdAt);
   const userMessages = and(
-    eq(chatRooms.characterId, id),
+    ordinaryRoom, eq(chatRooms.characterId, id),
     eq(messages.role, "user"),
     gte(messages.createdAt, since),
     // 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 빼고 센다.

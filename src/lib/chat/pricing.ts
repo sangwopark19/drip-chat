@@ -22,6 +22,7 @@ import { lengthPrice, thinkingPrice } from "@/lib/model-output";
 export type PricedModel = { id: string; cost: number; supportsReasoning?: boolean };
 
 export type PricingInput = {
+  adminTest?: boolean;
   model: PricedModel & { tier: string };
   /** 출력량 배수 (lib/model-output.ts의 chatOutputSettings) */
   multiplier: number;
@@ -67,6 +68,7 @@ export function replyTokens(modelId: string, chars: number, usage?: { outputToke
 export type MessageCost = ReturnType<typeof messageCost>;
 
 export function messageCost(input: PricingInput) {
+  if (input.adminTest) return { base: 0, length: 0, thinking: 0, note: 0, memory: 0, total: 0, coveredByPass: false, freeReply: false };
   const coveredByPass = input.unlimitedPass && input.model.tier === "standard";
   const freeReply = !!input.freeReply && !coveredByPass && input.model.cost > 0;
   const base = coveredByPass || freeReply ? 0 : input.model.cost;

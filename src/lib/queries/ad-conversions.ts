@@ -93,7 +93,7 @@ export async function adConversions(since: Date) {
       group by source, campaign, creative, placement, landing_path, tiktok_only
     ), members as (
       select a.id, a.uid, a.joined_at <= now() - interval '24 hours' as mature, exists (
-        select 1 from chat_rooms r join messages m on m.room_id = r.id
+        select 1 from chat_rooms r join messages m on not r.admin_test and m.room_id = r.id
         where r.user_id = a.uid and m.role = 'user' and m.created_at >= r.created_at
           and m.created_at >= a.joined_at and m.created_at < a.joined_at + interval '24 hours'
       ) as chatted from acquired a

@@ -15,15 +15,16 @@ export function speechHash({ model, voice, input }: SpeechRequest) {
   return createHash("sha256").update(`${model}\n${voice}\n${input}`).digest("hex").slice(0, 16);
 }
 
-export function speechQuote(audio: Message["audio"], speech: SpeechRequest) {
+export function speechQuote(audio: Message["audio"], speech: SpeechRequest, adminTest = false) {
   const hash = speechHash(speech);
   const url = audioFiles(audio).find(file => file.hash === hash)?.url;
-  return { hash, url, cost: url ? 0 : Math.ceil(speech.input.length / 100) * TTS_COST_PER_100 };
+  return { hash, url, cost: adminTest || url ? 0 : Math.ceil(speech.input.length / 100) * TTS_COST_PER_100 };
 }
 
 export class SpeechConflict extends Error {}
 
 type SpeechJob = {
+  adminTest?: boolean;
   userId: string;
   characterId: string;
   name: string;
@@ -68,7 +69,7 @@ export async function saveSpeech(job: SpeechJob, synthesize = synthesizeSpeech) 
     await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
     const [row] = await tx.select().from(messages).where(target).for("update");
     if (!row || row.content !== msg.content || selectedLayout(row.meta.layouts).format !== "chat") throw new SpeechConflict(changed);
-    const quote = speechQuote(row.audio, speech);
+    const quote = speechQuote(row.audio, speech, job.adminTest);
     if (quote.url) return { cached: true as const, url: quote.url };
     if (row.ttsJob && row.ttsJob.until > Date.now()) throw new SpeechConflict("이미 음성을 만들고 있어요. 잠시 뒤 다시 열어 주세요.");
     const spent = await spendPoints(userId, quote.cost, "tts", `음성 듣기 · ${name}`, { bonusOnly }, tx);

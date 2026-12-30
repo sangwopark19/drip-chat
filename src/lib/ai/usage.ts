@@ -1,6 +1,6 @@
 import "server-only";
 import { mobileConsentScope } from "@/lib/mobile/ai-policy";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { generateText, type LanguageModelUsage, type ProviderMetadata } from "ai";
 import { db } from "@/db";
 import { aiUsage, chatRooms } from "@/db/schema";
@@ -100,6 +100,7 @@ export async function recordUsage(entry: UsageRecord) {
     await db.insert(aiUsage).values({
       userId,
       roomId: entry.roomId ?? null,
+      adminTest: entry.roomId ? sql`exists(select 1 from ${chatRooms} where ${chatRooms.id} = ${entry.roomId} and ${chatRooms.adminTest})` : false,
       characterId,
       messageId: entry.messageId ?? null,
       kind: entry.kind,

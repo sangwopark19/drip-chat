@@ -1,3 +1,4 @@
+import { ordinaryRoom } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -432,7 +433,7 @@ export async function rankCharacters(opts: {
             gte(messages.createdAt, sinceDate),
             // 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 빼고 센다.
             sql`${messages.createdAt} >= ${chatRooms.createdAt}`,
-            ne(chatRooms.userId, counted.creatorId),
+            ordinaryRoom, ne(chatRooms.userId, counted.creatorId),
             ne(counter.role, "admin"),
           ),
         )

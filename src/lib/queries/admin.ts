@@ -101,7 +101,7 @@ const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
  * 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 이 조건으로 뺀다. messages와 chat_rooms를 조인해서 쓴다.
  * 복사된 답변을 분기 방에서 다시 받아 model_id가 채워져도 원래 시각이 남으므로 함께 빠진다.
  */
-const notBranchCopy = sql`${messages.createdAt} >= ${chatRooms.createdAt}`;
+const notBranchCopy = sql`not ${chatRooms.adminTest} and ${messages.createdAt} >= ${chatRooms.createdAt}`;
 
 /** 오늘(KST)과 최근 7일(오늘 포함) 지표. 메시지·답변 수는 분기 복사본을 빼고 센다. */
 export async function adminDashboard() {
@@ -249,7 +249,7 @@ export async function adminConversationLengths() {
       and(
         eq(messages.role, "assistant"),
         gte(messages.createdAt, kstStart(from)),
-        sql`${messages.createdAt} >= ${chatRooms.createdAt}`,
+        notBranchCopy,
       ),
     )
     .groupBy(chatRooms.userId, chatRooms.characterId)
@@ -1275,8 +1275,9 @@ export async function adminAiCosts(opts: { period: CostPeriod }) {
   const inPeriod = since ? gte(aiUsage.createdAt, since) : undefined;
   const day = sql<string>`to_char(${aiUsage.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
 
-  const [[totals], byKind, byModel, daily, [prices], textNames, imageNames] = await Promise.all([
+  const [[totals], [tests], byKind, byModel, daily, [prices], textNames, imageNames] = await Promise.all([
     db.select(usageSums).from(aiUsage).where(inPeriod),
+    db.select({ ...usageSums, works: sql<number>`count(distinct ${aiUsage.characterId})::int` }).from(aiUsage).where(and(inPeriod, eq(aiUsage.adminTest, true))),
     db
       .select({ kind: aiUsage.kind, ...usageSums })
       .from(aiUsage)
@@ -1296,7 +1297,7 @@ export async function adminAiCosts(opts: { period: CostPeriod }) {
   ]);
   const names = new Map([...textNames, ...imageNames].map((m) => [m.id, m.name]));
   return {
-    totals,
+    totals, tests,
     byKind,
     byModel: byModel.map((m) => ({ ...m, name: names.get(m.modelId) ?? m.modelId })),
     daily,

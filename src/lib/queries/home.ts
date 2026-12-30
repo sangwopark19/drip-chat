@@ -1,3 +1,4 @@
+import { currentRoomMode } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
@@ -194,7 +195,7 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
     .select({ id: chatRooms.characterId })
     .from(chatRooms)
     .innerJoin(characters, eq(chatRooms.characterId, characters.id))
-    .where(and(eq(chatRooms.userId, viewer.id), listableWhere(viewer)))
+    .where(and(eq(chatRooms.userId, viewer.id), currentRoomMode(viewer.id), listableWhere(viewer)))
     .groupBy(chatRooms.characterId)
     .orderBy(desc(sql`max(${chatRooms.lastMessageAt})`))
     .limit(20);
@@ -230,7 +231,7 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
     : sql<number>`0`;
   const score = sql<number>`(coalesce(${tagMatches.n}, 0) + ${categoryScore})`;
 
-  const chatted = db.select({ id: chatRooms.characterId }).from(chatRooms).where(eq(chatRooms.userId, viewer.id));
+  const chatted = db.select({ id: chatRooms.characterId }).from(chatRooms).where(and(eq(chatRooms.userId, viewer.id), currentRoomMode(viewer.id)));
   const where: (SQL | undefined)[] = [
     listableWhere(viewer),
     notInArray(characters.id, chatted),
@@ -270,7 +271,7 @@ export async function recentResumes(viewer: CurrentUser, limit = 8, excludeIds: 
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.userId, viewer.id), accessibleWhere(viewer),
+    .where(and(eq(chatRooms.userId, viewer.id), currentRoomMode(viewer.id), accessibleWhere(viewer),
       excludeIds.length ? notInArray(characters.id, excludeIds) : undefined))
     .orderBy(chatRooms.characterId, desc(isNotNull(chatRooms.resumeHint)), desc(chatRooms.lastMessageAt), desc(chatRooms.id))
     .as("recent");

@@ -16,6 +16,7 @@ export type ChatUIMessage = UIMessage<never, ChatDataParts>;
 
 /** 화면에서 바로 바꾸는 채팅방 단위 설정 (서버 chat_rooms 컬럼) */
 export type RoomState = {
+  adminTest?: boolean;
   id: string;
   resumeHint?: string | null;
   title: string;

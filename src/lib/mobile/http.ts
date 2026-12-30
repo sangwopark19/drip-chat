@@ -167,7 +167,7 @@ export async function mobileRequest(request: Request, background: Background) {
         if (!room) return unavailable();
         if (op === "events") return events([{ name: "reset", data: { seq: room.seq } }]);
         if (op === "memory") return ok({ memory: room.memory, seq: room.seq });
-        return ok({ ...room, base: await mobilePrice(userId), memoryPlus: await memoryStatus(db, userId, id) });
+        return ok({ ...room, base: room.adminTest ? 0 : await mobilePrice(userId), memoryPlus: await memoryStatus(db, userId, id) });
       }
       if (method === "PUT" && op === "memory" && !gid) {
         const reason = await changeMemory(p, id, memoryChange.parse(await request.json()));

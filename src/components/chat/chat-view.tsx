@@ -754,7 +754,7 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const busy = status === "submitted" || status === "streaming" || resuming || reconnecting || stopping;
-  const { wallet, reload: reloadWallet } = useRoomBalance(room.id, props.wallet, points, busy || readOnly, setPoints);
+  const { wallet, reload: reloadWallet } = useRoomBalance(room.id, props.wallet, points, busy || readOnly || !!room.adminTest, setPoints);
   const userTurns = messages.filter((m) => m.role === "user").length;
   const selectedModel = props.models.find((m) => m.id === modelId) ?? props.models[0];
   const lastMessage = messages[messages.length - 1];
@@ -800,7 +800,7 @@ export function ChatView(props: ChatViewProps) {
     const { state } = result;
     if (result.changed.messages) {
       setMessages(state.messages);
-      void reloadWallet();
+      if (!room.adminTest) void reloadWallet();
     }
     if (result.changed.variants) setVariants(state.variants);
     if (result.changed.extras) setExtras(state.extras);
@@ -882,6 +882,7 @@ export function ChatView(props: ChatViewProps) {
       requested: { multiplier: settings.outputMultiplier, thinking: settings.thinkingEffort },
     });
     const price = messageCost({
+      adminTest: room.adminTest,
       model,
       multiplier,
       thinking,
@@ -1430,7 +1431,7 @@ export function ChatView(props: ChatViewProps) {
             <Link href={`/character/${character.id}`} id={headerId} aria-label="캐릭터로 돌아가기" aria-labelledby={`${headerId}-title ${headerId}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-primary">
               <RoomTitle id={`${headerId}-title`} name={character.name} avatar={avatar} face={avatarFace}
                 badge={character.isAdult && !hideContent && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-xs text-rose-700 dark:text-rose-300">19</span>}
-                subtitle={hideContent ? undefined : Array.from(new Set([room.title, props.scenario?.title, latestMeta.date, latestMeta.location].filter(Boolean))).join(" · ")} />
+                subtitle={room.adminTest ? "관리자 테스트 · 차감·정산·통계 제외" : hideContent ? undefined : Array.from(new Set([room.title, props.scenario?.title, latestMeta.date, latestMeta.location].filter(Boolean))).join(" · ")} />
             </Link>
             <Link href={storePath} onNavigate={enterStore} className="hidden min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-muted sm:inline-flex">
               <Coins className="size-4 text-primary" /><span className="sr-only">보유 {POINT_NAME}</span> {points.toLocaleString()}
@@ -1636,8 +1637,8 @@ export function ChatView(props: ChatViewProps) {
                   </Button>
                 </div>
               )}
-              {!readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
-              {!readOnly && !busy && regularCost && selectedModel && (low || insufficient || showOffer) && (
+              {!room.adminTest && !readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
+              {!room.adminTest && !readOnly && !busy && regularCost && selectedModel && (low || insufficient || showOffer) && (
                 <RoomCharge
                   key={`${modelId}/${offerVersion}`}
                   roomId={room.id}
@@ -1725,7 +1726,7 @@ export function ChatView(props: ChatViewProps) {
           priceOf={priceOf}
           onBaseLength={resetLength}
           imageCost={replyImageCost}
-          remaining={cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
+          remaining={room.adminTest ? "테스트 · 0크라운" : cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
           onCharge={!busy && !props.own && !character.nonCommercial && regularCost?.total ? () => {
             setOfferVersion(n => n + 1);
             setShowOffer(true);
