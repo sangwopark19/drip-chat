@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "알림 설정" };
 
 export default function NotificationSettingsPage() {
   return (
-    <SettingsPage title="알림 설정" description="받고 싶은 알림만 골라 받을 수 있어요. 끈 알림은 알림 센터에도 쌓이지 않아요.">
+    <SettingsPage title="알림 설정" description="끈 알림은 알림 센터에도 쌓이지 않아요.">
       <Suspense fallback={<SettingsSkeleton />}>
         <NotificationSettingsContent />
       </Suspense>

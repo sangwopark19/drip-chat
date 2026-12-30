@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { AlertCircle, Clock, Loader2, RotateCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteMyWorld, getWorldDetail, retryWorldReview, saveMyWorld } from "@/app/(main)/my/worlds/actions";
@@ -36,10 +36,22 @@ const LORE_BASE = emptyDraft();
 
 const PROMPT_PLACEHOLDER =
   "여러 작품이 함께 쓰는 배경을 적어 주세요.\n\n예) 시대와 장소, 세력과 규칙, 능력 체계, 공통으로 등장하는 인물·사건, 금기와 말투 같은 세계의 약속";
+const SAVE_FAILED_TOAST = "world-save-failed";
+const REQUEST_FAILED = "요청을 처리하지 못했어요. 연결을 확인하고 다시 시도해 주세요.";
 const PLACEHOLDER_TIP = "{{char}}는 연결한 작품의 캐릭터 이름으로, {{user}}는 이용자의 이름으로 바뀌어요.";
 
 function formOf(world: WorldDetail | null): Form {
   return world ? { name: world.name, prompt: world.prompt, keywordBooks: world.keywordBooks } : { name: "", prompt: "", keywordBooks: [] };
+}
+
+/** 연결이 끊겨 답을 못 받으면 null. 그대로 던지면 오류 화면으로 넘어가 쓰던 글을 잃는다 */
+async function settle<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
 }
 
 const sameForm = (a: Form, b: Form) => a.name === b.name && a.prompt === b.prompt && JSON.stringify(a.keywordBooks) === JSON.stringify(b.keywordBooks);
@@ -63,6 +75,7 @@ export function WorldEditor({
   const [form, setForm] = useState<Form>(() => formOf(world));
   const [problems, setProblems] = useState<DraftProblem[]>([]);
   const [attempted, setAttempted] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, startSaving] = useTransition();
   const [deleting, startDeleting] = useTransition();
@@ -76,7 +89,9 @@ export function WorldEditor({
     else if (next.reviewStatus === "rejected") toast.error("고친 내용이 심사를 통과하지 못했어요");
   });
 
-  const dirty = !sameForm(form, formOf(saved));
+  // 저장 요청의 답을 못 받았으면 서버에 들어갔는지 알 수 없다. 글을 되돌려도 다시 저장에 성공할 때까지 저장 전으로 본다.
+  const dirty = saveFailed || !sameForm(form, formOf(saved));
+  const failed = saveFailed && !saving;
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // 저장하지 않은 내용이 있으면 탭을 닫거나 새로 고칠 때 한 번 묻는다.
@@ -120,10 +135,17 @@ export function WorldEditor({
       return;
     }
     setProblems([]);
+    setSaveFailed(false);
+    toast.dismiss(SAVE_FAILED_TOAST);
     // 저장을 기다리는 사이에도 계속 고칠 수 있다. 응답이 오면 보낸 내용 그대로일 때만 저장본으로 바꾼다.
     const submitted = form;
     startSaving(async () => {
-      const result = await saveMyWorld(submitted, saved?.id);
+      const result = await settle(saveMyWorld(submitted, saved?.id));
+      if (!result) {
+        setSaveFailed(true);
+        toast.error("저장하지 못했어요. 쓰던 글은 그대로 있어요. 연결을 확인하고 다시 시도해 주세요.", { id: SAVE_FAILED_TOAST });
+        return;
+      }
       if (!result.ok) {
         if (result.problems) setProblems(result.problems);
         toast.error(result.error);
@@ -151,12 +173,13 @@ export function WorldEditor({
     if (!saved) return;
     const id = saved.id;
     startRetrying(async () => {
-      const result = await retryWorldReview(id);
+      const result = await settle(retryWorldReview(id));
+      if (!result) return void toast.error(REQUEST_FAILED);
       if (!result.ok) return void toast.error(result.error);
       if (!result.data.pending) {
         // 그 사이 심사가 끝났다. 결과를 읽어 온다.
-        const latest = await getWorldDetail(id);
-        if (latest.ok) {
+        const latest = await settle(getWorldDetail(id));
+        if (latest?.ok) {
           const { reviewStatus, reviewNote, linked: works } = latest.data;
           setSaved((prev) => (prev?.id === id ? { ...prev, reviewStatus, reviewNote, linked: works } : prev));
         }
@@ -173,7 +196,8 @@ export function WorldEditor({
     if (!saved) return;
     const id = saved.id;
     startDeleting(async () => {
-      const result = await deleteMyWorld(id);
+      const result = await settle(deleteMyWorld(id));
+      if (!result) return void toast.error(REQUEST_FAILED);
       if (!result.ok) return void toast.error(result.error);
       const { unlinked } = result.data;
       toast.success(unlinked > 0 ? `세계관을 삭제했어요. 작품 ${unlinked}개의 연결이 풀렸어요` : "세계관을 삭제했어요");
@@ -256,14 +280,15 @@ export function WorldEditor({
         </Button>
       )}
 
-      {/* 화면에서는 글이 길어도 저장이 늘 보이게 바닥에 붙인다. 떠 있는 하단 메뉴(--bottom-nav)가 있으면 그 위다 */}
+      {/* 화면에서는 글이 길어도 저장이 늘 보이게 바닥에 붙인다. 떠 있는 하단 메뉴(--bottom-nav)가 있으면 그 위다.
+          음수 여백은 PageFrame의 아래 여백(pb-16)을 상쇄해, 맨 아래까지 내려도 저장 줄이 올라와 저장 알림과 겹치지 않게 한다. */}
       <div className={cn("flex items-center justify-between gap-3", compact
         ? "border-t pt-4"
-        : "sticky bottom-[calc(var(--bottom-nav)+0.25rem)] z-20 rounded-full border bg-popover p-1.5 pl-5 shadow-[0_10px_30px_rgb(0_0_0/0.18)] lg:bottom-4 dark:shadow-[0_10px_30px_rgb(0_0_0/0.45)]")}>
-        <span role="status" className="min-w-0 text-sub text-muted-foreground">{saving ? "저장 중" : dirty ? "저장 전" : saved && !compact ? "저장됨" : ""}</span>
+        : "sticky bottom-[calc(var(--bottom-nav)+0.25rem)] z-20 -mb-15 rounded-full border bg-popover p-1.5 pl-5 shadow-[0_10px_30px_rgb(0_0_0/0.18)] lg:bottom-4 lg:-mb-12 dark:shadow-[0_10px_30px_rgb(0_0_0/0.45)]")}>
+        <span role="status" className={cn("min-w-0 text-sub", failed ? "text-destructive" : "text-muted-foreground")}>{saving ? "저장 중" : failed ? "저장하지 못했어요" : dirty ? "저장 전" : saved && !compact ? "저장됨" : ""}</span>
         <Button type="button" size="lg" onClick={submit} disabled={busy || (Boolean(saved) && !dirty)} className="min-w-24">
           {saving && <Loader2 className="animate-spin" />}
-          {saved ? "저장" : "세계관 만들기"}
+          {failed ? "다시 시도" : saved ? "저장" : "세계관 만들기"}
         </Button>
       </div>
 

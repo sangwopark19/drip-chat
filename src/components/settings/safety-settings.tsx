@@ -5,11 +5,13 @@ import { BadgeCheck, Clock, Loader2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { updateShowAdult } from "@/app/(main)/me/actions";
 import { PhoneVerificationButton } from "@/components/settings/phone-verification-button";
-import { SettingsCard } from "@/components/settings/settings-shell";
+import { saveSetting, settingSaved } from "@/components/settings/save";
+import { SettingsCard, SWITCH_HIT } from "@/components/settings/settings-shell";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatDate } from "@/lib/format";
 import { VERIFY_RESULT_MESSAGES, type VerifyResult } from "@/lib/identity/policy";
+import { cn } from "@/lib/utils";
 
 /** 성인작 보기 토글. 성인 인증 전에는 켤 수 없다. */
 export function AdultToggle({ initial, adultVerified }: { initial: boolean; adultVerified: boolean }) {
@@ -20,12 +22,12 @@ export function AdultToggle({ initial, adultVerified }: { initial: boolean; adul
     const previous = on;
     setOn(next);
     startTransition(async () => {
-      const result = await updateShowAdult(next);
+      const result = await saveSetting(() => updateShowAdult(next));
       if (!result.ok) {
         setOn(previous);
         return void toast.error(result.error);
       }
-      toast.success(next ? "성인작 보기를 켰어요" : "세이프티 필터를 다시 켰어요");
+      settingSaved(next ? "성인작 보기를 켰어요" : "세이프티 필터를 다시 켰어요");
     });
   }
 
@@ -33,9 +35,9 @@ export function AdultToggle({ initial, adultVerified }: { initial: boolean; adul
   return (
     <SettingsCard
       title={
-        <Label htmlFor="safety-adult" className="text-base font-bold tracking-tight lg:text-lg">
+        <Label htmlFor="safety-adult" className="text-title font-bold">
           성인작 보기
-          <span className="rounded bg-red-600 px-1 py-px font-sans text-xs font-bold text-white">19</span>
+          <span className="rounded bg-red-600 px-1 py-px text-label font-bold text-white">19</span>
           {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
         </Label>
       }
@@ -44,7 +46,7 @@ export function AdultToggle({ initial, adultVerified }: { initial: boolean; adul
           ? "켜면 성인 캐릭터도 홈·랭킹·검색에 함께 보여요. 끄면 다시 세이프티 필터가 적용돼요."
           : "성인 인증을 마친 계정만 켤 수 있어요. 지금은 세이프티 필터가 적용되고 있어요."
       }
-      action={<Switch id="safety-adult" checked={on} disabled={!adultVerified || pending} onCheckedChange={change} className="mt-0.5" />}
+      action={<Switch id="safety-adult" checked={on} disabled={!adultVerified || pending} onCheckedChange={change} className={cn(SWITCH_HIT, "mt-1")} />}
     />
   );
 }
@@ -80,18 +82,18 @@ export function AdultVerification({
       {message && (
         <div
           role="status"
-          className={`flex flex-col gap-1 rounded-2xl p-3.5 ${
+          className={`flex flex-col gap-1 rounded-card p-3.5 ${
             message.tone === "success" ? "bg-emerald-500/10" : "bg-destructive/10"
           }`}
         >
-          <p className="text-sm font-semibold">{message.title}</p>
-          <p className="text-xs leading-relaxed text-muted-foreground">{message.body}</p>
+          <p className="text-body font-semibold">{message.title}</p>
+          <p className="text-sub text-muted-foreground">{message.body}</p>
         </div>
       )}
       {verified ? (
         <StatusRow
           icon={<BadgeCheck className="size-5" />}
-          tone="text-emerald-400 bg-emerald-500/12"
+          tone="bg-muted"
           title={canStart ? "성인 인증이 곧 끝나요" : "성인 인증이 완료된 계정이에요"}
           body={`${formatDate(until)}까지 유효해요. 휴대폰 본인확인은 1년마다 다시 해요.`}
         />
@@ -118,8 +120,8 @@ export function AdultVerification({
           <PhoneVerificationButton purpose="adult" returnTo={returnTo} available={available}>
             {verified || expired ? "휴대폰 본인확인 다시 하기" : "휴대폰 본인확인"}
           </PhoneVerificationButton>
-          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
-            <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-400" />
+          <p className="flex items-start gap-1.5 text-sub text-muted-foreground">
+            <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
             {available
               ? `${providerLabel ?? "본인확인"} 창에서 본인 명의 휴대폰(PASS 앱 또는 문자)으로 인증해요. 제작자 본인인증과 성인 인증은 같은 계정에서 해 주세요.`
               : "휴대폰 본인확인을 준비하고 있어요. 준비가 끝나면 공지로 알려 드릴게요."}
@@ -135,8 +137,8 @@ function StatusRow({ icon, tone, title, body }: { icon: ReactNode; tone: string;
     <div className="flex items-start gap-3">
       <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${tone}`}>{icon}</span>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <p className="text-sm font-semibold">{title}</p>
-        <p className="text-xs leading-relaxed text-muted-foreground">{body}</p>
+        <p className="text-body font-semibold">{title}</p>
+        <p className="text-sub text-muted-foreground">{body}</p>
       </div>
     </div>
   );

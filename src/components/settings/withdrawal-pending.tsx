@@ -34,7 +34,7 @@ export async function WithdrawalPending() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">탈퇴 대기 중인 계정이에요</h1>
+        <h1 className="text-title">탈퇴 대기 중인 계정이에요</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           {dateLabel(pending.deadline)}에 계정이 삭제돼요{daysLeft > 0 ? ` (${daysLeft}일 남음)` : ""}. 그 전에 탈퇴를 철회하면 그대로 다시 이용할 수 있어요.
         </p>
@@ -51,17 +51,17 @@ export async function WithdrawalPending() {
 
       {mine.length > 0 && (
         <div className="flex flex-col gap-2">
-          <p className="text-base font-bold tracking-tight">내 캐릭터 내려받기</p>
+          <p className="text-body font-bold">내 캐릭터 내려받기</p>
           <p className="text-xs leading-relaxed text-muted-foreground">
             설정·프롬프트·시작 상황·로어북을 파일로 받을 수 있어요. 삭제된 뒤에는 받을 수 없어요({WITHDRAWAL_GRACE_DAYS}일 대기).
           </p>
-          <ul className="flex max-h-56 flex-col overflow-y-auto rounded-2xl border border-border/60 bg-card px-3">
+          <ul className="flex max-h-56 flex-col overflow-y-auto rounded-card border border-border/60 bg-card px-3">
             {mine.map((c) => (
               <li key={c.id} className="border-b border-border/50 last:border-b-0">
                 <a
                   href={`/api/characters/${c.id}/export`}
                   download
-                  className="flex h-11 items-center justify-between gap-2 text-[13px] hover:text-foreground/80"
+                  className="flex h-11 items-center justify-between gap-2 text-sub hover:text-foreground/80"
                 >
                   <span className="truncate">{c.name || "이름 없는 캐릭터"}</span>
                   <Download className="size-4 shrink-0 text-muted-foreground" />
