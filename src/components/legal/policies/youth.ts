@@ -1,6 +1,6 @@
 import { APP_NAME } from "@/lib/config";
 import { companyValue } from "../company";
-import { OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
+import { ADULT_VIEW_EFFECTIVE_DATE, type Policy } from "./types";
 
 export const youth: Policy = {
   slug: "youth",
@@ -9,7 +9,8 @@ export const youth: Policy = {
   numbering: "number",
   // 2026-11-19 성인 인증을 휴대폰 본인확인 기준으로 바꾸며 이 정책만 시행일을 옮긴다
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 미성년 회원의 결제, AI 캐릭터 이용 안내, 운영자 교육·고충 처리, 책임자 전화번호를 더했다.
-  effectiveDate: OVERHAUL_EFFECTIVE_DATE,
+  // 2027-01-12 성인 인증을 마치면 '성인작 보기'가 함께 켜지게 바뀌어 '유해 콘텐츠 차단'의 문장을 고치며 이 정책의 시행일을 옮긴다(고치기 전: previous/youth-2026-12-07.ts)
+  effectiveDate: ADULT_VIEW_EFFECTIVE_DATE,
   intro: `${APP_NAME}은 「청소년 보호법」과 「정보통신망 이용촉진 및 정보보호 등에 관한 법률」에 따라 청소년이 유해한 정보에 노출되지 않도록 아래와 같이 운영해요.`,
   sections: [
     {
@@ -23,7 +24,7 @@ export const youth: Policy = {
       blocks: [
         [
           "모든 회원에게 기본으로 세이프티 필터가 적용돼 성인 캐릭터가 목록·검색·추천에 나타나지 않아요.",
-          "성인 캐릭터와 성인 게시물은 성인 인증(만 19세 이상)을 마치고 회원이 직접 '성인작 보기'를 켠 경우에만 이용할 수 있어요.",
+          "성인 캐릭터와 성인 게시물은 성인 인증(만 19세 이상)을 마치고 '성인작 보기'가 켜져 있는 경우에만 이용할 수 있어요. 성인작 보기는 인증을 마치면 켜지고, 회원이 언제든 끌 수 있어요.",
           "성인 캐릭터에는 청소년 이용 불가 표시를 해요.",
           "AI 응답에는 미성년자를 성적으로 묘사하지 않도록 하는 플랫폼 규칙을 항상 적용해요.",
           "설정상 성인이라도 외모·말투·상황이 아동·청소년으로 인식되는 인물을 성적으로 묘사하는 콘텐츠는 성인 콘텐츠로도 허용하지 않아요.",
