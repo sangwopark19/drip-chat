@@ -30,7 +30,8 @@ export function DonateDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [paid, setPaid] = useState<number | null>(null);
+  // null: 아직 모름, undefined: 못 읽음(서버가 후원할 때 다시 확인한다)
+  const [paid, setPaid] = useState<number | null | undefined>(null);
   const [amount, setAmount] = useState<number>(DONATION_AMOUNTS[0]);
   const [custom, setCustom] = useState("");
   const [message, setMessage] = useState("");
@@ -40,8 +41,8 @@ export function DonateDialog({
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    donationWallet().then((res) => {
-      if (alive) setPaid(res.ok ? res.data.paid : 0);
+    donationWallet().catch(() => null).then((res) => {
+      if (alive) setPaid(res ? (res.ok ? res.data.paid : 0) : undefined);
     });
     return () => {
       alive = false;
@@ -50,7 +51,7 @@ export function DonateDialog({
 
   const value = custom ? Number(custom) : amount;
   const valid = Number.isInteger(value) && value >= DONATION_MIN && value <= DONATION_MAX;
-  const short = paid !== null && valid && value > paid;
+  const short = typeof paid === "number" && valid && value > paid;
 
   const pick = (v: number) => {
     setAmount(v);
@@ -86,7 +87,7 @@ export function DonateDialog({
             {target.character ? `'${target.character.name}' 응원하기` : `${target.name}님 후원하기`}
           </DialogTitle>
           <DialogDescription>
-            충전한 {POINT_NAME} 보유 {paid === null ? "확인 중" : <strong className="text-foreground tabular-nums">{paid.toLocaleString()}</strong>}
+            충전한 {POINT_NAME} 보유 {typeof paid === "number" ? <strong className="text-foreground tabular-nums">{paid.toLocaleString()}</strong> : paid === null ? "확인 중" : "확인하지 못했어요"}
           </DialogDescription>
         </DialogHeader>
 
