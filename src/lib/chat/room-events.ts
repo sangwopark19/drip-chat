@@ -1,3 +1,4 @@
+import { currentRoomMode } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -120,7 +121,7 @@ export async function readRoomSync(roomId: string, after: number, userId?: strin
   const [room] = await db
     .select({ seq: chatRooms.eventSeq, messageCount: chatRooms.messageCount })
     .from(chatRooms)
-    .where(and(eq(chatRooms.id, roomId), userId ? and(eq(chatRooms.userId, userId), notBlockedRoom(userId)) : undefined));
+    .where(and(eq(chatRooms.id, roomId), userId ? and(eq(chatRooms.userId, userId), currentRoomMode(userId), notBlockedRoom(userId)) : undefined));
   if (!room) return "gone";
   if (room.seq === after) return null;
 

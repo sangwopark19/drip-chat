@@ -94,7 +94,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         .where(inArray(imageGenerations.id, generationIds))
       : [],
   ]);
-  const firstChat = checkFirst && !hasSent;
+  const firstChat = !room.adminTest && checkFirst && !hasSent;
 
   const scenario = roomScenario(character, room);
   const names = { user: persona.name, char: character.name };
@@ -116,6 +116,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       key={`${room.id}/${block?.code ?? "active"}`}
       room={{
         id: room.id,
+        adminTest: room.adminTest,
         title: hideContent ? "" : room.title,
         resumeHint: hideContent ? null : room.resumeHint,
         userNote: hideContent ? "" : room.userNote,
@@ -231,12 +232,12 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         extended: n.extended,
         updatedAt: n.updatedAt.toISOString(),
       }))}
-      wallet={wallet}
+      wallet={room.adminTest ? { ...wallet, freeReply: null, chatAttend: false, attendByChat: false } : wallet}
       own={character.creatorId === current.id}
       viewerId={current.id}
-      readingKey={block ? null : readingKey(current.id, room.id)}
+      readingKey={room.adminTest || block ? null : readingKey(current.id, room.id)}
       paymentNotice={!block && !character.nonCommercial && character.creatorId !== current.id ? <PaymentNotice /> : null}
-      sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
+      sceneImageCost={sceneModel.model ? room.adminTest ? 0 : (editCost ?? sceneModel.model.cost) : null}
       explicitScene={sceneModel.explicit}
       imagePrefixes={publicImagePrefixes()}
       activeGeneration={generating ? generationInfo(generating) : null}

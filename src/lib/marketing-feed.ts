@@ -85,12 +85,12 @@ async function cohortRows(from: string, to: string) {
       attended: sql<number>`(select count(*) from ${checkIns} where ${col(checkIns.userId)} = ${col(user.id)}
         and ${col(checkIns.day)} between ${kstDay(user.createdAt)} and ${kstDayAfter(user.createdAt, ACTIVE_WINDOW_DAYS - 1)})`.as("attended"),
       sent: sql<number>`(select count(*) from ${messages} inner join ${chatRooms} on ${col(chatRooms.id)} = ${col(messages.roomId)}
-        where ${col(chatRooms.userId)} = ${col(user.id)} and ${col(messages.role)} = 'user'
+        where not ${col(chatRooms.adminTest)} and ${col(chatRooms.userId)} = ${col(user.id)} and ${col(messages.role)} = 'user'
         and ${kstDay(messages.createdAt)} <= ${kstDayAfter(user.createdAt, ACTIVE_WINDOW_DAYS - 1)})`.as("sent"),
       back: sql<boolean>`(
         exists (select 1 from ${checkIns} where ${col(checkIns.userId)} = ${col(user.id)} and ${col(checkIns.day)} = ${backDay})
         or exists (select 1 from ${messages} inner join ${chatRooms} on ${col(chatRooms.id)} = ${col(messages.roomId)}
-          where ${col(chatRooms.userId)} = ${col(user.id)} and ${col(messages.role)} = 'user' and ${kstDay(messages.createdAt)} = ${backDay})
+          where not ${col(chatRooms.adminTest)} and ${col(chatRooms.userId)} = ${col(user.id)} and ${col(messages.role)} = 'user' and ${kstDay(messages.createdAt)} = ${backDay})
         or exists (select 1 from ${session} where ${col(session.userId)} = ${col(user.id)}
           and (${kstDay(session.updatedAt)} = ${backDay} or ${kstDay(session.createdAt)} = ${backDay}))
       )`.as("back"),

@@ -1,3 +1,4 @@
+import { currentRoomMode } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { roomClassifications } from "@/db/mobile-access";
@@ -100,7 +101,7 @@ export async function withTalking<T extends { workId: string; scenes: { key: str
     .select({ workId: chatRooms.characterId, key: roomClassifications.scenarioKey })
     .from(chatRooms)
     .innerJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id))
-    .where(and(eq(chatRooms.userId, viewer), eq(roomClassifications.adultSeen, false), workId ? eq(chatRooms.characterId, workId) : undefined))
+    .where(and(eq(chatRooms.userId, viewer), currentRoomMode(viewer), eq(roomClassifications.adultSeen, false), workId ? eq(chatRooms.characterId, workId) : undefined))
     .orderBy(desc(chatRooms.lastMessageAt), desc(chatRooms.id));
   const order = new Map<string, number>();
   for (const room of rooms) {

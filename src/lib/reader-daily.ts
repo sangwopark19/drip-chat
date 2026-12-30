@@ -33,7 +33,7 @@ const scope = (from: string, to: string) => sql`
     from generate_series(${from}::timestamp, ${to}::timestamp, interval '1 day') d
   ), chats as (
     select a.user_id, a.created_at as at from ai_usage a join readers r on r.id = a.user_id
-    where a.kind = 'chat' and a.ok and a.room_id is not null
+    where not a.admin_test and a.kind = 'chat' and a.ok and a.room_id is not null
       and a.created_at >= (select min(starts) from days) and a.created_at < (select max(ends) from days) + interval '3 days'
   )`;
 
@@ -60,7 +60,7 @@ function activityRows(from: string, to: string) {
     select d.day,
       (select count(distinct c.user_id) from chats c where c.at >= d.starts and c.at < d.ends) as active,
       (select count(*) from chats c where c.at >= d.starts and c.at < d.ends) as replies,
-      (select count(*) from ai_usage a where a.user_id is null and a.note = 'guest' and a.kind = 'chat' and a.ok
+      (select count(*) from ai_usage a where a.user_id is null and a.note = 'guest' and not a.admin_test and a.kind = 'chat' and a.ok
         and a.created_at >= d.starts and a.created_at < d.ends) as guest_replies
     from days d
   ) ${unpivot(["active", "replies", "guest_replies"])}`);

@@ -80,7 +80,7 @@ function stepRows(since: Date, until: Date) {
     ), first_chat as (
       -- 이관한 체험 답변은 ai_usage에 회원이 없어 들어오지 않는다.
       select a.user_id, min(a.created_at) as at from ai_usage a join readers r on r.id = a.user_id
-      where a.kind = 'chat' and a.ok and a.room_id is not null group by a.user_id
+      where not a.admin_test and a.kind = 'chat' and a.ok and a.room_id is not null group by a.user_id
     ), purchases as (
       select o.user_id, o.created_at, case when o.status = 'paid' and o.amount > o.refunded_amount then o.paid_at end as paid_at
       from orders o join readers r on r.id = o.user_id where not o.auto and o.provider in (${providers})

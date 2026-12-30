@@ -75,7 +75,7 @@ export async function sceneInsights(id: string, owner: string, scenes: Pick<Shar
       from incoming where user_id is not null order by user_id, started_at, id
     ), replies as (
       select f.user_id, m.room_id, (m.created_at at time zone 'Asia/Seoul')::date as day, m.created_at
-      from first_visit f join chat_rooms r on r.user_id = f.user_id and r.character_id = ${id}
+      from first_visit f join chat_rooms r on not r.admin_test and r.user_id = f.user_id and r.character_id = ${id}
       join messages m on m.room_id = r.id and m.reader_submit is true and m.role = 'assistant'
       where m.created_at >= greatest(f.started_at, r.created_at) and m.created_at < ${end}
     ), first_room as (
@@ -85,10 +85,10 @@ export async function sceneInsights(id: string, owner: string, scenes: Pick<Shar
       from first_room f join replies r using (user_id, room_id) group by f.user_id
     ), members as (
       select f.*, a.replies, a.returned,
-        exists(select 1 from orders o join chat_rooms r on r.id = o.room_id and r.user_id = o.user_id and r.character_id = ${id}
+        exists(select 1 from orders o join chat_rooms r on not r.admin_test and r.id = o.room_id and r.user_id = o.user_id and r.character_id = ${id}
           where o.user_id = f.user_id and o.kind = 'charge' and o.status = 'paid' and not o.auto
             and o.provider in (${real}) and o.amount > o.refunded_amount and o.created_at >= f.started_at and o.paid_at < ${end}) as charged,
-        exists(select 1 from ai_usage u where u.user_id = f.user_id and u.character_id = ${id}
+        exists(select 1 from ai_usage u where not u.admin_test and u.user_id = f.user_id and u.character_id = ${id}
           and u.ok and u.kind in ('chat','regenerate') and u.paid_drips > 0 and u.created_at >= f.started_at and u.created_at < ${end}
           and exists(select 1 from orders o where o.user_id = u.user_id and o.kind = 'charge' and o.status = 'paid'
             and o.provider in (${real}) and o.amount > o.refunded_amount and o.paid_at <= u.created_at)

@@ -199,6 +199,15 @@ test("V02 게스트 장면 선택을 같은 설치에서 한 번만 인수하고
   assert.equal(a.data.roomId, b.data.roomId);
   assert.equal((await post("/rooms", input, "B")).status, 410);
   assert.equal((await post("/rooms", { ...input, alias: "다른 호칭" }, "A")).status, 409);
+  const [previous] = await db.insert(chatRooms).values({ userId: "B", characterId: workId }).returning();
+  await classifyRoom(db, previous.id, false, "station");
+  const resume = async () => (await post("/rooms", { intent: await select(), mode: "resume" }, "B")).data.roomId;
+  const testId = await resume();
+  assert.notEqual(testId, previous.id);
+  assert.equal(await resume(), testId);
+  assert.equal((await readRoom(db, "B", testId))?.adminTest, true);
+  assert.equal(await readRoom(db, "B", previous.id), null);
+  assert.equal((await readRoom(db, "A", a.data.roomId))?.adminTest, false);
   const intent = await select();
   await db
     .update(characters)

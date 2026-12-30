@@ -115,7 +115,7 @@ export async function POST(req: Request) {
     const editCost = referenceBytes ? await referenceEditCost(character, explicit) : null;
     const price = editCost ?? model.cost;
     // 아른 클럽 자작 이상은 매달 정한 장수만큼 장면 이미지를 무료로 받는다(lib/club.ts). 만들지 못하면 그 장수를 돌려준다.
-    const free = await claimFreeSceneImage(current.id, current.clubTier);
+    const free = room.adminTest ? null : await claimFreeSceneImage(current.id, current.clubTier);
     const result = await generateImages({
       userId: current.id,
       modelId: model.id,
@@ -129,7 +129,7 @@ export async function POST(req: Request) {
       messageId: msg.id,
       allowAdult,
       explicit,
-      cost: free ? 0 : auto ? autoImageCost(price) : price,
+      cost: room.adminTest || free ? 0 : auto ? autoImageCost(price) : price,
       description: `장면 이미지${auto ? "(자동)" : ""}${free ? "(아른 클럽 무료)" : ""} · ${character.name}`,
       reference: referenceBytes ? { image: referenceBytes, models: editModels } : undefined,
     }).catch(async (err: unknown) => {

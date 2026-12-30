@@ -307,12 +307,12 @@ async function CharacterProfile({
                   )}
                 </div>
               )}
-              {isPublicWork(character) && (
+              {isAdmin ? <p className="text-sm font-semibold text-primary">관리자 테스트 대화 · 크라운 차감과 제작자 정산·통계에서 제외됩니다.</p> : isPublicWork(character) && (
                 <Suspense fallback={<Link href="/pricing" className="text-xs text-primary">요금 안내</Link>}>
                   <WorkPrice recommended={character.recommendedModel} settings={character.chatSettings} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
                 </Suspense>
               )}
-              {character.nonCommercial && (
+              {!isAdmin && character.nonCommercial && (
                 <p className="mt-3 rounded-xl bg-muted/50 px-3 py-2 text-sm leading-relaxed">
                   2차 창작 등 비상업 작품이라 보너스 {POINT_NAME}으로만 대화할 수 있고, 대화 중 장면 이미지는 만들 수 없어요.
                 </p>
@@ -329,7 +329,7 @@ async function CharacterProfile({
               )}
               {scenarios.length > 0 && <StartActions characterId={character.id} className={START_BAR}
                 trial={!viewer && guest ? { left: guest.left, scene: guest.view?.turns.length ? sceneStart(guest.view.scene) : undefined } : undefined}
-                invite={invite ? { id: invite.id, name: invite.name } : undefined} />}
+                invite={!isAdmin && invite ? { id: invite.id, name: invite.name } : undefined} />}
 
               <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t pt-5">
                 <div className="flex min-w-0 items-center gap-2">

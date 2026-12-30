@@ -1,3 +1,4 @@
+import { currentRoomMode } from "@/lib/chat/room-mode";
 import "server-only";
 import { attachArt } from "@/lib/access/reviewed-art";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -108,6 +109,7 @@ export async function approveMemory(db: Executor, roomId: string, text: string) 
 }
 
 const roomFields = {
+  adminTest: chatRooms.adminTest,
   roomId: chatRooms.id,
   workId: characters.id,
   versionId: workVersions.id,
@@ -145,7 +147,7 @@ function rooms(db: Executor, userId: string, roomId?: string, install?: string) 
     .leftJoin(messageChecks, validMessage)
     .where(
       and(
-        eq(chatRooms.userId, userId),
+        eq(chatRooms.userId, userId), currentRoomMode(userId),
         roomId ? eq(chatRooms.id, roomId) : undefined,
         eligibleWork(userId),
         eq(roomClassifications.adultSeen, false),
@@ -185,8 +187,10 @@ export async function recentRooms(db: Executor, userId: string, installId?: stri
 
 /** 채팅 목록의 편집에서 고른 본인 방을 지운다. 웹과 같이 파일은 정기 작업이 저장소에서 지운다. 지운 수를 돌려준다. */
 export async function deleteRooms(db: Executor, userId: string, ids: string[]) {
-  await queueRoomFiles(db, userId, ids);
-  const removed = await db.delete(chatRooms).where(and(eq(chatRooms.userId, userId), inArray(chatRooms.id, ids))).returning({ id: chatRooms.id });
+  const visible = await db.select({ id: chatRooms.id }).from(chatRooms)
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), inArray(chatRooms.id, ids)));
+  await queueRoomFiles(db, userId, visible.map(r => r.id));
+  const removed = await db.delete(chatRooms).where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), inArray(chatRooms.id, ids))).returning({ id: chatRooms.id });
   return removed.length;
 }
 
@@ -267,7 +271,7 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
     .from(chatRooms)
     .innerJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id))
     .innerJoin(workVersions, and(eq(workVersions.id, before.versionId), eq(workVersions.active, true)))
-    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId)));
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId), currentRoomMode(userId)));
   const [after] = await rooms(db, userId, roomId, installId);
   if (!after || before.versionId !== after.versionId || before.seq !== after.seq) return null;
   const result = project(after);

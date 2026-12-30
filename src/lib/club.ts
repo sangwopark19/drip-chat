@@ -1,3 +1,4 @@
+import { ordinaryRoom } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, desc, eq, gte, isNotNull, isNull, lt, ne, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
@@ -364,7 +365,7 @@ export async function sendAnniversaryCards(now = new Date()) {
       // 제작자가 지웠거나 탈퇴를 신청한 캐릭터는 이어서 대화할 수 없으니 기념일도 챙기지 않는다.
       .where(
         and(
-          gte(chatRooms.createdAt, dayStart(day)),
+          ordinaryRoom, gte(chatRooms.createdAt, dayStart(day)),
           lt(chatRooms.createdAt, dayStart(shiftDay(day, 1))),
           gte(chatRooms.lastMessageAt, recent),
           eq(characters.status, "published"),
