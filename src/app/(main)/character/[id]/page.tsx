@@ -275,7 +275,8 @@ async function CharacterProfile({
                 {card && <SharedQuestion scene={card} other={alternative} />}
                 {scenes.length > 0 ? (
                   <FirstScene scenes={scenes}
-                    start={{ characterId: character.id, member, trial: trialStart, cost: price?.model && price.cost }}
+                    // 관리자 테스트 대화는 차감하지 않으므로 1회 값을 적지 않는다.
+                    start={{ characterId: character.id, member, trial: trialStart, cost: isAdmin ? undefined : price?.model && price.cost }}
                     reader={{ characterId: character.id, mine: viewer ? myPersonas.map(({ id, name }) => ({ id, name })) : null,
                       resume: returning >= 0 && typeof query.recommendation === "string" ? Number(query.recommendation) : undefined }}
                     personaHint={personaPick && !personaPick.matched ? personaPick.wanted : null}

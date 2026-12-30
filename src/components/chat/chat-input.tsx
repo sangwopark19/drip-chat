@@ -55,6 +55,8 @@ type PriceProps = {
   freeLeft: number;
   /** 지금 값으로 몇 번 더 보낼 수 있는지 */
   remaining: string;
+  /** 1회 값과 남은 크라운 대신 보일 글 (차감하지 않는 관리자 테스트 방) */
+  priceLabel?: string;
   onCharge?: () => void;
   bonusOnly: boolean;
 };
@@ -278,7 +280,7 @@ function Free() {
 }
 
 /** 보내기 전에 보이는 1회 값과 남은 크라운. 보낼 때 이 값 그대로 한 번만 나간다. 누르면 모델과 차감 내역을 펼친다. */
-function ReplyPrice({ models, modelId, onModelChange, recommendedModelId, passes, freeReply, cost, priceOf, onBaseLength, imageCost, points, freeLeft, remaining, onCharge, bonusOnly, busy }: PriceProps & { busy: boolean }) {
+function ReplyPrice({ models, modelId, onModelChange, recommendedModelId, passes, freeReply, cost, priceOf, onBaseLength, imageCost, points, freeLeft, remaining, priceLabel, onCharge, bonusOnly, busy }: PriceProps & { busy: boolean }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   if (!cost) return null;
@@ -300,7 +302,7 @@ function ReplyPrice({ models, modelId, onModelChange, recommendedModelId, passes
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" id={id} disabled={busy} aria-label="모델 선택" aria-labelledby={`${id}-value ${id}`} className={cn(LINE_BUTTON, "ml-auto tabular-nums disabled:opacity-100")}>
-          <span id={`${id}-value`}>1회 {costLabel(total)} · {!total && cost.freeReply ? `오늘 ${freeLeft}회` : points.toLocaleString()} 남음</span>
+          <span id={`${id}-value`}>{priceLabel ?? <>1회 {costLabel(total)} · {!total && cost.freeReply ? `오늘 ${freeLeft}회` : points.toLocaleString()} 남음</>}</span>
           <ChevronDown aria-hidden className="size-3" />
         </button>
       </PopoverTrigger>

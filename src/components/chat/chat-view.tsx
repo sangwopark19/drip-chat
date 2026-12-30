@@ -1752,6 +1752,7 @@ export function ChatView(props: ChatViewProps) {
           imageCost={replyImageCost}
           points={character.nonCommercial ? wallet.spendable : points}
           freeLeft={freeLeft}
+          priceLabel={room.adminTest ? "테스트 · 0크라운" : undefined}
           remaining={room.adminTest ? "테스트 · 0크라운" : cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
           onCharge={!props.own && !character.nonCommercial && regularCost?.total ? () => {
             setOfferVersion(n => n + 1);
