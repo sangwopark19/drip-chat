@@ -98,7 +98,7 @@ const read = shareReport(async (start: string | null, end: string, days: number 
         'signups', (select count(*) from joined where span = 0),
         -- 이관한 체험 답변은 ai_usage에 회원이 없어 들어오지 않는다.
         'chatted', (select count(*) from joined j where j.span = 0 and exists(select 1 from ai_usage a
-          where a.user_id = j.id and a.kind = 'chat' and a.ok and a.room_id is not null and a.created_at < ${until}))),
+          where a.user_id = j.id and not a.admin_test and a.kind = 'chat' and a.ok and a.room_id is not null and a.created_at < ${until}))),
       'before', json_build_object(
         'visitors', (select count(distinct visitor_id) from visits where span = 1 and not affiliate),
         'signups', (select count(*) from joined where span = 1),

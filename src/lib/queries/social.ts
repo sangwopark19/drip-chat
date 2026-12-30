@@ -1,3 +1,4 @@
+import { currentRoomMode } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
@@ -247,7 +248,7 @@ export async function recommendedCharacters(opts: {
     ? or(samePairing, and(eq(characters.pairing, "none"), or(romanceWhere(), sameCategory, sql`${matches} > 0`)))
     : pairingPreferenceWhere(viewer?.preferredPairing);
   const unread = viewer ? notInArray(characters.id, db.select({ id: chatRooms.characterId }).from(chatRooms)
-    .where(eq(chatRooms.userId, viewer.id))) : null;
+    .where(and(eq(chatRooms.userId, viewer.id), currentRoomMode(viewer.id)))) : null;
   return db.select(cardColumns)
     .from(characters)
     .innerJoin(user, eq(user.id, characters.creatorId))

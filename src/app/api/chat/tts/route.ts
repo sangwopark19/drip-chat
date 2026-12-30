@@ -75,7 +75,7 @@ export async function POST(req: Request) {
   const { confirm } = parsed.data;
   if (!confirm) {
     const choices = options.map(({ id, label, sample, voice }) => {
-      const { hash, cost } = speechQuote(msg.audio, { ...voice, input: text });
+      const { hash, cost } = speechQuote(msg.audio, { ...voice, input: text }, room.adminTest);
       return { id, label, sample, hash, cost };
     });
     return Response.json({ choices, length: text.length });
@@ -83,7 +83,7 @@ export async function POST(req: Request) {
   const picked = options.find(v => v.id === confirm.id);
   if (!picked) return errorResponse(409, "목소리 목록이 바뀌었어요. 다시 선택해 주세요.");
   const speech = { ...picked.voice, input: text };
-  const quote = speechQuote(msg.audio, speech);
+  const quote = speechQuote(msg.audio, speech, room.adminTest);
   if (confirm.hash !== quote.hash || (quote.cost > 0 && confirm.cost !== quote.cost)) {
     return errorResponse(409, "대사나 차감액이 바뀌었어요. 듣기를 다시 열어 주세요.");
   }
@@ -94,7 +94,7 @@ export async function POST(req: Request) {
   }
   try {
     return Response.json(await saveSpeech({
-      userId: current.id, characterId: character.id, name: character.name, bonusOnly: character.nonCommercial, msg, speech,
+      adminTest: room.adminTest, userId: current.id, characterId: character.id, name: character.name, bonusOnly: character.nonCommercial, msg, speech,
     }));
   } catch (err) {
     if (err instanceof SpeechConflict) return errorResponse(409, err.message);

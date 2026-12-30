@@ -1,3 +1,4 @@
+import { currentRoomMode } from "@/lib/chat/room-mode";
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
@@ -42,7 +43,7 @@ export async function getRecentRooms(viewer: CurrentUser, limit = 20) {
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.userId, userId), notBlockedWork(userId), !viewer.adultContentVisible ? eq(characters.isAdult, false) : undefined))
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), notBlockedWork(userId), !viewer.adultContentVisible ? eq(characters.isAdult, false) : undefined))
     .orderBy(desc(chatRooms.lastMessageAt))
     .limit(limit);
   return rows.map((r) => {
@@ -132,7 +133,7 @@ export async function roomLastLine(viewer: CurrentUser, roomId: string) {
     .select({ characterName: characters.name, ...roomPreviewColumns })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, viewer.id), eq(characters.isAdult, false)));
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, viewer.id), currentRoomMode(viewer.id), eq(characters.isAdult, false)));
   return row ? previewLine(row, viewer.name) : null;
 }
 
@@ -160,7 +161,7 @@ export async function listRooms(userId: string) {
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.userId, userId), notBlockedWork(userId)))
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), notBlockedWork(userId)))
     .orderBy(desc(chatRooms.lastMessageAt));
 }
 
@@ -247,7 +248,7 @@ export async function branchesToday(userId: string) {
   const [row] = await db
     .select({ value: count() })
     .from(chatRooms)
-    .where(and(eq(chatRooms.userId, userId), isNotNull(chatRooms.branchedFrom), gte(chatRooms.createdAt, start)));
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), isNotNull(chatRooms.branchedFrom), gte(chatRooms.createdAt, start)));
   return row?.value ?? 0;
 }
 
@@ -257,7 +258,7 @@ export async function getRoomForUser(roomId: string, userId: string) {
   const [room] = await db
     .select()
     .from(chatRooms)
-    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId), notBlockedRoom(userId)));
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId), currentRoomMode(userId), notBlockedRoom(userId)));
   return room ?? null;
 }
 
@@ -268,7 +269,7 @@ export async function hasSentMessage(userId: string) {
     .select({ id: messages.id })
     .from(messages)
     .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
-    .where(and(eq(chatRooms.userId, userId), eq(messages.role, "user")))
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), eq(messages.role, "user")))
     .limit(1);
   return Boolean(row);
 }
@@ -296,7 +297,7 @@ export async function listCharacterRooms(userId: string, characterId: string) {
       scenarioIndex: chatRooms.scenarioIndex,
     })
     .from(chatRooms)
-    .where(and(eq(chatRooms.userId, userId), eq(chatRooms.characterId, characterId), notBlockedRoom(userId)))
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), eq(chatRooms.characterId, characterId), notBlockedRoom(userId)))
     .orderBy(desc(chatRooms.lastMessageAt));
 }
 

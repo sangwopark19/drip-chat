@@ -31,7 +31,8 @@ export const pruneIntents = (db: Executor) => db.delete(sceneIntents).where(lt(s
 
 async function beginRoom(db: Database, userId: string, install: string, input: z.infer<typeof start>) {
   return db.transaction(async (tx) => {
-    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    const [account] = await tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).for("update");
+    const adminTest = account.role === "admin";
     const [ticket] = await tx
       .select()
       .from(sceneIntents)
@@ -82,6 +83,7 @@ async function beginRoom(db: Database, userId: string, install: string, input: z
             .where(
               and(
                 eq(chatRooms.userId, userId),
+                eq(chatRooms.adminTest, adminTest),
                 eq(chatRooms.characterId, version.workId),
                 eq(roomClassifications.scenarioKey, ticket.key),
                 eq(roomClassifications.adultSeen, false),
@@ -96,6 +98,7 @@ async function beginRoom(db: Database, userId: string, install: string, input: z
         await tx
           .insert(chatRooms)
           .values({
+            adminTest,
             userId,
             characterId: version.workId,
             scenarioIndex: index,

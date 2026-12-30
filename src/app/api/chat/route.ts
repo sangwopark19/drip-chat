@@ -148,6 +148,7 @@ export async function POST(req: Request) {
   // 이번 답변에 받을 전부. 답변을 만들기 전에 정해지고 답변 뒤에는 더 받지 않는다.
   const priceFor = (freeReply: boolean) =>
     messageCost({
+      adminTest: room.adminTest,
       model,
       multiplier: output.multiplier,
       thinking: output.thinking,
@@ -197,7 +198,7 @@ export async function POST(req: Request) {
   // 광고 전환 '첫 대화': 화면이 물었을 때만, 이 메시지를 저장하기 전에 회원이 보낸 메시지가 하나도 없는지 확인한다.
   // 다른 탭·기기에서 먼저 보냈으면 처음이 아니다. 확인에 실패해도 대화는 그대로 진행한다.
   const firstChat =
-    Boolean(body.firstChat && body.message) && adsConfig() !== null && !(await hasSentMessage(current.id).catch(() => true));
+    !room.adminTest && Boolean(body.firstChat && body.message) && adsConfig() !== null && !(await hasSentMessage(current.id).catch(() => true));
 
   // 차감 전에 생성 작업을 맡는다. 같은 방에 생성 중인 답변이 있으면(다른 탭·기기) 거절해 중복 차감을 막는다.
   const assistantId = regenerateTarget?.id ?? `m_${nanoid(18)}`;
@@ -223,7 +224,7 @@ export async function POST(req: Request) {
     const command = commandRefOf(sentCommand?.command ?? null);
     await db
       .insert(messages)
-      .values({ id: body.message.id, roomId: room.id, role: "user", readerSubmit: generation.kind === "submit", content: body.message.text, ...(command ? { meta: { command } } : {}) });
+      .values({ id: body.message.id, roomId: room.id, role: "user", readerSubmit: !room.adminTest && generation.kind === "submit", content: body.message.text, ...(command ? { meta: { command } } : {}) });
   }
   // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
   const rollback = async () => {
@@ -242,7 +243,7 @@ export async function POST(req: Request) {
     // 그날 첫 대화면 차감 전에 출석부터 인정한다. 잔액이 없어도 출석 보상으로 이번 답변을 받을 수 있다.
     const day = kstDay();
     const rules = await attendanceRules(day);
-    const { attended, record } = await attendByChat(current, rules, day);
+    const { attended, record } = room.adminTest ? { attended: false, record: null } : await attendByChat(current, rules, day);
     const freeReplyGone = () =>
       errorResponse(
         409,
@@ -284,7 +285,7 @@ export async function POST(req: Request) {
     });
 
     // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
-    if (model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
+    if (!room.adminTest && model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
       return errorResponse(429, `무료 모델은 하루 ${FREE_DAILY_LIMIT}회까지 쓸 수 있어요. 다른 모델을 골라 주세요.`, "FREE_LIMIT");
     }
 
@@ -404,7 +405,7 @@ export async function POST(req: Request) {
       if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
       await tx.insert(messages).values({
         id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge,
-        readerSubmit: generation.kind === "submit" && end.status === "done" && !reply.receipt.refunded && reply.receipt.freeReply !== "returned" && Boolean(answer.trim()),
+        readerSubmit: !room.adminTest && generation.kind === "submit" && end.status === "done" && !reply.receipt.refunded && reply.receipt.freeReply !== "returned" && Boolean(answer.trim()),
       });
     }
     // 웹 출력의 상태·내부 태그는 제외한다. 웹 요금과 앱 공개 판정을 분리한다.
@@ -436,7 +437,7 @@ export async function POST(req: Request) {
       })
       .where(and(eq(chatRooms.id, room.id), eq(chatRooms.userId, current.id)));
     // 홈·랭킹의 대화 수에는 다른 이용자의 대화만 센다 (제작자 본인·운영 계정 제외)
-    if (body.message && countsTowardChatStats(current, character.creatorId)) {
+    if (!room.adminTest && body.message && countsTowardChatStats(current, character.creatorId)) {
       await tx
         .update(characters)
         .set({ chatCount: sql`${characters.chatCount} + 1` })
@@ -520,7 +521,7 @@ export async function POST(req: Request) {
     } catch (err) {
       console.error("[chat] memory update failed", err);
     }
-    if (body.message) await checkBadges(current.id, "chat");
+    if (!room.adminTest && body.message) await checkBadges(current.id, "chat");
     if (attendance) await checkBadges(current.id, "checkin");
     if ((!process.env.MOBILE_CONFIG || process.env.NODE_ENV === "production") && charged && charged.cost > 0) await maybeAutoRecharge(current, charged.receipt.balance);
   });

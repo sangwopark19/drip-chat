@@ -765,7 +765,7 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const busy = status === "submitted" || status === "streaming" || resuming || reconnecting || stopping;
-  const { wallet, reload: reloadWallet } = useRoomBalance(room.id, props.wallet, points, busy || readOnly, setPoints);
+  const { wallet, reload: reloadWallet } = useRoomBalance(room.id, props.wallet, points, busy || readOnly || !!room.adminTest, setPoints);
   const userTurns = messages.filter((m) => m.role === "user").length;
   const selectedModel = props.models.find((m) => m.id === modelId) ?? props.models[0];
   const lastMessage = messages[messages.length - 1];
@@ -812,7 +812,7 @@ export function ChatView(props: ChatViewProps) {
     const { state } = result;
     if (result.changed.messages) {
       setMessages(state.messages);
-      void reloadWallet();
+      if (!room.adminTest) void reloadWallet();
     }
     if (result.changed.variants) setVariants(state.variants);
     if (result.changed.extras) setExtras(state.extras);
@@ -884,6 +884,7 @@ export function ChatView(props: ChatViewProps) {
       requested: { multiplier: settings.outputMultiplier, thinking: settings.thinkingEffort },
     });
     const price = messageCost({
+      adminTest: room.adminTest,
       model,
       multiplier,
       thinking,
@@ -1491,7 +1492,7 @@ export function ChatView(props: ChatViewProps) {
               <h1 className="truncate text-base leading-snug font-bold">{character.name}</h1>
               {character.isAdult && !hideContent && <span className="shrink-0 rounded border px-1 text-label font-bold text-muted-foreground">19</span>}
             </span>
-            {room.title && <span className="block truncate text-label text-subtle">{room.title}</span>}
+            {(room.adminTest || room.title) && <span className="block truncate text-label text-subtle">{room.adminTest ? "관리자 테스트 · 차감·정산·통계 제외" : room.title}</span>}
           </span>
         </Link>
         <button type="button" className={cn(BAR_BUTTON, "hidden xl:grid")} aria-label={infoOpen ? "대화방 정보 닫기" : "대화방 정보 열기"}
@@ -1667,8 +1668,8 @@ export function ChatView(props: ChatViewProps) {
           {!hideContent && (
             // 첫 화면과 대화가 쌓인 화면이 같은 자리를 써서 상태창과 충전 카드가 다시 만들어지지 않는다.
             <div className={first ? "flex shrink-0 flex-col gap-3 px-[var(--catalog-gutter)] py-3 lg:px-0 [&:not(:has(>:not([hidden])))]:hidden" : "contents"}>
-              {!readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
-              {!readOnly && !busy && regularCost && selectedModel && (low || insufficient || showOffer) && (
+              {!room.adminTest && !readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
+              {!room.adminTest && !readOnly && !busy && regularCost && selectedModel && (low || insufficient || showOffer) && (
                 <RoomCharge
                   key={`${modelId}/${offerVersion}`}
                   roomId={room.id}
@@ -1751,7 +1752,7 @@ export function ChatView(props: ChatViewProps) {
           imageCost={replyImageCost}
           points={character.nonCommercial ? wallet.spendable : points}
           freeLeft={freeLeft}
-          remaining={cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
+          remaining={room.adminTest ? "테스트 · 0크라운" : cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
           onCharge={!props.own && !character.nonCommercial && regularCost?.total ? () => {
             setOfferVersion(n => n + 1);
             setShowOffer(true);

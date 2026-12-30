@@ -164,7 +164,7 @@ export function readerCohortQuery(since: Date, until: Date) {
         bool_or(m.role = 'assistant' and (m.created_at at time zone 'Asia/Seoul')::date = u.joined_day) as day0,
         bool_or(m.role = 'assistant' and (m.created_at at time zone 'Asia/Seoul')::date = u.joined_day + 1) as day1,
         c.creator_id = u.id as own
-      from members u join chat_rooms r on r.user_id = u.id and r.created_at >= u.joined
+      from members u join chat_rooms r on not r.admin_test and r.user_id = u.id and r.created_at >= u.joined
         and r.created_at < least(u.joined + interval '24 hours', ${end})
       join characters c on c.id = r.character_id
       left join messages m on m.room_id = r.id and m.reader_submit is true and m.created_at >= r.created_at
@@ -201,7 +201,7 @@ export function readerCohortQuery(since: Date, until: Date) {
     ), calls as (
       select u.id, a.usd_cost, a.charged_drips, a.created_at, a.ok and a.kind='chat' as success,
         row_number() over(partition by u.id, (a.ok and a.kind='chat') order by a.created_at, a.id) as n
-      from members u join ai_usage a on a.user_id = u.id and a.created_at >= u.joined and a.created_at < ${end}
+      from members u join ai_usage a on not a.admin_test and a.user_id = u.id and a.created_at >= u.joined and a.created_at < ${end}
       join characters c on c.id = a.character_id and c.creator_id <> u.id where a.room_id is not null
     ), costs as materialized (
       select a.id, sum(a.usd_cost) as usd, count(*) filter(where a.usd_cost is null) as unpriced,
@@ -237,7 +237,7 @@ export function readerCohortQuery(since: Date, until: Date) {
         bool_or(e.name='room_checkout_consent') as accepted
       from members u join report_sessions s on s.user_id = u.id and s.consent and s.visitor_id is not null
       join analytics_events e on e.session_id = s.id and e.type='event' and e.created_at >= u.joined and e.created_at < ${end}
-      join chat_rooms r on r.user_id = u.id and e.path = '/chat/' || r.id::text
+      join chat_rooms r on not r.admin_test and r.user_id = u.id and e.path = '/chat/' || r.id::text
       join characters ch on ch.id=r.character_id and ch.creator_id <> u.id
       where e.name in ('room_offer_visible','room_product_select','room_checkout_consent') and e.props->>'test' is distinct from 'true'
       group by u.id
@@ -323,7 +323,7 @@ async function roomActions(since: Date, until: Date) {
   const [actions] = await rows<RoomActions>(sql`
     with ${analyticsScope({ readers: true })}, readers as (
       select r.id as rid, r.user_id as uid, r.created_at, r.guest_turns, u.created_at as joined
-      from chat_rooms r join characters c on r.character_id = c.id and c.creator_id <> r.user_id
+      from chat_rooms r join characters c on not r.admin_test and r.character_id = c.id and c.creator_id <> r.user_id
       join "user" u on u.id = r.user_id and u.role = 'user'
       where not exists (select 1 from internal_users i where i.id = r.user_id)
     ), transfers as (
@@ -410,7 +410,7 @@ async function commerce(since: Date, until: Date) {
         o.provider in (${providers}) and o.status='paid' and o.amount > o.refunded_amount
           and o.paid_at is not null and o.paid_at < ${end} as valid
       from orders o join "user" u on u.id = o.user_id and u.role = 'user'
-      left join chat_rooms r on r.id = o.room_id and r.user_id = o.user_id
+      left join chat_rooms r on not r.admin_test and r.id = o.room_id and r.user_id = o.user_id
       left join characters c on c.id = r.character_id
       where o.kind='charge' and not o.auto and o.created_at >= ${start} and o.created_at < ${end}
         and not exists(select 1 from internal_users i where i.id = o.user_id)

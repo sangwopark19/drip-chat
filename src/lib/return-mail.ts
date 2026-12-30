@@ -63,7 +63,7 @@ export async function cancelReturnMail(current: Reader, now = new Date()): Promi
 const reachable = (since: Date, now: Date) => sql`
   u.role = 'user' and u.marketing_consent and u.email_verified and u.deletion_requested_at is null
   and (u.suspended_until is null or u.suspended_until <= ${now.toISOString()}::timestamptz)
-  and not exists(select 1 from ai_usage a where a.user_id = u.id and a.kind = 'chat' and a.ok and a.created_at >= ${since.toISOString()}::timestamptz)`;
+  and not exists(select 1 from ai_usage a where a.user_id = u.id and not a.admin_test and a.kind = 'chat' and a.ok and a.created_at >= ${since.toISOString()}::timestamptz)`;
 
 async function rows<T>(query: SQL): Promise<T[]> {
   const result: unknown = await db.execute(query);
@@ -79,7 +79,7 @@ async function assign(day: string, since: Date, now: Date) {
     from "user" u join readers r on r.id = u.id
     where u.created_at >= ${`${shiftDay(day, -1)}T00:00:00+09:00`}::timestamptz and u.created_at < ${`${day}T00:00:00+09:00`}::timestamptz
       and ${reachable(since, now)}
-      and exists(select 1 from ai_usage a where a.user_id = u.id and a.kind = 'chat' and a.ok and a.room_id is not null)
+      and exists(select 1 from ai_usage a where a.user_id = u.id and not a.admin_test and a.kind = 'chat' and a.ok and a.room_id is not null)
     on conflict (user_id, day) do nothing`);
 }
 

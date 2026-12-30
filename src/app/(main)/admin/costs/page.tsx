@@ -52,7 +52,7 @@ async function Costs({ searchParams }: { searchParams: PageProps<"/admin/costs">
   const sp = await searchParams;
   const period = pick(sp.period, COST_PERIODS, "7");
   const [data, usdKrw, dripRevenue] = await Promise.all([adminAiCosts({ period }), getSetting("usdKrw"), getSetting("dripRevenueRatio")]);
-  const { totals, byKind, byModel, daily, prices } = data;
+  const { totals, tests, byKind, byModel, daily, prices } = data;
 
   /** 원가(원)·실수령(원)·마진 */
   const econ = (s: UsageSums) => {
@@ -88,6 +88,10 @@ async function Costs({ searchParams }: { searchParams: PageProps<"/admin/costs">
       )}
 
       <AdminSection title={PERIOD_LABEL[period]}>
+        {tests.calls > 0 && <p className="mb-3 rounded-lg bg-muted px-4 py-3 text-sm">
+          전체 원가 중 관리자 테스트 {won(tests.usd * usdKrw)} · 작품 {num(tests.works)}개 · AI 호출 {num(tests.calls)}회
+          {tests.unpriced > 0 && ` · 단가 미확인 ${num(tests.unpriced)}건 제외`}
+        </p>}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           <StatCard label="원가" value={won(total.cost)} sub={`${usd(totals.usd)} · 호출 ${num(totals.calls)}회`} />
           <StatCard label={`차감 ${POINT_NAME}`} value={num(totals.charged)} sub={`유료 ${num(totals.paid)}`} />

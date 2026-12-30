@@ -185,29 +185,29 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
     if ("id" in admission && guest) {
       if (guest.roomId) {
         const [room] = await tx.select({ roomId: chatRooms.id }).from(chatRooms)
-          .where(and(eq(chatRooms.id, guest.roomId), eq(chatRooms.userId, uid)));
+          .where(and(eq(chatRooms.id, guest.roomId), eq(chatRooms.userId, uid), eq(chatRooms.adminTest, account.role === "admin")));
         return room ?? { error: "expired" };
       }
       if ((!admission.token || browserOf(guest.ownerHash) !== digest(admission.token)) && !admission.verifiedCode) return { error: "code" };
       if (generating(guest)) return { error: "busy" };
     } else {
       const [room] = await tx.select({ roomId: chatRooms.id }).from(chatRooms)
-        .where(and(eq(chatRooms.userId, uid), eq(chatRooms.characterId, AD_WORK), eq(chatRooms.adScene, scene)))
+        .where(and(eq(chatRooms.userId, uid), eq(chatRooms.adminTest, account.role === "admin"), eq(chatRooms.characterId, AD_WORK), eq(chatRooms.adScene, scene)))
         .orderBy(desc(chatRooms.lastMessageAt)).limit(1);
       if (room) return room;
     }
     const turns = guest?.turns ?? [];
     const [prior] = turns.length ? await tx.select({ id: messages.id }).from(messages)
       .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
-      .where(and(eq(chatRooms.userId, uid), eq(messages.role, "user"))).limit(1) : [];
+      .where(and(eq(chatRooms.userId, uid), eq(chatRooms.adminTest, account.role === "admin"), eq(messages.role, "user"))).limit(1) : [];
     const [{ rooms }] = await tx.select({ rooms: count() }).from(chatRooms)
-      .where(and(eq(chatRooms.userId, uid), eq(chatRooms.characterId, work.id)));
+      .where(and(eq(chatRooms.userId, uid), eq(chatRooms.adminTest, account.role === "admin"), eq(chatRooms.characterId, work.id)));
     const ad = isScene(scene);
     const start = work.scenarios[work.index];
     const unlockedImages = ad ? [] : openingUnlocks(start.firstMessage, work.images);
     // 한 트랜잭션의 now()가 같아서 순서가 섞이지 않도록 이관 순서를 밀리초로 구분한다.
     const [room] = await tx.insert(chatRooms).values({
-      userId: uid, characterId: work.id, adScene: ad ? scene : null, scenarioIndex: work.index,
+      adminTest: account.role === "admin", userId: uid, characterId: work.id, adScene: ad ? scene : null, scenarioIndex: work.index,
       title: rooms ? `${work.name} #${rooms + 1}` : "",
       modelId: work.recommendedModel, messageCount: turns.length * 2, guestTurns: guest ? turns.length : null,
       ...(unlockedImages.length ? { unlockedImages } : {}),

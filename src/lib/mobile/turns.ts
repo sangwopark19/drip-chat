@@ -194,6 +194,7 @@ export async function startTurn(
   const [sent] = await db.select({ key: turnCommands.key }).from(turnCommands).where(command(userId, key));
   const commands = message?.text.includes("/") ? (await readRoom(db, userId, roomId))?.commands : undefined;
   const counts =
+    !opened.adminTest &&
     !sent &&
     !(message && parseCommand(message.text, commands).multiple) &&
     opened.seq === input.contextRev &&
@@ -254,7 +255,7 @@ export async function startTurn(
     const pass = await memoryStatus(tx, userId, roomId);
     const detailed = !!pass?.active && pass.enabled;
     const free = attended && rules.free?.modelId === model.id ? rules.free : null;
-    const price = await quote(tx, userId, model, !!free && (await freeRepliesUsed(userId, day, tx)) < free.limit);
+    const price = opened.adminTest ? { base: 0, total: 0, freeReply: false } : await quote(tx, userId, model, !!free && (await freeRepliesUsed(userId, day, tx)) < free.limit);
     // 무료로 보고 보냈는데 남은 횟수가 없으면 말없이 차감하지 않는다.
     if (input.freeReply && !price.freeReply && price.base > 0) throw new TurnError(409, "free_reply_gone");
     const charge = await reserveChatCharge(
@@ -444,7 +445,7 @@ export async function startTurn(
             await tx
               .insert(messages)
               .values({
-                id: message.id, roomId, role: "user", readerSubmit: true, content: message.text, createdAt: new Date(at),
+                id: message.id, roomId, role: "user", readerSubmit: !opened.adminTest, content: message.text, createdAt: new Date(at),
                 ...(resultContext.command && { meta: { command: resultContext.command } }),
               });
             if (!(await approveMessage(tx, roomId, message.id, message.text))) throw Error("policy");
@@ -474,7 +475,7 @@ export async function startTurn(
               roomId,
               role: "assistant",
               readerSubmit:
-                input.kind === "submit" && !stopped && !reply.receipt.refunded && reply.receipt.freeReply !== "returned",
+                !opened.adminTest && input.kind === "submit" && !stopped && !reply.receipt.refunded && reply.receipt.freeReply !== "returned",
               content,
               variants: [content],
               cost: reply.cost,

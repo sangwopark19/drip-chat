@@ -1,3 +1,4 @@
+import { ordinaryRoom } from "@/lib/chat/room-mode";
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
@@ -41,7 +42,7 @@ export async function checkoutRoom(current: CurrentUser, roomId: string) {
   }).from(chatRooms)
     .innerJoin(characters, eq(chatRooms.characterId, characters.id))
     .leftJoin(userNotes, and(eq(userNotes.id, chatRooms.userNoteId), eq(userNotes.userId, current.id)))
-    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, current.id), notBlockedWork(current.id)));
+    .where(and(ordinaryRoom, eq(chatRooms.id, roomId), eq(chatRooms.userId, current.id), notBlockedWork(current.id)));
   return room && characterAccess(room, current) === "ok" ? room : null;
 }
 type WalletRoom = NonNullable<Awaited<ReturnType<typeof checkoutRoom>>>;

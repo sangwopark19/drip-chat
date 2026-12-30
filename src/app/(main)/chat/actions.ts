@@ -110,7 +110,7 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   }
   // 가입 전에 이 장면에서 나눈 대화가 이 브라우저에 있으면 빈 방 대신 그 대화를 저장한 방을 연다.
   const token = (await cookies()).get(GUEST_COOKIE)?.value;
-  if (token && !choice && !newRoom) {
+  if (current.role !== "admin" && token && !choice && !newRoom) {
     const { view } = await guestState(token, characterId);
     if (view?.turns.length && sceneStart(view.scene) === scenarioId) redirect(guestPath(view.id));
   }
@@ -128,8 +128,9 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   const automatic = choice ? null : await pickPersonaForPairing(current.id, character.pairing);
   const result = await db.transaction(async (tx) => {
     // 로그인 복귀나 재시도가 겹쳐도 같은 장면의 방을 한 번만 연다.
-    await tx.select({ id: user.id }).from(user).where(eq(user.id, current.id)).for("update");
-    const rooms = and(eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id));
+    const [account] = await tx.select({ role: user.role }).from(user).where(eq(user.id, current.id)).for("update");
+    const adminTest = account.role === "admin";
+    const rooms = and(eq(chatRooms.adminTest, adminTest), eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id));
     if (!newRoom) {
       const [existing] = await tx.select({ id: chatRooms.id }).from(chatRooms)
         .where(and(rooms, eq(chatRooms.scenarioIndex, index))).orderBy(desc(chatRooms.lastMessageAt)).limit(1);
@@ -140,7 +141,7 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
     const personaId = selected?.data.id ?? automatic?.personaId ?? null;
     const [{ value: roomCount }] = await tx.select({ value: count() }).from(chatRooms).where(rooms);
     const [room] = await tx.insert(chatRooms).values({
-      userId: current.id, characterId: character.id, scenarioIndex: index,
+      adminTest, userId: current.id, characterId: character.id, scenarioIndex: index,
       title: roomCount > 0 ? `${character.name} #${roomCount + 1}` : "",
       modelId: character.recommendedModel, personaId,
       ...(unlockedImages.length ? { unlockedImages } : {}),
@@ -154,7 +155,7 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   });
   if (!result.ok) return result;
   if (result.data.checkBadge) after(() => checkBadges(current.id, "persona"));
-  if (inviteWork && isPublicWork(character)) await keepInvite(inviteWork, current);
+  if (current.role !== "admin" && inviteWork && isPublicWork(character)) await keepInvite(inviteWork, current);
   // 가입 전에 이 브라우저에서 나눈 무료 대화는 가입·로그인을 마치고 돌아온 이 시점에 함께 저장한다.
   if (token && formData.get("trials") === "1") {
     const trials = await moveOtherTrials(current.id, { token }).catch(() => (console.warn("[guest] 다른 작품 체험 이관 실패"), []));
@@ -423,6 +424,7 @@ export async function branchRoom(roomId: string, id: string, title?: string): Pr
     const [room] = await tx
       .insert(chatRooms)
       .values({
+        adminTest: source.adminTest,
         userId: source.userId,
         characterId: source.characterId,
         scenarioIndex: source.scenarioIndex,

@@ -1,3 +1,5 @@
+import { currentRoomMode, ordinaryRoom } from "@/lib/chat/room-mode";
+import { messageCost } from "@/lib/chat/pricing";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
@@ -7,13 +9,14 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import nextServer from "next/server";
 import { closeDb, db, getDb } from "@/db";
-import { characters, chatGenerations, chatRooms, creatorEarnings, creatorGrants, pointTransactions, starTransactions, user } from "@/db/schema";
+import { aiUsage, characters, chatGenerations, chatRooms, creatorEarnings, creatorGrants, pointTransactions, starTransactions, user } from "@/db/schema";
 import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery";
+import { recordUsage } from "@/lib/ai/usage";
 import { claimGeneration } from "@/lib/chat/generation";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { creatorStats, settleCreatorEarnings } from "@/lib/creator";
 import { settleCreatorGrants } from "@/lib/creator-grants";
-import { getBalance, grantPoints } from "@/lib/points";
+import { getBalance, grantPoints, kstDay } from "@/lib/points";
 import { setSetting } from "@/lib/settings";
 
 process.env.PGLITE_DIR = "memory://";
@@ -279,4 +282,68 @@ test("잘림 전액·부분 환불은 선차감 월에 합산하고 다음 달 �
   t.mock.timers.setTime(beforeMidnight.getTime());
   const [nov] = await listIpTrackProgress(creatorId);
   assert.deepEqual([nov.monthPaidSpent, nov.monthChatUsers], [60, 1]);
+});
+
+test("관리자 테스트방은 유료 잔액·재생성·추가 옵션과 관계없이 차감과 제작자 집계가 없고 권한에 따라 분리된다", async () => {
+  const { creatorId, characterId } = await fixture();
+  const userId = await newUser({ role: "admin" });
+  await grantPoints(userId, 1000, "charge");
+  const [normal, sandbox] = await db.insert(chatRooms).values([
+    { userId, characterId }, { userId, characterId, adminTest: true },
+  ]).returning();
+  const visible = () => db.select({ id: chatRooms.id }).from(chatRooms)
+    .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId)));
+  assert.deepEqual(await visible(), [{ id: sandbox.id }]);
+  const fixed = messageCost({
+    adminTest: sandbox.adminTest, model: { id: "test", cost: 240, tier: "premium", supportsReasoning: true },
+    multiplier: 2, thinking: "high", unlimitedPass: false, noteExtended: true, memoryChunks: 30, freeReply: true,
+  });
+  assert.deepEqual(fixed, { base: 0, length: 0, thinking: 0, note: 0, memory: 0, total: 0, coveredByPass: false, freeReply: false });
+  const roomId = sandbox.id;
+  for (const kind of ["submit", "regenerate"] as const) {
+    const generationId = nanoid();
+    assert.ok((await claimGeneration({ id: generationId, roomId, messageId: nanoid(), kind, withImage: false })).ok);
+    const input = { generationId, roomId, userId, characterId, label: "검증", bonusOnly: false };
+    await assert.rejects(reserveChatCharge({ ...input, total: 240 }), /이미 끝났거나/);
+    const charge = await reserveChatCharge({ ...input, total: fixed.total });
+    assert.equal(charge.chargeId, null);
+    await finishGeneration(charge, { status: "done", text: "답변" }, async (tx, prepaid) => {
+      const result = await settleReplyCharge(tx, {
+        userId, characterId, modelId: "gemini-3-8-flash", fixed, text: "답변", truncated: kind === "regenerate", prepaid, label: "검증",
+      });
+      assert.equal(result.cost, 0);
+      assert.equal(result.paid, 0);
+      return result.receipt;
+    });
+  }
+  assert.equal(await getBalance(userId), 1000);
+  assert.deepEqual(await db.select().from(pointTransactions).where(eq(pointTransactions.characterId, characterId)), []);
+  await settleCreatorEarnings(kstDay());
+  assert.deepEqual(await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId)), []);
+  assert.equal((await creatorStats(creatorId)).paidChats, 0);
+  await db.update(user).set({ role: "user" }).where(eq(user.id, userId));
+  assert.deepEqual(await visible(), [{ id: normal.id }]);
+  assert.deepEqual(await db.select({ id: chatRooms.id }).from(chatRooms)
+    .where(and(eq(chatRooms.characterId, characterId), ordinaryRoom)), [{ id: normal.id }]);
+});
+
+
+test("테스트방을 지운 뒤에도 내부 원가는 일반 대화와 구분된다", async () => {
+  const { characterId } = await fixture();
+  const userId = await newUser({ role: "admin" });
+  const [room] = await db.insert(chatRooms).values({ userId, characterId, adminTest: true }).returning();
+  const key = process.env.VENICE_API_KEY;
+  try {
+    // 외부 호출 없이 공급자가 이미 반환한 금액의 기록 경로만 검증한다.
+    process.env.VENICE_API_KEY = "local-test";
+    await recordUsage({ userId, characterId, roomId: room.id, kind: "chat", modelId: "test", reportedUsd: 0.01 });
+  } finally {
+    if (key === undefined) delete process.env.VENICE_API_KEY;
+    else process.env.VENICE_API_KEY = key;
+  }
+  await db.delete(chatRooms).where(eq(chatRooms.id, room.id));
+  const [cost] = await db.select().from(aiUsage).where(eq(aiUsage.roomId, room.id));
+  assert.equal(cost.adminTest, true);
+  assert.equal(Number(cost.usdCost), 0.01);
+  assert.equal(cost.chargedDrips, 0);
 });

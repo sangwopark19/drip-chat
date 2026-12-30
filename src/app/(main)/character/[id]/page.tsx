@@ -264,7 +264,7 @@ async function CharacterProfile({
               </div>
               <h1 className="mt-1.5 min-w-0 text-display font-bold break-words sm:mt-2.5">{character.name}</h1>
               {line && <p className="work-intro-text mt-1.5 line-clamp-3 font-serif text-story text-pretty text-muted-foreground lg:mt-2.5 lg:text-quote">{line}</p>}
-              {invite && <InviteChoice work={{ id: invite.id, name: invite.name }} />}
+              {!isAdmin && invite && <InviteChoice work={{ id: invite.id, name: invite.name }} />}
               {scenes.length > 0 && (
                 <StartActions characterId={character.id} member={member} trial={trialStart} className={START_BAR}
                   like={<LikeButton characterId={character.id} initialLiked={liked} loggedIn={member} className="size-[3.375rem]" />} />
@@ -320,12 +320,12 @@ async function CharacterProfile({
                       <span className="flex items-center gap-1"><MessageSquareText aria-label="댓글" className="size-4" />{compactNumber(character.commentCount)}</span>
                     </div>
                   )}
-                  {isPublicWork(character) && (
+                  {isAdmin ? <p className="text-sm font-semibold text-primary">관리자 테스트 대화 · 크라운 차감과 제작자 정산·통계에서 제외됩니다.</p> : isPublicWork(character) && (
                     <Suspense fallback={<Link href="/pricing" className="inline-flex min-h-11 items-center text-sub text-primary">요금 안내</Link>}>
                       <WorkPrice recommended={character.recommendedModel} settings={character.chatSettings} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
                     </Suspense>
                   )}
-                  {character.nonCommercial && (
+                  {!isAdmin && character.nonCommercial && (
                     <p className="rounded-card bg-muted/50 px-4 py-3 text-sm leading-relaxed">
                       2차 창작 등 비상업 작품이라 보너스 {POINT_NAME}으로만 대화할 수 있고, 대화 중 장면 이미지는 만들 수 없어요.
                     </p>

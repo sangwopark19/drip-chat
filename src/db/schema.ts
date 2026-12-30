@@ -771,6 +771,7 @@ export const chatRooms = pgTable(
   "chat_rooms",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    adminTest: boolean("admin_test").notNull().default(false),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -1141,6 +1142,7 @@ export const aiUsage = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id"),
+    adminTest: boolean("admin_test").notNull().default(false),
     roomId: uuid("room_id"),
     characterId: uuid("character_id"),
     messageId: text("message_id"),

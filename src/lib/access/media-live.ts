@@ -382,7 +382,8 @@ export async function requestLiveMedia(
     const day = kstDay();
     const club = "club-image:" + userId + ":" + day.slice(0, 7);
     const free = tierInfo(account.tier).freeImages;
-    if (kind === "scene" && free > 0) {
+    if (room.adminTest) plan.price = 0;
+    else if (kind === "scene" && free > 0) {
       const [counter] = await tx
         .select()
         .from(rateLimits)
@@ -397,7 +398,7 @@ export async function requestLiveMedia(
       const quota = "images:" + userId + ":" + day;
       if (!(await rateLimit(quota, limit, 90_000, 1, tx))) throw Error("rate_limit");
       counters.push(quota);
-      if (!plan.price) {
+      if (!room.adminTest && !plan.price) {
         if (!(await rateLimit(club, free, 40 * 86400, 1, tx))) throw Error("stale");
         counters.push(club);
       }
