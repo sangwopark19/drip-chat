@@ -89,7 +89,7 @@ async function Results({ period }: { period: AnalyticsPeriod }) {
         <ReaderBreakdown period={period} groups={groups} names={names} />
       </AdminSection>
 
-      <AdminSection title="체험과 인증" description="분석을 켠 방문 브라우저 수예요. 같은 브라우저의 반복 행동은 한 번만 세고 앱 전환 전후는 별개로 세요.">
+      <AdminSection title="체험과 인증" description="분석을 켠 방문 브라우저 수예요. 틱톡 제휴 앱 방문은 빼요. 같은 브라우저의 반복 행동은 한 번만 세고 앱 전환 전후는 별개로 세요.">
         <Panel>
           <Facts items={[
             ["방문", e.browsers], ["첫 화면 조작", e.interaction], ["첫 대사 전체 표시", e.opening], ["체험 입력창 표시", e.input],

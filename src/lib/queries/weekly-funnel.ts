@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { analyticsScope, readerAccounts } from "@/lib/analytics/audience";
+import { affiliateVisit } from "@/lib/analytics/source";
 import { GUEST_LIMIT } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay } from "@/lib/points";
@@ -24,6 +25,7 @@ const weekOf = (at: SQL) => sql`to_char(date_trunc('week', ${at} at time zone 'A
 /**
  * 관찰 대상에서 관리자·지정 계정·심사 계정·수집기(analyticsScope)에 더해 제작자를 뺀다.
  * 작품을 가졌거나 제작자로 선정된 계정과, 그 계정으로 인증한 적 있는 브라우저다.
+ * 틱톡 제휴 앱 방문은 가입 전 단계(브라우저 수)에서만 뺀다.
  */
 function audience(since: Date, until: Date) {
   return sql`
@@ -32,14 +34,14 @@ function audience(since: Date, until: Date) {
       select distinct s.visitor_id from analytics_sessions s join makers m on m.id = s.user_id where s.visitor_id is not null
     ), seen as (
       -- 자정을 넘겨 이어진 방문의 행동도 찾도록 하루 앞서 시작한 방문까지 읽는다.
-      select s.id, s.visitor_id, s.user_id, s.started_at from report_sessions s
+      select s.id, s.visitor_id, s.user_id, s.started_at, ${affiliateVisit} as affiliate from report_sessions s
       where s.started_at >= ${time(since)} - interval '1 day' and s.started_at < ${time(until)}
         and s.consent and s.visitor_id is not null
         and not exists(select 1 from maker_visitors m where m.visitor_id = s.visitor_id)
         and not exists(select 1 from ad_guest_trials t where t.session_id = s.id
           and (t.user_id in (select id from internal_users) or t.user_id in (select id from makers)))
     ), actions as (
-      select v.visitor_id, r.id as uid, e.name, e.props, e.created_at as at
+      select v.visitor_id, v.affiliate, r.id as uid, e.name, e.props, e.created_at as at
       from seen v join analytics_events e on e.session_id = v.id left join readers r on r.id = v.user_id
       where e.type = 'event' and e.created_at >= ${time(since)} and e.created_at < ${time(until)}
         -- 모의·시험 결제 화면의 행동은 어느 단계에도 넣지 않는다.
@@ -83,10 +85,11 @@ function stepRows(since: Date, until: Date) {
       select o.user_id, o.created_at, case when o.status = 'paid' and o.amount > o.refunded_amount then o.paid_at end as paid_at
       from orders o join readers r on r.id = o.user_id where not o.auto and o.provider in (${providers})
     ), steps as (
-      select 'visit' as step, visitor_id as who, started_at as at from seen
-      union all select 'send', visitor_id, at from actions where name in ('guest_first_send','guest_first_reply')
+      select 'visit' as step, visitor_id as who, started_at as at from seen where not affiliate
+      union all select 'send', visitor_id, at from actions
+        where not affiliate and name in ('guest_first_send','guest_first_reply')
       union all select 'five', visitor_id, at from actions
-        where name = 'guest_signup_prompt' or (name = 'guest_reply_visible' and props->>'turn' = ${String(GUEST_LIMIT)})
+        where not affiliate and (name = 'guest_signup_prompt' or (name = 'guest_reply_visible' and props->>'turn' = ${String(GUEST_LIMIT)}))
       union all select 'join', id, created_at from readers
       union all select 'joined', l.visitor_id, r.created_at from links l join readers r on r.id = l.user_id
       union all select 'chat', user_id, at from first_chat

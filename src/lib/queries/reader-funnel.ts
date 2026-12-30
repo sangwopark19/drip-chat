@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { analyticsScope } from "@/lib/analytics/audience";
+import { affiliateVisit } from "@/lib/analytics/source";
 import { AD_WORK, GUEST_LIMIT } from "@/lib/guest/scenes";
 import { authLanding, communityVisit, externalTrialVisit, registeredCreative } from "./ad-attribution";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
@@ -30,7 +31,7 @@ function visits(since: Date, until: Date, linkedOnly = false) {
         case s.device when 'mobile' then '휴대폰' when 'tablet' then '태블릿' else 'PC' end
           || case when s.os in ('iOS','Android') then ' · ' || s.os else '' end
           || case when s.browser ~ '(인앱|웹뷰| 앱)$' then ' · 인앱' else '' end as screen,
-        ${authLanding} as auth_entry,
+        ${authLanding} as auth_entry, ${affiliateVisit} as affiliate,
         s.landing_path = ${"/character/" + AD_WORK}
           and ((s.utm_medium='paid_social' and (${registeredCreative()})) or ${communityVisit}) as trial_entry,
         (s.utm_source <> '' and s.utm_medium <> '') or ${communityVisit} as tagged,
@@ -67,7 +68,7 @@ export type Entry = Group & {
   expired: number; blocked: number; guestMs: number | null; pricing: number; genres: number;
 };
 
-/** 방문 브라우저. 이관 중 번호·실패 원문은 수집하지 않는다. */
+/** 방문 브라우저. 한눈에 보기의 방문자처럼 틱톡 제휴 앱 방문은 뺀다. 이관 중 번호·실패 원문은 수집하지 않는다. */
 function browserRows(since: Date, until: Date) {
   const count = (condition: SQL) => sql`count(distinct v.visitor_id) filter (where ${condition})::int`;
   const event = (key: string) => count(sql`name = ${key}`);
@@ -113,7 +114,7 @@ function browserRows(since: Date, until: Date) {
       ${count(sql`name = 'guest_join_error' and reason not in ('code','expired')`)} as blocked,
       ${count(sql`path = '/pricing'`)} as pricing,
       ${count(sql`path in ('/bl','/hl','/gl','/romance','/drip-only')`)} as genres
-    from visits v left join stages e on e.session_id = v.id where v.started_at >= ${time(since)}
+    from visits v left join stages e on e.session_id = v.id where v.started_at >= ${time(since)} and not v.affiliate
     ${groups} order by browsers desc, label
   `);
 }

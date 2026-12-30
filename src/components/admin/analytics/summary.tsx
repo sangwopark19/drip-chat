@@ -38,6 +38,7 @@ function Headline({ d, states }: { d: Summary; states: SyncState[] }) {
         광고비는 유튜브·메타만 더했어요.{last && ` ${formatDateTime(last).slice(5)}에 받은 금액이에요.`}{late && " 갱신이 늦어지고 있어요."}
       </p>}
       {ads.incomplete && <p className="font-semibold text-amber-700 dark:text-amber-400">광고비가 빠진 날짜나 소재가 있어 1명당 금액은 계산하지 않아요.</p>}
+      {d.affiliate > 0 && <p>틱톡 제휴 앱에서 온 {people(d.affiliate)}은 방문자에서 뺐어요.</p>}
       {!d.measured.visits && <p>{dotted(VISITS_SINCE).slice(5)} 전에는 쿠키를 허용한 방문만 남아 방문자가 실제보다 적어요.</p>}
       {money.outside > 0 && <p>매출에는 제작자·내부 계정이 결제한 {won(money.outside)}이 들어 있어요.</p>}
     </div>
@@ -129,7 +130,7 @@ export function AnalyticsSummary({ d, states }: { d: Summary; states: SyncState[
         숫자 기준 <ChevronDown aria-hidden className="size-4 text-muted-foreground group-open:rotate-180" />
       </summary>
       <ul className="list-disc space-y-1.5 border-t py-4 pl-5 text-[13px] leading-relaxed break-keep text-muted-foreground">
-        <li><b className="text-foreground">방문자</b>는 기간 안에 들어온 브라우저 수예요. 여러 번 와도 한 번만 세고, 기기나 앱이 다르면 따로 세요. 날짜별 방문자를 더하면 기간 방문자보다 많을 수 있어요.</li>
+        <li><b className="text-foreground">방문자</b>는 기간 안에 들어온 브라우저 수예요. 여러 번 와도 한 번만 세고, 기기나 앱이 다르면 따로 세요. 날짜별 방문자를 더하면 기간 방문자보다 많을 수 있어요. 틱톡 광고를 대신 실은 다른 앱(제휴 앱)에서 온 방문은 빼요. 대부분 아무것도 누르지 않고 몇 초 만에 닫혔어요.</li>
         <li><b className="text-foreground">가입</b>은 새로 만든 계정 수예요. 관리자·시험·심사 계정과 클로즈베타 제작자는 빼요. 대시보드, 광고비·가입의 전체 가입과 같은 수예요.</li>
         <li><b className="text-foreground">매출</b>은 실제 결제에서 환불을 뺀 금액이에요. 시험 결제는 빼요.</li>
         <li><b className="text-foreground">광고로 온 가입</b>은 광고를 보고 들어와 24시간 안에 가입한 계정이에요. 광고비·가입의 광고 연결 가입과 같은 수예요.</li>
