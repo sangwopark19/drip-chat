@@ -39,6 +39,7 @@ before(async () => {
 after(closeDb);
 
 const today = kstDay(), yesterday = shiftDay(today, -1);
+const AFFILIATE = { utmMedium: "paid_social", utmSource: "tiktok", utmCampaign: "xmas26_carousel", referrerHost: "www.pangleglobal.com" };
 const at = (day: string, time = "00:00:00") => new Date(`${day}T${time}+09:00`);
 
 test("오늘을 넣은 기간과 어제, 누적의 시작·끝과 견줄 기간을 한국 날짜로 정한다", () => {
@@ -89,11 +90,15 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
   await visit("post", at(yesterday, "15:00:00"), { referrerHost: "l.instagram.com" });
   await visit("back", at(yesterday, "15:00:00"), { referrerHost: "accounts.google.com" });
   await visit("clip", at(yesterday, "15:00:00"), { ...paid("ugc_box_a") });
+  // 틱톡 제휴 앱에서 온 방문은 따로 세고, 다른 길로도 온 브라우저는 방문자에 남긴다.
+  await visit("ad-app", at(yesterday, "15:00:00"), { ...AFFILIATE, id: "ad-app" });
+  await visit("laptop", at(yesterday, "07:00:00"), AFFILIATE);
+  await visit("ad-app-old", at(shiftDay(today, -9), "08:00:00"), AFFILIATE);
   await visit("off", at(yesterday, "15:00:00"), { consent: false });
   await visit("desk", at(yesterday, "15:00:00"), { userId: "boss" });
   await visit("before", at(shiftDay(today, -9), "08:00:00"));
   await db.insert(adGuestTrials).values({ sessionId: "inapp", userId: "shorts", firstAt: at(yesterday, "10:31:00") });
-  await db.insert(analyticsEvents).values(["inapp", "inapp"].map((sessionId, i) => ({
+  await db.insert(analyticsEvents).values(["inapp", "inapp", "ad-app"].map((sessionId, i) => ({
     id: "send" + i, sessionId, type: "event", name: "guest_first_send", path: "/", createdAt: at(yesterday, "10:31:00"),
   })));
 
@@ -117,7 +122,7 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
   ]);
 
   const d = await summary("7");
-  assert.deepEqual([d.visitors, d.trials, d.signups, d.chatted], [8, 1, 5, 1]);
+  assert.deepEqual([d.visitors, d.affiliate, d.trials, d.signups, d.chatted], [8, 1, 1, 5, 1]);
   assert.deepEqual(d.money, { buyers: 3, orders: 4, revenue: 7700, fresh: 1, outside: 700 });
   assert.deepEqual(Object.fromEntries(d.sources.map(r => [r.source, [r.visitors, r.signups, r.spend, r.cpa]])), {
     direct: [2, 2, null, null], search: [2, 1, null, null], meta_ad: [0, 1, 900, 900], youtube_ad: [1, 1, 300, 300],
@@ -126,7 +131,7 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
   assert.equal(d.sources.reduce((sum, r) => sum + r.visitors, 0), d.visitors);
   assert.equal(d.sources.reduce((sum, r) => sum + r.signups, 0), d.signups);
   assert.deepEqual([d.ads.spend, d.ads.signups, d.ads.cpa, d.ads.overall], [1200, 2, 600, 240]);
-  assert.deepEqual(d.before && [d.before.signups, d.before.revenue], [1, 400]);
+  assert.deepEqual(d.before && [d.before.visitors, d.before.signups, d.before.revenue], [1, 1, 400]);
   assert.deepEqual([d.daily[1].day, d.daily[1].visitors, d.daily[1].signups, d.daily[1].spend, d.daily[1].revenue], [yesterday, 8, 5, 1200, 7700]);
 
   // 같은 질문에 화면마다 다른 답이 나오지 않는지 고정한다.
@@ -152,6 +157,7 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
     [day.visitors, day.trials, day.signups, day.money.revenue, day.ads.spend]);
   assert.deepEqual([day.from, day.end, day.visitors, day.signups, day.ads.cpa, day.daily.length], [yesterday, yesterday, 8, 5, 600, 1]);
   const all = await summary("all");
+  assert.equal(all.affiliate, 2);
   assert.deepEqual([all.from, all.visitors, all.signups, all.money.revenue, all.before], [shiftDay(today, -9), 9, 6, 8100, null]);
   assert.equal(all.signups, home.signups.total);
 });
@@ -177,4 +183,15 @@ test("오늘은 어제의 같은 시각까지와 견주고 기간 밖의 광고 
   assert.equal(d.before!.signups, before);
   assert.deepEqual(d.sources.map(r => [r.source, r.visitors, r.signups]), [["meta_ad", 0, 1]]);
   assert.equal(d.visitors, 0);
+});
+
+test("제휴 앱에서 온 사람이 가입하면 방문자에는 넣지 않아도 가입과 출처는 남긴다", async () => {
+  const day = shiftDay(today, -3), before = await summary("7");
+  await db.insert(user).values({ id: "joiner", name: "joiner", email: "joiner@example.invalid", createdAt: at(day, "10:00:00") });
+  await db.insert(analyticsSessions).values({
+    id: "joiner", visitorId: "joiner", userId: "joiner", consent: true, startedAt: at(day, "09:50:00"), landingPath: "/", ...AFFILIATE,
+  });
+  const d = await summary("7");
+  const tiktok = (s: typeof d) => s.sources.find(r => r.source === "tiktok_ad")?.signups ?? 0;
+  assert.deepEqual([d.visitors, d.affiliate, d.signups, tiktok(d)], [before.visitors, before.affiliate + 1, before.signups + 1, tiktok(before) + 1]);
 });

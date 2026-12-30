@@ -24,6 +24,13 @@ export const isAd = (source: Source) => source.endsWith("_ad");
 
 const host = (domains: string) => sql`s.referrer_host ~ ${`(^|\\.)(${domains.replaceAll(".", "\\.")})$`}`;
 
+/**
+ * 틱톡이 광고를 대신 실은 다른 앱(TikTok Ad Network, 옛 Pangle)에서 열린 방문. 별칭은 s.
+ * 2026-12-15~16에 온 브라우저 대부분이 아무것도 누르지 않고 몇 초 만에 닫혀 방문자 수에 넣지 않는다.
+ * 가입 연결과 광고 상세의 '제휴 앱' 줄에는 남긴다.
+ */
+export const affiliateVisit = sql`(s.utm_source = 'tiktok' and s.utm_medium = 'paid_social' and ${host("pangleglobal.com")})`;
+
 /** analytics_sessions의 별칭은 s. 인증·결제를 마치고 돌아온 방문은 새 유입이 아니라 출처 모름으로 둔다. */
 export const visitSource = sql`case
   when s.utm_medium = 'paid_social' or s.utm_medium in ('cpc','ppc','paid','display') then

@@ -5,7 +5,7 @@ import { db } from "@/db";
 import type { Creative } from "@/lib/ads/creatives";
 import { channelOf } from "@/lib/ads/spend";
 import { analyticsScope, reportMembers } from "@/lib/analytics/audience";
-import { isAd, visitSource, type Source } from "@/lib/analytics/source";
+import { affiliateVisit, isAd, visitSource, type Source } from "@/lib/analytics/source";
 import { summaryRange, TRIAL_SINCE, VISITS_SINCE, type SummaryPeriod } from "@/lib/analytics/summary";
 import { AD_WORK } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
@@ -16,7 +16,7 @@ import { shareReport } from "./share-report";
 
 /*
  * 한눈에 보기. 방문·가입·결제·광고비를 한 기간, 한 기준으로 센다.
- * - 방문자: 독자 전환의 '방문'과 같은 고유 브라우저. 출처는 브라우저마다 한 곳만 고른다.
+ * - 방문자: 독자 전환의 '방문'과 같은 고유 브라우저. 출처는 브라우저마다 한 곳만 고른다. 틱톡 제휴 앱 방문은 빼고 따로 센다.
  * - 가입: reportMembers. 광고비·가입의 '전체 가입', 대시보드의 가입과 같다.
  * - 광고비와 광고로 온 가입 1명당 비용: 광고비·가입의 '광고 연결 가입' 값을 그대로 쓴다.
  * - 매출: 대시보드와 같은 실결제 순액. 회원을 거르지 않는다.
@@ -28,7 +28,8 @@ const at = (day: string) => sql`${day + "T00:00:00+09:00"}::timestamptz`;
 const dayOf = (time: SQL) => sql`to_char(${time} at time zone 'Asia/Seoul','YYYY-MM-DD')`;
 const providers = sql.join(REAL_ORDER_PROVIDERS.map(p => sql`${p}`), sql`,`);
 
-type Totals = { visitors: number; trials: number; signups: number; chatted: number };
+/** affiliate: 틱톡 제휴 앱으로만 들어와 방문자에서 뺀 브라우저 */
+type Totals = { visitors: number; affiliate: number; trials: number; signups: number; chatted: number };
 /** fresh: 결제 회원 가운데 이 기간에 가입한 사람. outside: 제작자·관리자처럼 가입 수에 넣지 않는 계정의 결제액. */
 type Money = { buyers: number; orders: number; revenue: number; fresh: number; outside: number };
 type Row = {
@@ -48,7 +49,7 @@ const read = shareReport(async (start: string | null, end: string, days: number 
     ? sql`case when ${time} >= ${since} then 0 when ${time} >= ${floor} and ${time} < ${until} - ${back} then 1 end` : sql`0`;
   const result = await db.execute(sql`
     with ${analyticsScope({ readers: true })}, ${reportMembers()}, visits as materialized (
-      select s.id, s.visitor_id, s.user_id, s.started_at, ${span(sql`s.started_at`)} as span, ${visitSource} as source, ${authLanding} as auth_entry,
+      select s.id, s.visitor_id, s.user_id, s.started_at, ${span(sql`s.started_at`)} as span, ${visitSource} as source, ${authLanding} as auth_entry, ${affiliateVisit} as affiliate,
         -- 광고 연결 가입(ad-attribution.ts)과 같은 조건의 방문
         s.utm_medium = 'paid_social' and s.utm_source <> '' and s.utm_campaign <> '' as paid,
         s.landing_path = ${"/character/" + AD_WORK} and ((s.utm_medium = 'paid_social' and (${registeredCreative()})) or ${communityVisit}) as trial_entry
@@ -57,13 +58,13 @@ const read = shareReport(async (start: string | null, end: string, days: number 
         and s.consent and s.visitor_id is not null and ${externalTrialVisit}
     ), landed as (
       -- 여러 번 온 브라우저는 출처를 아는 첫 방문 한 곳에만 넣어 합계가 방문자 수와 같다.
-      select distinct on (visitor_id) visitor_id, source from visits where span = 0
+      select distinct on (visitor_id) visitor_id, source from visits where span = 0 and not affiliate
       order by visitor_id, source = 'direct', auth_entry, started_at, id
     ), sent as (
       select distinct v.visitor_id, ${dayOf(sql`v.started_at`)} as day,
         ${dayOf(sql`e.created_at`)} = ${dayOf(sql`v.started_at`)} as same_day from visits v
       join analytics_events e on e.session_id = v.id and e.type = 'event' and e.name = 'guest_first_send'
-        and e.created_at < ${until} where v.span = 0
+        and e.created_at < ${until} where v.span = 0 and not v.affiliate
     ), linked as (
       select id, user_id from visits where user_id is not null
       union select v.id, t.user_id from visits v join ad_guest_trials t on t.session_id = v.id
@@ -83,7 +84,7 @@ const read = shareReport(async (start: string | null, end: string, days: number 
       -- 하루만 골랐을 때와 같은 수. 자정을 넘겨 보낸 체험은 어느 날에도 넣지 않는다.
       select day, sum(visitors)::int as visitors, sum(trials)::int as trials, sum(signups)::int as signups, sum(revenue)::float8 as revenue from (
         select ${dayOf(sql`started_at`)} as day, count(distinct visitor_id) as visitors, 0 as trials, 0 as signups, 0 as revenue
-          from visits where span = 0 group by 1
+          from visits where span = 0 and not affiliate group by 1
         union all select day, 0, count(*), 0, 0 from sent where same_day group by 1
         union all select ${dayOf(sql`created_at`)}, 0, 0, count(*), 0 from joined where span = 0 group by 1
         union all select ${dayOf(sql`paid_at`)}, 0, 0, 0, sum(net) from payments where span = 0 group by 1
@@ -91,13 +92,15 @@ const read = shareReport(async (start: string | null, end: string, days: number 
     )
     select json_build_object(
       'now', json_build_object(
-        'visitors', (select count(*) from landed), 'trials', (select count(distinct visitor_id) from sent),
+        'visitors', (select count(*) from landed),
+        'affiliate', (select count(distinct visitor_id) from visits where span = 0 and affiliate and visitor_id not in (select visitor_id from landed)),
+        'trials', (select count(distinct visitor_id) from sent),
         'signups', (select count(*) from joined where span = 0),
         -- 이관한 체험 답변은 ai_usage에 회원이 없어 들어오지 않는다.
         'chatted', (select count(*) from joined j where j.span = 0 and exists(select 1 from ai_usage a
           where a.user_id = j.id and a.kind = 'chat' and a.ok and a.room_id is not null and a.created_at < ${until}))),
       'before', json_build_object(
-        'visitors', (select count(distinct visitor_id) from visits where span = 1),
+        'visitors', (select count(distinct visitor_id) from visits where span = 1 and not affiliate),
         'signups', (select count(*) from joined where span = 1),
         'revenue', (select coalesce(sum(net), 0)::float8 from payments where span = 1)),
       'money', (select json_build_object('buyers', count(distinct p.user_id), 'orders', count(*), 'revenue', coalesce(sum(p.net), 0)::float8,

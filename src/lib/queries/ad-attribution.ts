@@ -4,6 +4,7 @@ import { BROWSER_SWITCH, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
 import { CREATIVES, creativeKeys } from "@/lib/ads/creatives";
 import { COMMUNITY_SOURCES } from "@/lib/community-entry";
 import { analyticsScope } from "@/lib/analytics/audience";
+import { affiliateVisit } from "@/lib/analytics/source";
 import { AD_WORK } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 
@@ -49,7 +50,7 @@ export function adAttribution(since: Date) {
           when s.landing_path in ('/login', '/signup') and (s.utm_content in (${BROWSER_SWITCH}, ${TIKTOK_ONLY_SWITCH})
             or ((${hasCreative}) and s.utm_term = ${BROWSER_SWITCH})) then '브라우저 전환 링크'
           when s.utm_source <> 'tiktok' then ''
-          when s.referrer_host = 'pangleglobal.com' or s.referrer_host like '%.pangleglobal.com' then '제휴 앱'
+          when ${affiliateVisit} then '제휴 앱'
           when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'
           else '출처 미확인'
         end as placement

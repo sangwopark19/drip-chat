@@ -36,6 +36,7 @@ export function summaryText(d: Summary, now: Date) {
     ads.spend === null ? "- 광고비 기록 없음" : `- 유튜브·메타 광고비 ${won(ads.spend)}${ads.incomplete ? " (일부 누락)" : ""}, 광고로 온 가입 ${num(ads.signups)}명${ads.cpa === null ? "" : `, 가입 1명당 ${won(ads.cpa)}`}`,
     ...(uncounted(d) ? ["- 틱톡 광고비는 아직 받지 못해 빠져 있음"] : []),
     ...(top.length ? [`- 들어온 곳 ${top.join(", ")}`] : []),
+    ...(d.affiliate ? [`- 틱톡 제휴 앱에서 온 ${num(d.affiliate)}명은 방문자에서 뺌`] : []),
     ...(d.measured.visits ? [] : [`- ${dotted(VISITS_SINCE)} 전 방문자는 일부만 기록됨`]),
     `${formatDateTime(now)} 기준`,
   ].join("\n");
