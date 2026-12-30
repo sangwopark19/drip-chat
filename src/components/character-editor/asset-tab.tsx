@@ -419,7 +419,7 @@ export function AssetTab({
                     onClick={() => setOwner(chip.value)}
                     className={cn(
                       "flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors",
-                      active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent/50",
+                      active ? "border-foreground bg-foreground text-background" : "border-border hover:bg-accent/50",
                     )}
                   >
                     <span className="max-w-32 truncate">{chip.label}</span>
@@ -651,7 +651,7 @@ export function AssetTab({
                         aria-label={image.hidden ? "비공개 에셋 (눌러서 공개)" : "공개 에셋 (눌러서 비공개)"}
                         className={cn(
                           "flex size-7 items-center justify-center rounded-md",
-                          image.hidden ? "bg-primary text-primary-foreground" : "bg-black/55 text-white",
+                          image.hidden ? "bg-foreground text-background" : "bg-black/55 text-white",
                         )}
                       >
                         {image.hidden ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}

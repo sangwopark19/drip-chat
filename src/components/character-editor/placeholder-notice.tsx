@@ -68,7 +68,7 @@ export function PlaceholderNotice({
         {spots.length > SHOWN && <li className="text-amber-900/70 dark:text-amber-100/70">외 {spots.length - SHOWN}곳</li>}
       </ul>
       <div className="flex flex-wrap gap-2 pt-0.5">
-        <Button type="button" size="sm" onClick={fixAll}>
+        <Button type="button" variant="outline" size="sm" onClick={fixAll}>
           모두 {"{{user}}"}·{"{{char}}"}로 고치기
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => setDismissed(signature)}>

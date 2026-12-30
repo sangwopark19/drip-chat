@@ -43,7 +43,7 @@ async function NewCharacterEditor({ searchParams }: Pick<PageProps<"/character/n
 
   if (!current.canCreateCharacter) {
     return (
-      <SettingsPage title={type ? CREATION_LABELS[type] : "캐릭터 만들기"} back={{ href: "/create", label: "만들기" }}>
+      <SettingsPage title={type ? CREATION_LABELS[type] : "작품 만들기"} back={{ href: "/create", label: "만들기" }}>
         <SettingsCard
           title={
             <span className="flex items-center gap-2">

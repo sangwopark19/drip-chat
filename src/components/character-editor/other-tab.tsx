@@ -13,12 +13,13 @@ import { toast } from "sonner";
 import { rofanTags } from "@/lib/validation/character";
 import { CommandsCard } from "./commands-card";
 import { ConfirmDialog } from "./confirm-dialog";
+import { defaultModelOf, withRecommendedModel } from "./editor-frame";
 import { ExclusiveNoticeDialog, ExclusiveReleaseDialog } from "./exclusive-dialogs";
 import { Field } from "./field";
 import { OptionButton } from "./form-parts";
 import { HashtagDialog } from "./hashtag-dialog";
 import { OutputConfig } from "./output-config";
-import { hasProblem, type EditorCategory, type EditorModel, type EditorReview, type EditorViewer, type TabProps } from "./types";
+import { hasProblem, type EditorCategory, type EditorModel, type EditorViewer, type TabProps } from "./types";
 
 /*
  * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량 → 단축어(아른 추가).
@@ -32,11 +33,6 @@ const ADULT_TOOLTIP = `- 성인 작품의 본문과 대화는 성인 인증을 �
 - 운영진의 판단에 따라 악용될 소지가 있는 민감 캐릭터는 별도 통보 없이 삭제될 수 있습니다.
 - 실존 인물이나 저작권을 침해하는 민감한 캐릭터 제작은 엄격히 금지됩니다.`;
 
-/** 모델 목록에 기본 모델 표시가 있으면 그 모델, 없으면 첫 모델 (목록은 관리자 정렬 순서) */
-function defaultModelOf(models: EditorModel[]) {
-  return models.find((m) => m.isDefault) ?? models[0];
-}
-
 export function OtherTab({
   draft,
   update,
@@ -49,7 +45,6 @@ export function OtherTab({
   adultLocked,
   exclusive,
   exclusiveBonusRate,
-  review,
   status,
   simple = false,
 }: TabProps & {
@@ -63,7 +58,6 @@ export function OtherTab({
   adultLocked: boolean;
   exclusive: ExclusiveInfo;
   exclusiveBonusRate: number;
-  review: EditorReview;
   /** draft | published */
   status: string;
 }) {
@@ -89,13 +83,11 @@ export function OtherTab({
   const tagsInvalid = hasProblem(problems, "tags");
   const modelInvalid = hasProblem(problems, "recommendedModel");
 
-  // 권장 모델은 필수다. 비어 있거나 지금 쓸 수 없는 모델이면 기본 모델을 넣는다(투킷도 기본값이 들어가 있다).
-  const modelMissing = !draft.recommendedModel || !models.some((m) => m.id === draft.recommendedModel);
+  // 권장 모델이 비어 있거나 지금 쓸 수 없으면 기본 모델을 넣는다 (withRecommendedModel).
+  const modelMissing = withRecommendedModel(draft, models) !== draft;
   useEffect(() => {
-    if (!modelMissing || !defaultModel) return;
-    const id = defaultModel.id;
-    update((d) => (d.recommendedModel && models.some((m) => m.id === d.recommendedModel) ? {} : { recommendedModel: id }));
-  }, [modelMissing, defaultModel, models, update]);
+    if (modelMissing) update((d) => ({ recommendedModel: withRecommendedModel(d, models).recommendedModel }));
+  }, [modelMissing, models, update]);
 
   function chooseCategory(value: string) {
     if (value === "rofan" && savedCategory) {
@@ -124,7 +116,6 @@ export function OtherTab({
 
   return (
     <div className="flex flex-col gap-8">
-      {status === "published" && review.status !== "approved" && <ReviewNotice review={review} />}
       <section aria-label="등록 설정 요약" className="rounded-xl border border-border bg-card px-4 py-3">
         <h2 className="text-base font-bold">{status === "published" ? "수정 후 등록 설정" : "등록 설정"}</h2>
         <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm [overflow-wrap:anywhere]">
@@ -329,26 +320,6 @@ export function OtherTab({
         onChange={(tags) => update({ tags })}
         primaryTags={primaryTags}
       />
-    </div>
-  );
-}
-
-function ReviewNotice({ review }: { review: EditorReview }) {
-  const rejected = review.status === "rejected";
-  return (
-    <div
-      className={cn(
-        "rounded-2xl border px-4 py-3 text-sm",
-        rejected ? "border-destructive/40 bg-destructive/10" : "border-amber-500/30 bg-amber-500/10",
-      )}
-    >
-      <p className="font-semibold">{rejected ? "등록이 반려됐어요" : "등록 심사 중이에요"}</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        {rejected
-          ? "운영 정책에 맞지 않는 내용이 있어 공개되지 않았어요. 내용을 고쳐 다시 등록하면 다시 심사해요."
-          : "운영 정책 심사가 끝나면 다른 사람에게 공개되고 알림으로 알려 드려요. 심사 중에 수정해 등록하면 최신 내용으로 다시 심사해요."}
-      </p>
-      {review.note && <p className="mt-1.5 text-xs text-foreground/80">검토 의견: {review.note}</p>}
     </div>
   );
 }

@@ -13,6 +13,8 @@ import { hasProblem, type TabProps } from "./types";
 type SimpleProps = TabProps & {
   imageField: ReactNode;
   introField?: ReactNode;
+  /** 소개 칸 바로 위 한 줄 안내 */
+  introNote?: ReactNode;
   idea?: ReactNode;
   writePrompt?: ReactNode;
   writeOpening?: ReactNode;
@@ -66,7 +68,7 @@ function AffinitySettings({ draft, update }: Pick<TabProps, "draft" | "update">)
 }
 
 /** 모드를 오갈 때 변환이나 별도 저장 없이 상세 편집기와 같은 초안을 수정한다. */
-export function SimpleFields({ draft, update, problems, imageField, introField, idea, writePrompt, writeOpening, showSceneTitle, active, onActiveChange, children }: SimpleProps) {
+export function SimpleFields({ draft, update, problems, imageField, introField, introNote, idea, writePrompt, writeOpening, showSceneTitle, active, onActiveChange, children }: SimpleProps) {
   const game = Boolean(children);
   const example = simpleExample(game);
   const action = exampleAction(draft, game);
@@ -107,6 +109,7 @@ export function SimpleFields({ draft, update, problems, imageField, introField, 
         </Field>
         <Field label="작품 소개" htmlFor="character-description" required
           description="독자가 작품을 고를 때 보는 글이에요. 대화에 필요한 내용은 아래 AI 설정에 적어 주세요.">
+          {introNote}
           {!introField ? (
             <InputBox count={draft.description.length} max={CHARACTER_DESCRIPTION_MAX} invalid={introInvalid}>
               <BoxedTextarea id="character-description" className="max-h-72" placeholder={example.description}

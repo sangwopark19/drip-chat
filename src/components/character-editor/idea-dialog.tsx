@@ -56,7 +56,7 @@ export function IdeaDialog({ draft, update }: Pick<TabProps, "draft" | "update">
   return (
     <Dialog open={open} onOpenChange={value => value ? setOpen(true) : close()}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" className="h-9"><Sparkles aria-hidden />AI 초안</Button>
+        <Button type="button" variant="outline" size="sm" className="h-9 text-primary"><Sparkles aria-hidden />AI 초안</Button>
       </DialogTrigger>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" data-track-mask>
         <DialogTitle>아이디어로 {game ? "게임" : "캐릭터"} 만들기</DialogTitle>

@@ -22,12 +22,15 @@ function thumbnailOf(item: DraftSnapshotItem): string | null {
 export function DraftHistoryDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   characterId,
   dirty,
   onLoad,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 닫힌 뒤 초점을 돌려줄 곳을 정한다 (편집기가 연 버튼) */
+  onCloseAutoFocus?: (event: Event) => void;
   characterId?: string;
   /** 저장하지 않은 변경이 있으면 불러오기 전에 확인한다 */
   dirty: boolean;
@@ -104,7 +107,7 @@ export function DraftHistoryDialog({
   const selected = items?.find(item => item.id === picked);
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="flex max-h-[88dvh] flex-col gap-3 sm:max-w-md">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="flex max-h-[88dvh] flex-col gap-3 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>임시 저장 내역</DialogTitle>
           <DialogDescription className="flex items-center gap-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs">
