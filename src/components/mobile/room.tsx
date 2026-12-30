@@ -171,17 +171,23 @@ function Composer({ data, actions, sending, receipt, perks, earned, free }: Omit
     };
   }, []);
   useEffect(() => {
-    // 출석 안내나 여러 줄 입력으로 입력칸이 커져도, 대화 끝을 보고 있었으면 마지막 답변이 가려지지 않게 끝을 따라간다.
+    // 출석 안내나 여러 줄 입력으로 입력칸이 커지거나 안드로이드 키보드로 화면이 줄어도, 대화 끝을 보고 있었으면 마지막 답변이 가려지지 않게 끝을 따라간다.
     const el = footer.current!;
-    let height = el.offsetHeight;
-    const observer = new ResizeObserver(() => {
-      const grown = el.offsetHeight - height;
+    let height = el.offsetHeight, view = innerHeight;
+    const follow = () => {
+      const lost = el.offsetHeight - height + view - innerHeight;
       height = el.offsetHeight;
+      view = innerHeight;
       const page = document.documentElement;
-      if (grown > 0 && page.scrollHeight - innerHeight - scrollY < grown + 8) scrollTo(0, page.scrollHeight);
-    });
+      if (lost > 0 && page.scrollHeight - innerHeight - scrollY < lost + 8) scrollTo(0, page.scrollHeight);
+    };
+    const observer = new ResizeObserver(follow);
     observer.observe(el);
-    return () => observer.disconnect();
+    addEventListener("resize", follow);
+    return () => {
+      observer.disconnect();
+      removeEventListener("resize", follow);
+    };
   }, []);
   async function submit() {
     if (disabled || palette.multiple || input.length > LIMIT) return;

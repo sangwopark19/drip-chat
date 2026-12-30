@@ -16,7 +16,7 @@ export type Shaded = { top: boolean; bottom: boolean };
 const FRESH = 9.5 * 60_000;
 
 export function SecureView({
-  landing, hidden = false, asleep = false, stale, onExplore, backAction, shade,
+  landing, hidden = false, asleep = false, stale, onExplore, onPanel, backAction, shade,
   roomId,
   studio,
   open,
@@ -33,6 +33,8 @@ export function SecureView({
   stale?: () => void;
   backAction: { current: (() => boolean) | null };
   onExplore?: (detail: boolean, ranking: boolean) => void;
+  /** 화면 안에서 창이나 안쪽 화면이 열리고 닫혔다. */
+  onPanel?: (open: boolean) => void;
   /** 웹 화면의 창이 바탕을 어둡게 했을 때. 화면 밖의 위아래 자리도 함께 어둡게 한다. */
   shade: (at?: Shaded) => void;
   roomId?: string;
@@ -51,7 +53,7 @@ export function SecureView({
   });
   const sent = useRef(false);
   const started = useRef(false);
-  const inDetail = useRef(false);
+  const inDetail = useRef(false), panel = useRef(false), closed = useRef(false);
   const [painted, paint] = useState(false);
   const [failed, setFailed] = useState(false);
   const issued = useRef(0);
@@ -59,14 +61,14 @@ export function SecureView({
   const landed = useRef(seq), target = useRef(rank);
   const resting = useRef(asleep), begun = useRef(false);
   useImperativeHandle(hidden ? undefined : backAction, () => () => {
-      if (!inDetail.current) return false;
+      if (closed.current || !(inDetail.current || panel.current)) return false;
       ref.current?.postMessage(JSON.stringify({ type: "BACK", nonce: channel.nonce, epoch: channel.epoch }));
       return true;
   }, [channel]);
+  useEffect(() => () => onPanel?.(false), [onPanel]);
   const documentURL = useRef<string | null>(null);
   const uri = origin + "/m/bootstrap";
   const issuing = useRef(false);
-  const closed = useRef(false);
   useEffect(() => {
     closed.current = false;
     const listener = AppState.addEventListener("change", (state) => {
@@ -179,8 +181,10 @@ export function SecureView({
         const msg = channel.receive(source, event.nativeEvent.data);
         // 끊긴 화면에서도 돌아가기는 받는다.
         if (!msg || (closed.current && msg.type !== "NAV_BACK")) return;
-        if (msg.type === "PANEL" && roomId && sent.current) inDetail.current = msg.payload.open;
-        else if (msg.type === "EXPLORE" && sent.current && !roomId && !studio) {
+        if (msg.type === "PANEL" && sent.current) {
+          panel.current = msg.payload.open;
+          onPanel?.(msg.payload.open);
+        } else if (msg.type === "EXPLORE" && sent.current && !roomId && !studio) {
           inDetail.current = msg.payload.detail;
           onExplore?.(msg.payload.detail, msg.payload.ranking);
         } else if (msg.type === "READY" && !sent.current) {

@@ -110,6 +110,7 @@ V 번호는 연결되는 시험 항목을 가리킨다. 한 행에 적힌 범위
 
 - **네이티브 화면** — 색·글자 크기·버튼·입력칸은 [ui.tsx](../apps/mobile/src/ui.tsx) 한 곳에서 웹 토큰과 맞춘다. 아이콘은 `node scripts/mobile/icons.mjs`로 웹과 같은 lucide 원본에서 PNG를 만들어 함께 커밋한다. 화면별 파일은 [Login](../apps/mobile/src/Login.tsx), [Chats](../apps/mobile/src/Chats.tsx), [Me](../apps/mobile/src/Me.tsx), [Settings](../apps/mobile/src/Settings.tsx), [Wallet](../apps/mobile/src/Wallet.tsx)이다. 탭을 옮겨도 이전 목록과 스크롤 자리를 유지하고, 같은 탭을 다시 누르면 맨 위로 간다.
 - **탐색을 유지한 채 이동** — 대화방·제작을 여는 동안 탐색 웹뷰를 닫지 않는다. 이용권은 설치마다 하나이므로 앱이 `SLEEP`으로 재우고, 돌아오면 `RENEW`로 새 이용권을 준다. 하단 탭은 `LAND`로 화면만 바꾼다.
+- **안쪽 화면과 뒤로 가기** — 웹뷰가 `PANEL`로 창·검색·태그·작품 편집이 열렸다고 알리면, 안드로이드의 뒤로 가기는 화면을 나가지 않고 `BACK`을 보내 안쪽부터 닫는다. 작품 편집은 화면의 `내 작품` 버튼과 같게 저장 여부를 먼저 묻고, 웹처럼 하단 탭을 숨긴다. 대화방 밖의 `PANEL`은 안드로이드 빌드 8부터 처리하고 iOS 빌드 8을 포함한 이전 앱은 무시한다.
 - **브리지 메시지** — 웹뷰는 첫 화면을 그리면 `PAINTED`, 창을 열고 닫으면 `SHADE`(상태 표시줄까지 어둡게), 글자 크기를 바꾸면 `TEXT_SIZE`를 보낸다. 앱은 크기를 기기에 저장했다가 다음 `INIT`의 `size`로 돌려준다. 빌드 7은 새 메시지를 버리므로 그대로 동작한다.
 - **키보드** — iOS 웹뷰는 키보드가 뜨면 `innerHeight`까지 줄어든다. `documentElement.clientHeight`와 비교해 판정하고 `--view-top`·`--view-height`·`--view-bottom`으로 머리와 창을 맞춘다.
 - **대화방** — 보낸 글을 답변 완료 전에 바로 말풍선으로 보이고, 실패하면 입력칸으로 되돌린다. 다시 생성하는 동안 이전 답변을 가린다. 출석 안내가 늦게 와 입력칸이 커져도 대화 끝을 보고 있었으면 끝을 따라간다.

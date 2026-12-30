@@ -34,17 +34,21 @@
   }
   seen?.addEventListener("resize", fit);
   seen?.addEventListener("scroll", fit);
-  // 창이 열리고 닫히는 것을 앱에 알린다. 대화방에서는 기기의 뒤로 가기가 방을 나가기 전에 창부터 닫는다.
-  let paneled = false, shaded = false;
+  // 창이나 안쪽 화면(검색·작품 편집)이 열리고 닫히는 것을 앱에 알린다. 그동안 기기의 뒤로 가기는 화면을 나가지 않고 안쪽부터 닫는다.
+  let paneled = false, shaded = false, layered = false;
   function panel(open) {
     paneled = open;
-    if (root.getAttribute("data-surface") === "room") post("PANEL", {open: paneled || shaded});
+    post("PANEL", {open: paneled || shaded || layered});
   }
   new MutationObserver(() => {
     const dialog = document.querySelector("dialog[open]");
-    if (!channel || shaded === !!dialog) return;
-    shaded = !!dialog;
-    post("SHADE", {top: shaded, bottom: shaded && !dialog.classList.contains("sheet")});
+    const layer = !!document.querySelector(':is([role="dialog"],[role="alertdialog"])[data-state="open"]');
+    if (!channel || (shaded === !!dialog && layered === layer)) return;
+    layered = layer;
+    if (shaded !== !!dialog) {
+      shaded = !!dialog;
+      post("SHADE", {top: shaded, bottom: shaded && !dialog.classList.contains("sheet")});
+    }
     panel(paneled);
   }).observe(document.body, {subtree: true, childList: true, attributeFilter: ["open"]});
   // 앱의 이용권은 한 화면만 쓴다. 다른 화면이 열린 동안 새 요청을 멈추고, 앱이 RENEW로 새 이용권을 주면 이어 간다.
@@ -62,6 +66,8 @@
     if (lifecycle.signal.aborted) return;
     active = false;
     csrf = undefined;
+    // 멈춘 화면은 BACK을 처리하지 못한다. 앱이 바로 나갈 수 있게 먼저 닫혔다고 알린다.
+    if (paneled || shaded || layered) post("PANEL", {open: false});
     lifecycle.abort();
     clearTimeout(renewTimer);
     clearTimeout(expiryTimer);
@@ -188,16 +194,20 @@
       }
     }
   }
-  let backFromExplore, landExplore;
+  let stepBack, landExplore;
   async function explore(data) {
     const { items } = await api("/works");
     if (!active) return;
     window.openExplore(root, {
       items, guest: bound.guest, modern: !!data.landing, ranking: data.landing === "rank",
-      registerBack: (fn) => { backFromExplore = fn; },
+      registerBack: (fn) => { stepBack = fn; },
       registerLand: (fn) => { landExplore = fn; },
       reload: async () => (await api("/works")).items,
-      state: (detail, ranking) => { if (data.landing) post("EXPLORE", {detail, ranking}); },
+      state: (detail, ranking, nested) => {
+        if (!data.landing) return;
+        post("EXPLORE", {detail, ranking});
+        panel(nested);
+      },
       login: () => post("LOGIN"),
       async start(w, sceneKey, fresh) {
         notice.textContent = "";
@@ -396,7 +406,7 @@
         render();
       },
     }, size);
-    backFromExplore = () => view.back();
+    stepBack = () => view.back();
     function usesFree() {
       const free = perks?.free;
       if (!free || !(data?.base > 0)) return false;
@@ -571,7 +581,7 @@
       return;
     }
     if (!channel || channel.nonce !== data.nonce || channel.epoch !== data.epoch) return;
-    if (data.type === "BACK" && active) return backFromExplore?.();
+    if (data.type === "BACK" && active) return stepBack?.();
     if (data.type === "LAND" && active) return landExplore?.(data.landing === "rank");
     if (data.type === "PAUSE") {
       onLeave?.();
@@ -606,7 +616,9 @@
     try {
       if (view.screen === "room") await room(view.params.roomId, data.size);
       else if (view.screen === "explore") await explore(data);
-      else if (view.screen === "studio") await window.openStudio(root, api, lifecycle.signal);
+      else if (view.screen === "studio") await window.openStudio(root, api, lifecycle.signal, {
+        panel, registerBack: (fn) => { stepBack = fn; },
+      });
     } catch (error) {
       problem(error);
       if (!live()) return;

@@ -25,6 +25,7 @@ import { problemTarget } from "@/components/character-editor/problem-target";
 import type { GuideStep } from "@/components/character-editor/creation-steps";
 import { CHARACTER_DESCRIPTION_MAX } from "@/lib/config";
 import { StudioPreview } from "./studio-preview";
+import { closeTopDialog } from "./explore";
 import { Notices } from "./notifications";
 import { appendImage, StudioImages, useStudioImages } from "./studio-images";
 import { studioLibrary, studioRequest, explain, type Api } from "./studio-service";
@@ -50,7 +51,7 @@ const visibility = VISIBILITY_OPTIONS.filter(option => option.value !== "private
 const top = "sticky top-0 z-20 -mx-4 border-b bg-background px-4 py-2";
 const row = "flex w-full items-center gap-3 rounded-xl border bg-card p-4 text-left";
 function Back({ onClick }: { onClick: () => void }) {
-  return <Button variant="ghost" className="-ml-2 h-10" onClick={onClick}><ArrowLeft />내 작품</Button>;
+  return <Button data-back variant="ghost" className="-ml-2 h-10" onClick={onClick}><ArrowLeft />내 작품</Button>;
 }
 
 function CopyEditor({ item, api, back }: Pick<Settings, "api" | "back"> & { item: WebCopy }) {
@@ -182,7 +183,7 @@ function Edit({ api, catalog, back, editor }: Settings & { editor: Editor }) {
     finally { setBusy(false); }
   }
   if (submitted) return <section className="grid gap-4 py-10"><h1 className="text-xl font-bold">검토를 요청했어요</h1>
-    <p>승인이 끝나면 선택한 범위에 맞춰 작품이 공개돼요.</p><Button onClick={back}>내 작품</Button></section>;
+    <p>승인이 끝나면 선택한 범위에 맞춰 작품이 공개돼요.</p><Button data-back onClick={back}>내 작품</Button></section>;
   const cover = catalog.canUpload && <StudioImages {...shared} upload={upload} primary />;
   const next = simple ? "other" : tabs[tabs.indexOf(tab) + 1];
   const controls = <div className="space-y-5">
@@ -274,13 +275,25 @@ function Tags({ draft, update }: TabProps) {
   </Field>;
 }
 
-function Studio({ api }: { api: Api }) {
+/** 앱과 주고받는 뒤로 가기. panel은 편집 중인지 알리고, registerBack은 기기의 뒤로 가기를 받을 함수를 맡긴다. */
+type Shell = { panel: (open: boolean) => void; registerBack: (fn: () => void) => void };
+const LAYER = ':is([role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"])[data-state="open"]';
+/** 창이 열려 있으면 맨 위 창만 닫고, 편집 중이면 화면의 '내 작품' 버튼처럼 저장 여부를 확인한 뒤 나간다. */
+function stepBack() {
+  if (closeTopDialog()) return;
+  if (document.querySelector(LAYER)) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  else document.querySelector<HTMLElement>("[data-back]")?.click();
+}
+
+function Studio({ api, shell }: { api: Api; shell?: Shell }) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [editor, setEditor] = useState<Editor>();
   const [copy, setCopy] = useState<WebCopy>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [reload, setReload] = useState(0);
+  const editing = !!(editor || copy);
+  useEffect(() => { shell?.panel(editing); }, [shell, editing]);
   useEffect(() => {
     let active = true;
     api<Catalog>("/studio").then(data => { if (active) setCatalog(data); },
@@ -364,8 +377,9 @@ function Studio({ api }: { api: Api }) {
   </div>;
 }
 
-export function openStudio(root: HTMLElement, api: Api, signal: AbortSignal) {
+export function openStudio(root: HTMLElement, api: Api, signal: AbortSignal, shell?: Shell) {
   if (signal.aborted) return;
+  shell?.registerBack(stepBack);
   root.dataset.surface = "studio";
   const page = document.createElement("div");
   page.className = "mx-auto max-w-2xl px-4";
@@ -373,5 +387,5 @@ export function openStudio(root: HTMLElement, api: Api, signal: AbortSignal) {
   const view = createRoot(page);
   signal.addEventListener("abort", () => view.unmount(), { once: true });
   const nonce = document.querySelector<HTMLScriptElement>('script[src="/m/shared.js"]')?.nonce;
-  view.render(<SelectStyleNonce value={nonce}><Studio api={api} /><Notices /></SelectStyleNonce>);
+  view.render(<SelectStyleNonce value={nonce}><Studio api={api} shell={shell} /><Notices /></SelectStyleNonce>);
 }
