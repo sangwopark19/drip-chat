@@ -32,7 +32,19 @@ export function publicScenario<T extends Pick<StartingScenario, "title" | "situa
 }
 
 
-/** 상세 화면에 보낼 조각. 별명은 서버에서만 해석하고 설정·에셋 목록·추천 답변을 넘기지 않는다. */
+/**
+ * 제작자가 준비한 첫 답장. index는 저장된 배열의 원래 번호다. 상세에서 고른 답장을 대화방이 같은 번호로 찾으므로 빈 칸을 걸러도 다시 매기지 않는다.
+ * 비회원이 보낼 수 있는 길이(max)를 넘는 답장은 뺀다.
+ */
+export function openingReplies(
+  scenario: Pick<StartingScenario, "replySuggestions">, names: { user: string; char: string }, images: readonly CharacterImage[], max: number,
+) {
+  return (scenario.replySuggestions ?? [])
+    .map((text, index) => ({ index, text: publicAssetText(fillPlaceholders(text, names), images).trim() }))
+    .filter(({ text }) => text && text.length <= max);
+}
+
+/** 상세 화면에 보낼 조각. 별명은 서버에서만 해석하고 설정·에셋 목록을 넘기지 않는다. */
 export function publicScene(
   raw: StartingScenario,
   names: { user: string; char: string },

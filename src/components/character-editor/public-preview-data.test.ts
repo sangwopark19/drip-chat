@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { storedScenarios } from "@/app/(main)/character/stored-draft";
 import { cardBlurb } from "@/lib/character-intro";
+import { firstParagraph } from "@/lib/chat-story";
 import { publicScene } from "@/lib/opening-scene";
 import { emptyCastMember, emptyDraft, emptyScenario } from "@/lib/validation/character";
 import { coverChoices, publicPreviewData } from "./public-preview-data";
@@ -14,12 +15,13 @@ it("초안이 비었거나 새 시작 설정에 아무것도 쓰지 않아도 �
   assert.equal(preview.card.description, "미입력");
   assert.equal(preview.card.imageUrl, null);
   assert.equal(preview.scenes.length, 2);
-  assert.equal(preview.scenes[1].card.title, "미입력");
-  assert.equal(preview.scenes[1].card.preview, "미입력");
+  assert.equal(preview.scenes[1].title, "미입력");
+  assert.equal(firstParagraph(preview.scenes[1].scene.situation).text, "미입력");
+  assert.deepEqual(preview.scenes[1].replies, []);
   assert.equal(d.scenarios[1].situation, "");
 });
 
-it("미리보기는 공개 카드와 상세의 규칙을 그대로 쓰고 잠긴 자료·설정·추천 답변을 내보내지 않는다", () => {
+it("미리보기는 공개 카드와 상세의 규칙을 그대로 쓰고 잠긴 자료·설정을 내보내지 않는다", () => {
   const d = emptyDraft();
   d.name = "서하";
   d.tagline = "한 줄 소개";
@@ -34,7 +36,7 @@ it("미리보기는 공개 카드와 상세의 규칙을 그대로 쓰고 잠긴
   d.cast = [{ ...emptyCastMember(), id: "a", name: "서윤", role: "{{user}}의 친구", imageId: "hidden", profile: "비밀 인물" }];
   d.scenarios[0] = {
     ...d.scenarios[0], firstMessage: '"어디에서 만날까?"', situation: '문이 열린다. @서윤@ "안녕."',
-    playGuide: "{{user}}의 책을 골라 주세요.", firstSpeakerId: "a", replySuggestions: ["비밀 추천"],
+    playGuide: "{{user}}의 책을 골라 주세요.", firstSpeakerId: "a", replySuggestions: ["", "{{char}}에게 손을 든다. /files/hidden.png"],
   };
   const before = structuredClone(d);
   const preview = publicPreviewData(d, "민준");
@@ -47,6 +49,9 @@ it("미리보기는 공개 카드와 상세의 규칙을 그대로 쓰고 잠긴
   assert.equal(preview.scenes[0].scene.first.name, "서윤");
   assert.equal(preview.scenes[0].scene.first.imageUrl, undefined);
   assert.deepEqual(preview.scenes[0].scene, publicScene(storedScenarios(d.scenarios, d.details)[0], { char: d.name, user: "민준" }, d.cast, d.images));
+  // 추천 답장은 상세의 첫 장면에 보인다. 빈 칸은 저장할 때 빠진다.
+  assert.equal(preview.scenes[0].replies.length, 1);
+  assert.match(preview.scenes[0].replies[0].text, /^서하에게 손을 든다/);
   assert.doesNotMatch(JSON.stringify(preview), /비밀|hidden\.png|locked/);
   d.coverImage = d.images[1].url;
   d.description = "공개 소개";

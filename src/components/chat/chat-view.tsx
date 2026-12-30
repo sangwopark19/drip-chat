@@ -1,7 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useId, useLayoutEffect, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useSyncExternalStore, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
@@ -48,6 +48,7 @@ import type { RoomSync } from "@/lib/chat/room-event-types";
 import { autoImageCost, messageCost } from "@/lib/chat/pricing";
 import { BUBBLE_COLORS, CHECKIN_REWARD, EVENT_BONUS_DAYS, POINT_NAME, TRUNCATED_REFUND_CHARS } from "@/lib/config";
 import { chatOutputSettings } from "@/lib/model-output";
+import { takePickedReply } from "@/lib/chat/picked-reply";
 import { currentStatusWindow, keepStatusWindow } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
@@ -336,8 +337,10 @@ export function ChatView(props: ChatViewProps) {
   }, []);
 
   // ── 첫 진입: 기기 설정 불러오기 + 권장 모델 안내 ──────────────────────
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
     void Promise.resolve(useChatSettings.persist.rehydrate()).then(() => {
+      setSettled(true);
       const rec = character.recommendedModel;
       if (!rec || modelRef.current !== rec || !props.models.some((m) => m.id === rec)) return;
       const s = useChatSettings.getState();
@@ -1402,6 +1405,21 @@ export function ChatView(props: ChatViewProps) {
       el.setSelectionRange(text.length, text.length);
     });
   };
+
+  // 작품 상세에서 방금 고른 첫 답장을 한 번만 보낸다 (lib/chat/picked-reply.ts). 적어 둔 값은 읽는 즉시 지워지므로
+  // 주소를 열거나 새로 고치거나 뒤로 갔다 오는 것으로는 전송되지 않는다. 이미 말을 건넨 방에서도 보내지 않는다.
+  const sendPicked = useEffectEvent(() => {
+    const picked = takePickedReply(character.id, props.scenario?.pickId ?? "");
+    const text = picked && props.scenario?.replySuggestions?.[picked.index]?.trim();
+    if (!text || messages.length || readOnly || hideContent) return;
+    // 이 기기의 답변 길이 설정 등으로 상세에서 보여 준 값보다 비싸면 입력창에만 넣고, 값을 보고 직접 보내게 한다.
+    if (cost && picked.cost !== undefined && cost.total <= picked.cost) send(text);
+    else pickReply(text);
+  });
+  // 기기 설정을 불러온 다음이어야 요청과 값이 이 기기의 설정과 맞는다.
+  useEffect(() => {
+    if (settled) queueMicrotask(() => sendPicked());
+  }, [settled]);
   const avatar = character.images[0]?.url;
   const avatarFace = character.images[0]?.face;
   const textSize = readerTextClass(settings.textSize);

@@ -118,7 +118,8 @@ export type UserNoteItem = {
 export type ChatViewProps = {
   room: RoomState;
   character: ChatCharacter;
-  scenario: Pick<StartingScenario, "title" | "date" | "location" | "replySuggestions"> | null;
+  /** pickId: 작품 상세에서 고른 답장을 받을 시작 설정. 추천 답장이 상세와 다른 광고 장면의 방에는 없다 */
+  scenario: (Pick<StartingScenario, "title" | "date" | "location" | "replySuggestions"> & { pickId?: string }) | null;
   /** speaker: 시작 설정이 정한 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다 */
   opening: { situation: string; firstMessage: string; playGuide: string; speaker?: ResolvedSpeaker };
   initialMessages: ChatUIMessage[];

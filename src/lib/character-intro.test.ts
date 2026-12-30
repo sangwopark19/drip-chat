@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cardBlurb, cardLine, characterCoverUrl, introSections, publicText } from "./character-intro";
+import { cardBlurb, cardLine, characterCoverUrl, introSections, publicText, trimDecor } from "./character-intro";
 
 /* 캐릭터 페이지 작품 소개. 실행: pnpm test */
 
@@ -80,5 +80,19 @@ describe("작품 카드의 한 줄 (cardLine)", () => {
       assert.equal(line(once), once);
       assert.ok(once.length <= 120);
     }
+  });
+});
+
+describe("앞뒤 꾸밈 줄 거르기 (trimDecor)", () => {
+  it("글 앞뒤의 그림·구분선 줄만 빼고 글 사이의 꾸밈과 줄바꿈은 남긴다", () => {
+    assert.equal(trimDecor("🌙✨🌙\n━━━━━━\n\n첫 문단 🌹\n\n───\n둘째 문단\n🥀🥀\n====="), "첫 문단 🌹\n\n───\n둘째 문단");
+  });
+  it("대사와 말줄임표로 시작하거나 끝나는 글은 그대로 둔다", () => {
+    assert.equal(trimDecor("“왜 멈추지?”\n…"), "“왜 멈추지?”\n…");
+  });
+  it("꾸밈만 있는 글은 비우고, 저장용 문단은 건드리지 않는다", () => {
+    assert.equal(trimDecor("✨\n---"), "");
+    assert.deepEqual(introSections("✨\n소개\n---", ""), ["✨\n소개\n---"]);
+    assert.deepEqual(introSections("✨\n{{char}} 소개\n---", "✨", "윤하빈"), ["윤하빈 소개"]);
   });
 });

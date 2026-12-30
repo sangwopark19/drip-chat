@@ -22,8 +22,8 @@ export function FollowButton({
   const [pending, startTransition] = useTransition();
   return (
     <Button
-      size="sm"
-      variant={following ? "secondary" : "default"}
+      size="lg"
+      variant={following ? "secondary" : "outline"}
       disabled={pending}
       className={className}
       onClick={() => {

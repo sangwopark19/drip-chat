@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Flag, Gift, Heart, Loader2, MessageSquareReply, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +27,7 @@ export type CommentViewer = {
   isCreator: boolean;
 };
 
+/** 상세 화면의 댓글. focus는 댓글 주소(?tab=comments)로 들어온 경우로, 처음 한 번 이 자리로 내려온다 */
 export function Comments({
   characterId,
   comments,
@@ -34,6 +35,7 @@ export function Comments({
   viewer,
   sort,
   blockedByCreator,
+  focus,
 }: {
   characterId: string;
   comments: CommentView[];
@@ -42,62 +44,80 @@ export function Comments({
   sort: CommentSort;
   /** 제작자가 나를 차단했으면 댓글을 쓸 수 없다 */
   blockedByCreator: boolean;
+  focus?: boolean;
 }) {
   const base = useWorkPath(characterId, true);
+  const section = useRef<HTMLElement>(null);
+  const arrived = useRef(false);
+  const [writing, setWriting] = useState(false);
+  // 다른 화면에 다녀오면 effect가 다시 돌아온다. 그때는 읽던 자리를 지킨다.
+  useEffect(() => {
+    if (!focus || arrived.current) return;
+    arrived.current = true;
+    section.current?.scrollIntoView();
+  }, [focus]);
+  const canWrite = viewer && !blockedByCreator;
+  const quiet = "inline-flex min-h-11 items-center text-sm text-muted-foreground";
+
+  // 댓글이 없으면 자리를 차지하지 않게 한 줄만 둔다.
+  if (!comments.length && !writing) {
+    return (
+      <section ref={section} aria-label="댓글" className="flex scroll-mt-24 flex-wrap items-center gap-x-3">
+        <h2 className="text-title font-bold">댓글</h2>
+        {!viewer ? <Link href={`/signup?next=${encodeURIComponent(base)}`} className={cn(quiet, "underline underline-offset-4 hover:text-foreground")}>가입하고 첫 댓글을 남겨 보세요</Link>
+          : blockedByCreator ? <p className={quiet}>제작자의 설정으로 이 캐릭터에는 댓글을 남길 수 없어요.</p>
+            : <button type="button" onClick={() => setWriting(true)} className={cn(quiet, "underline underline-offset-4 hover:text-foreground")}>첫 댓글을 남겨 보세요</button>}
+      </section>
+    );
+  }
   return (
-    <section className="flex flex-col gap-4">
+    <section ref={section} aria-label="댓글" className="flex scroll-mt-24 flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">
-          댓글 <span className="text-muted-foreground">{total.toLocaleString()}</span>
+        <h2 className="text-title font-bold">
+          댓글 <span className="text-sub font-normal text-subtle">{total.toLocaleString()}</span>
         </h2>
-        <div className="flex gap-1 text-xs">
-          {(["new", "likes"] as const).map((s) => (
-            <Link
-              key={s}
-              href={s === "new" ? base : `${base}&sort=likes`}
-              scroll={false}
-              replace
-              className={cn("rounded-full px-2.5 py-1", sort === s ? "bg-muted font-semibold text-foreground" : "text-muted-foreground")}
-            >
-              {s === "new" ? "최신순" : "좋아요순"}
-            </Link>
-          ))}
-        </div>
+        {comments.length > 1 && (
+          <div className="flex text-sub">
+            {(["new", "likes"] as const).map((s) => (
+              <Link
+                key={s}
+                href={s === "new" ? base : `${base}&sort=likes`}
+                scroll={false}
+                replace
+                aria-current={sort === s ? "true" : undefined}
+                className={cn("inline-flex min-h-11 items-center px-2", sort === s ? "font-bold text-foreground" : "text-muted-foreground")}
+              >
+                {s === "new" ? "최신순" : "좋아요순"}
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
 
       {!viewer ? (
-        <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">
-          <Link href={`/signup?next=${encodeURIComponent(base)}`} className="font-medium text-primary">
-            가입하거나 로그인
-          </Link>
-          하고 댓글을 남겨 보세요.
-        </p>
-      ) : blockedByCreator ? (
-        <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">제작자의 설정으로 이 캐릭터에는 댓글을 남길 수 없어요.</p>
+        <Link href={`/signup?next=${encodeURIComponent(base)}`} className={cn(quiet, "self-start underline underline-offset-4 hover:text-foreground")}>가입하고 댓글을 남겨 보세요</Link>
+      ) : !canWrite ? (
+        <p className={quiet}>제작자의 설정으로 이 캐릭터에는 댓글을 남길 수 없어요.</p>
       ) : (
-        <CommentForm characterId={characterId} placeholder="캐릭터에 대한 감상을 남겨 주세요" />
+        <CommentForm characterId={characterId} placeholder="캐릭터에 대한 감상을 남겨 주세요" autoFocus={writing} />
       )}
 
-      {comments.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">첫 댓글을 남겨 주세요.</p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-border">
-          {comments.map((c) => (
-            <li key={c.id} className="py-3">
-              <CommentItem comment={c} characterId={characterId} viewer={viewer} canReply={Boolean(viewer) && !blockedByCreator} />
-              {c.replies.length > 0 && (
-                <ul className="ml-10 mt-2 flex flex-col gap-3 border-l border-border/70 pl-3">
-                  {c.replies.map((r) => (
-                    <li key={r.id}>
-                      <CommentItem comment={r} characterId={characterId} viewer={viewer} canReply={false} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="flex flex-col divide-y divide-border">
+        {comments.map((c) => (
+          <li key={c.id} className="pt-3 pb-1">
+            <CommentItem comment={c} characterId={characterId} viewer={viewer} canReply={Boolean(canWrite)} />
+            {c.replies.length > 0 && (
+              <ul className="mt-2 ml-10 flex flex-col gap-3 border-l border-border/70 pl-3">
+                {c.replies.map((r) => (
+                  <li key={r.id}>
+                    <CommentItem comment={r} characterId={characterId} viewer={viewer} canReply={false} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -139,11 +159,11 @@ function CommentForm({
         </span>
         <div className="flex gap-1.5">
           {onDone && (
-            <Button size="sm" variant="ghost" onClick={onDone} disabled={pending}>
+            <Button size="lg" variant="ghost" onClick={onDone} disabled={pending}>
               취소
             </Button>
           )}
-          <Button size="sm" onClick={submit} disabled={pending || !text.trim()}>
+          <Button size="lg" variant={text.trim() ? "default" : "secondary"} onClick={submit} disabled={pending || !text.trim()}>
             {pending && <Loader2 className="animate-spin" />}
             {parentId ? "답글 등록" : "등록"}
           </Button>
@@ -230,7 +250,7 @@ function CommentItem({
           {comment.editedAt && <span className="text-muted-foreground">· 수정됨</span>}
         </p>
         {comment.donationAmount > 0 && (
-          <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">
+          <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
             <Gift className="size-3" />
             {comment.donationAmount.toLocaleString()}
             {POINT_NAME}으로 응원했어요
@@ -241,7 +261,7 @@ function CommentItem({
             <Textarea value={draft} onChange={(e) => setDraft(e.target.value.slice(0, COMMENT_MAX))} className="min-h-16" autoFocus />
             <div className="flex justify-end gap-1.5">
               <Button
-                size="sm"
+                size="lg"
                 variant="ghost"
                 onClick={() => {
                   setDraft(comment.content);
@@ -250,7 +270,7 @@ function CommentItem({
               >
                 취소
               </Button>
-              <Button size="sm" onClick={saveEdit} disabled={pending || !draft.trim()}>
+              <Button size="lg" onClick={saveEdit} disabled={pending || !draft.trim()}>
                 저장
               </Button>
             </div>
@@ -258,21 +278,21 @@ function CommentItem({
         ) : (
           <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground/90">{comment.content}</p>
         )}
-        <div className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="-ml-2 flex items-center text-label text-muted-foreground">
           <button
             type="button"
             onClick={like}
             disabled={pending}
             aria-pressed={liked}
             aria-label="댓글 좋아요"
-            className="flex items-center gap-1 hover:text-foreground"
+            className="flex min-h-11 min-w-11 items-center justify-center gap-1 px-2 hover:text-foreground"
           >
-            <Heart className={cn("size-3.5", liked && "fill-primary text-primary")} />
+            <Heart className={cn("size-4", liked && "fill-primary text-primary")} />
             {likeCount > 0 && likeCount.toLocaleString()}
           </button>
           {canReply && (
-            <button type="button" onClick={() => setReplying((v) => !v)} className="flex items-center gap-1 hover:text-foreground">
-              <MessageSquareReply className="size-3.5" /> 답글
+            <button type="button" onClick={() => setReplying((v) => !v)} className="flex min-h-11 items-center gap-1 px-2 hover:text-foreground">
+              <MessageSquareReply className="size-4" /> 답글
             </button>
           )}
         </div>
@@ -291,7 +311,7 @@ function CommentItem({
       {viewer && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="댓글 메뉴" disabled={pending}>
+            <Button variant="ghost" size="icon-lg" className="-mt-2 -mr-2 text-muted-foreground" aria-label="댓글 메뉴" disabled={pending}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>

@@ -180,6 +180,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
               date: fill(scenario.date ?? ""),
               location: fill(scenario.location ?? ""),
               replySuggestions: (scenario.replySuggestions ?? []).map(fill),
+              pickId: room.adScene ? undefined : scenario.id,
             }
       }
       opening={

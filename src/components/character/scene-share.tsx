@@ -10,7 +10,7 @@ import { cardQuestion, sceneLink, type ShareData, type ShareScene } from "@/lib/
 import { prepareSceneInvite } from "@/lib/actions/scene-invite";
 import { trackEvent } from "@/lib/analytics/track";
 
-export function SceneShare({ work, name, data }: { work: string; name: string; data: ShareData }) {
+export function SceneShare({ work, name, data, className }: { work: string; name: string; data: ShareData; className?: string }) {
   const { sceneId } = useStart();
   const [open, setOpen] = useState(false);
   const [card, setCard] = useState(false);
@@ -50,7 +50,7 @@ export function SceneShare({ work, name, data }: { work: string; name: string; d
   return (
     <Dialog open={open} onOpenChange={value => { setManual(""); setOpen(value); }}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-11 rounded-full" aria-label="공유하기"><Share2 /></Button>
+        <Button variant="ghost" size="icon-lg" className={className} aria-label="공유하기"><Share2 /></Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-md" data-track-mask>
         <DialogTitle>시작 장면 공유</DialogTitle>
@@ -124,7 +124,7 @@ export function SharedQuestion({ scene, other }: { scene: ShareScene; other?: Sh
   const [response, setResponse] = useState<number>();
   const { prompt, options } = cardQuestion(scene, other);
   return (
-    <section className="mt-4 space-y-2 rounded-2xl border border-primary/25 p-4" data-track-mask>
+    <section className="space-y-2 rounded-card border border-primary/25 p-4" data-track-mask>
       <h2 className="font-bold">{prompt}</h2>
       {options.map((option, i) => {
         const id = i === 1 && other ? other.id : scene.id;

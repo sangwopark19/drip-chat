@@ -65,6 +65,7 @@ const EVENT_LABEL: Record<string, string> = {
   room_attendance: "대화방 출석 완료",
   room_free_visible: "잔액 부족 때 무료로 이어갈 방법 표시",
   room_free_select: "잔액 부족 때 무료 답변으로 전환",
+  scene_reply_start: "작품 상세 답장으로 시작",
   scene_choice: "공유 장면 선택",
   scene_shared: "공개 장면 공유",
   sign_up: "이메일 가입 완료",

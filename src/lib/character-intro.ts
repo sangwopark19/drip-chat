@@ -20,11 +20,11 @@ export function publicText(text: string, name: string) {
   return fillPlaceholders(text.replace(/\{\{\s*user\s*\}\}\s*님/gi, READER_WORD), { user: READER_WORD, char: name });
 }
 
-/** 보여 줄 문단 (빈 글은 뺀다). name을 넘기면 이름 자리({{user}}·{{char}})를 채운다 */
+/** 보여 줄 문단 (빈 글은 뺀다). name을 넘기면 화면에 보일 글로 다듬는다: 이름 자리({{user}}·{{char}})를 채우고 앞뒤 꾸밈 줄을 거른다 */
 export function introSections(description: string, info: unknown, name?: string): string[] {
   const extra = typeof info === "string" ? info.trim() : "";
-  const sections = [description.trim(), extra].filter(Boolean);
-  return name === undefined ? sections : sections.map((section) => publicText(section, name));
+  if (name === undefined) return [description.trim(), extra].filter(Boolean);
+  return [description, extra].map((section) => trimDecor(publicText(section, name))).filter(Boolean);
 }
 
 /** 공개 글의 일반 텍스트 원본. 이름 자리는 카드와 대표 대사가 각각의 규칙대로 처리한다. */
@@ -57,6 +57,17 @@ const QUOTED = /^(?:["“”]([^"“”]+)["“”]|['‘’]([^'‘’]+)['‘�
 /** "이름: 도재윤"·"[세계관]"처럼 항목이나 머리글인 줄 */
 const LABEL = /^(?:[^\s:：.!?…"“'‘]{1,8}(?: [^\s:：.!?…"“'‘]{1,8})?\s*[:：](?!\d)|[[【〈《<].*[\]】〉》>]$)/u;
 const CARD_LINE_MAX = 120;
+
+/** 그림·구분선만 있는 줄인지 (카드의 한 줄과 같은 기준) */
+export const isDecor = (line: string) => !line.replace(DECOR_EDGE, "").trim();
+
+/** 제작자 글 앞뒤의 꾸밈 줄과 빈 줄을 거른다. 글 사이의 꾸밈은 남긴다. 보일 때만 쓰고 저장한 글은 바꾸지 않는다 */
+export function trimDecor(text: string) {
+  const lines = text.split("\n");
+  const first = lines.findIndex((line) => !isDecor(line));
+  if (first < 0) return "";
+  return lines.slice(first, lines.findLastIndex((line) => !isDecor(line)) + 1).join("\n").trim();
+}
 
 const letters = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
 
