@@ -60,6 +60,7 @@ export default function Home() {
   // 하위 화면에서 돌아갈 곳. 하단 탭을 누르면 비운다.
   const trail = useRef<Screen[]>([]);
   const [explore, setExplore] = useState({ detail: false, ranking: false });
+  const [editing, setEditing] = useState(false);
   const [landing, land] = useState({ rank: false, seq: 0 });
   const [visit, revisit] = useState(0);
   const page = useRef<ScrollView>(null);
@@ -403,7 +404,8 @@ export default function Home() {
   const stale = useCallback(() => revisit((value) => value + 1), []);
   const web = screen === "방" || discovering || screen === "제작";
   const selected = discovering ? (explore.ranking ? "랭킹" : "탐색") : screen;
-  const bar = status !== "withdrawal" && isTab(screen) && !(discovering && explore.detail);
+  // 웹처럼 작품 상세와 작품 편집에서는 하단 탭을 숨긴다. 쓰던 작품을 두고 탭으로 나가는 일도 막는다.
+  const bar = status !== "withdrawal" && isTab(screen) && !(discovering ? explore.detail : screen === "제작" && editing);
   if (covered)
     return (
       <View collapsable={false} testID="areun-screen-covered" style={s.cover}>
@@ -464,6 +466,7 @@ export default function Home() {
               {...view}
               roomId={screen === "방" ? room : undefined}
               studio={screen === "제작"}
+              onPanel={screen === "제작" ? setEditing : undefined}
               error={() => {
                 back();
                 setError("화면을 불러올 수 없어요.");

@@ -45,7 +45,7 @@ function harness() {
   window.top = window;
   const root = { replaceChildren: (element: unknown) => { content = element; }, removeAttribute() {}, getAttribute: () => null };
   const document = {
-    body: {}, querySelector: (query: string) => (query === "dialog[open]" ? dialog : root), querySelectorAll: () => [], getElementById: () => ({}),
+    body: {}, querySelector: (query: string) => (query === "dialog[open]" ? dialog : query.startsWith(":is(") ? null : root), querySelectorAll: () => [], getElementById: () => ({}),
     addEventListener: listeners, createElement: () => ({ append() {} }),
   };
   let next = 0;

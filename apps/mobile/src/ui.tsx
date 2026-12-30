@@ -4,6 +4,7 @@ import {
   type StyleProp, type TextInputProps, type ViewStyle,
 } from "react-native";
 
+const android = Platform.OS === "android";
 /** 웹 globals.css의 라이트 토큰. 웹 색이 바뀌면 함께 고친다. */
 export const c = {
   bg: "#fffcfa", card: "#ffffff", ink: "#241f26", sub: "#645a63", line: "#e3dadd", hair: "#ece5e7",
@@ -141,7 +142,9 @@ export function Row({ icon, title, hint, value, press, last, danger, on, toggle,
       {right}
       {toggle && (
         <Switch accessibilityLabel={title} value={!!on} disabled={disabled} onValueChange={toggle}
-          trackColor={{ true: c.brand, false: c.line }} thumbColor="#fff" ios_backgroundColor={c.line} />
+          // 안드로이드의 꺼진 스위치는 연한 색에서 배경에 묻히고, 못 바꾸는 상태도 흐려지지 않는다.
+          style={android && disabled && s.locked}
+          trackColor={{ true: c.brand, false: android ? c.field : c.line }} thumbColor="#fff" ios_backgroundColor={c.line} />
       )}
       {press && <Icon name="right" size={16} color={c.field} />}
     </>
@@ -244,6 +247,7 @@ const s = StyleSheet.create({
   card: { borderRadius: 16, borderWidth: 1, borderColor: c.hair, backgroundColor: c.card, padding: 18, gap: 8 },
   groupTitle: { fontSize: 16, fontWeight: "700", letterSpacing: -0.3, color: c.ink, paddingBottom: 4 },
   row: { minHeight: 56, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12 },
+  locked: { opacity: 0.4 },
   rowLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
   pressed: { opacity: 0.55 },
   rowText: { flex: 1, gap: 3 },
