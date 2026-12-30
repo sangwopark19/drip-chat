@@ -5,7 +5,7 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { authErrorMessage } from "@/components/auth/auth-error";
 import { SocialAuth } from "@/components/auth/social-auth";
 import {
-  ChangePasswordForm,
+  ChangePassword,
   EmailVerification,
   SetPasswordByEmail,
   SignOutEverywhere,
@@ -24,7 +24,7 @@ const PROVIDER_LABEL: Record<string, string> = { credential: "이메일·비밀�
 
 export default function AccountSettingsPage({ searchParams }: PageProps<"/settings/account">) {
   return (
-    <SettingsPage title="계정" description="로그인 정보와 보안을 관리해요.">
+    <SettingsPage title="계정">
       <Suspense fallback={<SettingsSkeleton blocks={3} />}>
         <AccountContent searchParams={searchParams} />
       </Suspense>
@@ -62,7 +62,7 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
         <div className="flex flex-col gap-4">
           <EmailVerification email={me.email} verified={me.emailVerified} devMailNotice={devMailNotice} />
           {providers.length > 0 && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sub text-muted-foreground">
               로그인 방법: <span className="font-medium text-foreground">{providers.join(", ")}</span>
             </p>
           )}
@@ -72,7 +72,7 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
       {Object.values(authProviders).some(Boolean) && (
         <SettingsCard title="간편 로그인 연결">
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sub break-keep text-muted-foreground">
               현재 계정과 같은 이메일을 사용하는 계정을 연결해 주세요.
               {authProviders.apple && " Apple은 이메일 공유를 선택해 주세요."}
             </p>
@@ -87,9 +87,11 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
         </SettingsCard>
       )}
 
-      {(hasPassword || canSetPasswordByEmail) && (
-        <SettingsCard title={hasPassword ? "비밀번호 변경" : "비밀번호 만들기"}>
-          {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
+      {hasPassword ? (
+        <ChangePassword />
+      ) : canSetPasswordByEmail && (
+        <SettingsCard title="비밀번호 만들기">
+          <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />
         </SettingsCard>
       )}
 
@@ -110,8 +112,8 @@ function Banner({ tone, children }: { tone: "ok" | "warn"; children: ReactNode }
       role="status"
       className={
         tone === "ok"
-          ? "flex items-center gap-2 rounded-2xl bg-emerald-500/10 p-3.5 text-sm text-emerald-300"
-          : "flex items-center gap-2 rounded-2xl bg-amber-500/10 p-3.5 text-sm text-amber-200"
+          ? "flex items-center gap-2 rounded-card bg-emerald-500/10 p-3.5 text-sub text-emerald-300"
+          : "flex items-center gap-2 rounded-card bg-amber-500/10 p-3.5 text-sub text-amber-200"
       }
     >
       {tone === "ok" ? <CircleCheck className="size-4 shrink-0" /> : <TriangleAlert className="size-4 shrink-0" />}

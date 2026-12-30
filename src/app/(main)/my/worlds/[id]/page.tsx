@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorldPrivacyBadge } from "@/components/worlds/world-privacy";
 import { WorldEditorScreen } from "@/components/worlds/world-editor";
@@ -13,20 +12,12 @@ export const metadata: Metadata = { title: "세계관 수정" };
 
 export default function EditWorldPage({ params }: PageProps<"/my/worlds/[id]">) {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <div className="flex flex-col gap-2">
-        <Link href="/my/worlds" className="flex w-fit items-center gap-0.5 text-sm text-muted-foreground hover:text-foreground">
-          <ChevronLeft className="size-4" /> 내 세계관
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">세계관 수정</h1>
-          <WorldPrivacyBadge />
-        </div>
-      </div>
-      <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
+    <PageFrame width="read">
+      <PageHeader title="세계관 수정" back={{ href: "/my/worlds", label: "내 세계관" }} action={<WorldPrivacyBadge />} />
+      <Suspense fallback={<Skeleton className="h-96 w-full rounded-card" />}>
         <EditWorld params={params} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 

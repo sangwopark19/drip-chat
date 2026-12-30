@@ -15,29 +15,43 @@ export async function SceneInsights({ id }: { id: string }) {
   const [work, me] = await Promise.all([getCharacter(id), getCurrentUser()]);
   if (!me || !work || me.id !== work.creatorId || !isPublicWork(work)) return null;
   const { rows, from, until } = await sceneInsights(id, me.id, shareScenes(work));
+  const share = (
+    <Link className="inline-flex min-h-11 items-center gap-0.5 text-sub font-semibold text-primary hover:underline" href={`/character/${id}`}>
+      작품에서 공유하기 <ArrowUpRight aria-hidden className="size-4" />
+    </Link>
+  );
+  // 자료가 모자라면 카드를 두지 않고 한 줄로 알린다. 기준(브라우저 10개)은 lib/queries/scene-insights.ts가 정한다.
+  if (!rows.length) {
+    return (
+      <section aria-label="방문 흐름" className="flex flex-wrap items-center justify-between gap-x-4 text-sub text-muted-foreground" data-track-mask>
+        <p>들어온 브라우저가 10개 이상 모이면 방문 흐름을 보여 드려요.</p>
+        {share}
+      </section>
+    );
+  }
   return (
-    <section className="space-y-4 rounded-2xl border bg-card p-4 text-sm sm:p-6" data-track-mask>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">어떤 장면에서 다시 대화했나요?</h2>
-        <Link className="inline-flex min-h-10 items-center text-primary" href={`/character/${id}`}>작품에서 공유하기 <ArrowUpRight className="size-4" /></Link>
+    <section className="flex flex-col gap-3 rounded-card border border-border/70 bg-card p-4 text-sm sm:p-5" data-track-mask>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h2 className="text-title">방문 흐름</h2>
+        {share}
       </div>
-      <p className="text-xs text-muted-foreground">{from} ~ {until} · 한국 시각, 매주 월요일에 지난 4주를 집계해요.</p>
-      {rows.length ? rows.map((row, index) => (
+      <p className="text-label text-muted-foreground">{from} ~ {until} · 한국 시각, 매주 월요일에 지난 4주를 집계해요.</p>
+      {rows.map((row, index) => (
         <div key={index + row.label} className="space-y-2">
           <h3 className="font-semibold">{row.label}</h3>
           <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-4 sm:grid-cols-3">
             {Object.entries(columns).map(([key, title]) => (
               <div key={key}>
-                <dt className="text-xs text-muted-foreground">{title}</dt>
+                <dt className="text-label text-muted-foreground">{title}</dt>
                 <dd className="font-semibold tabular-nums">{row[key as keyof typeof columns]}</dd>
               </div>
             ))}
           </dl>
         </div>
-      )) : <p className="rounded-xl bg-muted/50 p-4">작품으로 들어온 브라우저가 10개 이상 모이면 독자 흐름을 구간으로 보여 드려요.</p>}
+      ))}
       <details className="leading-relaxed text-muted-foreground">
-        <summary className="cursor-pointer font-medium text-foreground">집계와 개인정보 보호 기준</summary>
-        <div className="mt-2 space-y-2 text-xs">
+        <summary className="cursor-pointer py-3 font-medium text-foreground">집계와 개인정보 보호 기준</summary>
+        <div className="space-y-2 text-label">
           <p>분석이 켜진 방문 중 작품으로 들어온 브라우저와 공유 또는 복사 횟수를 세요. 실제 게시 여부는 알 수 없어요. 장면은 공유 링크의 첫 설정이고, 독자가 다른 설정으로 바꿀 수도 있어요.</p>
           <p>나머지 값은 같은 기간에 로그인으로 연결된 계정 수예요. 첫 작품 유입 후 24시간 안에 가입한 계정과 그중 직접 새 답변을 받은 계정을 따로 세요. 전체 새 답변에는 기존 회원도 포함돼요. 5회와 다음 날은 첫 새 답변이 나온 방 기준이에요. 마지막 날의 다음 날은 포함되지 않아요.</p>
           <p>이 작품의 방에서 시작한 실제 단건 충전과 이 작품에서 유료분을 쓴 대화를 따로 세요. 테스트와 전액 환불 결제, 본인과 내부 계정은 제외해요. 일반 상점 충전은 방 충전에 포함되지 않아요.</p>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { Marks } from "@/components/home/home-sections";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { STAR_NAME } from "@/lib/config";
 import type { CharacterEarning } from "@/lib/queries/creator";
@@ -29,7 +30,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
 
   if (!items.length) {
     return (
-      <p className="rounded-2xl bg-muted/40 px-4 py-6 text-center text-sm text-muted-foreground">
+      <p className="text-sub text-muted-foreground">
         아직 정산된 대화 수익이 없어요. 다른 사용자가 내 캐릭터와 대화하면 다음 날 오전 9시에 적립돼요.
       </p>
     );
@@ -37,11 +38,10 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
 
   return (
     <div className="flex flex-col gap-1">
-      {/* 목록 위 조용한 글자 선택 (내 캐릭터 정렬과 같은 모양) */}
+      {/* 목록 위 조용한 글자 선택 (내 작품 정렬과 같은 모양) */}
       <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
         <SelectTrigger
-          size="sm"
-          className="-mt-2 gap-1 self-end border-transparent px-2 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground dark:bg-transparent dark:hover:bg-transparent"
+          className="-mt-3 gap-1 self-end border-transparent px-2 text-sub data-[size=default]:h-11 font-medium text-muted-foreground shadow-none hover:text-foreground dark:bg-transparent dark:hover:bg-transparent"
           aria-label="정렬"
         >
           <SelectValue />
@@ -54,7 +54,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
           ))}
         </SelectContent>
       </Select>
-      {/* 줄을 누르면 그 캐릭터의 통계로 간다 (어느 날 얼마나 대화했는지 이어서 본다). 삭제한 캐릭터는 통계가 없어 링크를 걸지 않는다 */}
+      {/* 줄을 누르면 그 작품의 통계로 간다 (어느 날 얼마나 대화했는지 이어서 본다). 삭제한 작품은 통계가 없어 링크를 걸지 않는다 */}
       <ul className="-mx-2 flex flex-col">
         {sorted.map((c) => (
           <li key={c.characterId}>
@@ -77,7 +77,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
   );
 }
 
-const ROW = "flex items-center gap-3 rounded-2xl px-2 py-2.5";
+const ROW = "flex items-center gap-3 rounded-xl px-2 py-2.5";
 
 function EarningRow({ c }: { c: CharacterEarning }) {
   return (
@@ -90,20 +90,20 @@ function EarningRow({ c }: { c: CharacterEarning }) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("truncate text-sm font-bold tracking-tight sm:text-[15px]", c.deleted && "text-muted-foreground")}>{c.name}</span>
-          {c.isExclusive && <span className="flex h-4 shrink-0 items-center rounded bg-violet-600 px-1 text-xs font-bold leading-none text-white">온리</span>}
+          <span className={cn("truncate text-body font-bold", c.deleted && "text-muted-foreground")}>{c.name}</span>
+          <Marks c={{ isOfficial: false, isExclusive: c.isExclusive, isAdult: false }} />
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {c.deleted && <span className="font-medium">삭제된 캐릭터 · </span>}
+        <span className="text-label text-muted-foreground tabular-nums">
+          {c.deleted && <span className="font-medium">삭제된 작품 · </span>}
           대화 {c.chats.toLocaleString()}회 · <span className="inline-block">최근 {c.lastDay}</span>
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-        <span className="whitespace-nowrap text-[15px] font-bold">
+        <span className="whitespace-nowrap text-body font-bold">
           {c.total.toLocaleString()}
-          <span className="ml-0.5 font-sans text-xs font-normal text-muted-foreground">{STAR_NAME}</span>
+          <span className="ml-0.5 font-sans text-label font-normal text-muted-foreground">{STAR_NAME}</span>
         </span>
-        {c.yesterday > 0 && <span className="text-xs font-medium text-emerald-400">어제 +{c.yesterday.toLocaleString()}</span>}
+        {c.yesterday > 0 && <span className="text-label font-medium text-emerald-400">어제 +{c.yesterday.toLocaleString()}</span>}
       </span>
     </>
   );

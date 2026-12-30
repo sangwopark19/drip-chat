@@ -4,10 +4,13 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { saveSetting, settingSaved } from "@/components/settings/save";
+import { SettingSwitch, SWITCH_HIT } from "@/components/settings/settings-shell";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { updateMarketingConsent, updateNotificationPref } from "@/lib/actions/account";
 import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export type NotificationPrefItem = {
   type: string;
@@ -27,42 +30,39 @@ export function NotificationPrefs({ items }: { items: NotificationPrefItem[] }) 
     setPrefs((p) => ({ ...p, [type]: enabled }));
     setPendingType(type);
     startTransition(async () => {
-      const result = await updateNotificationPref({
+      const result = await saveSetting(() => updateNotificationPref({
         type: type as Parameters<typeof updateNotificationPref>[0]["type"],
         enabled,
-      });
+      }));
       setPendingType(null);
       if (!result.ok) {
         setPrefs((p) => ({ ...p, [type]: !enabled }));
         return void toast.error(result.error);
       }
+      settingSaved();
     });
   }
 
   return (
-    <ul className="flex flex-col">
+    <div className="flex flex-col">
       {items.map((item) => (
-        <li
+        <SettingSwitch
           key={item.type}
-          className="flex items-center justify-between gap-4 border-b border-border/60 py-3.5 first:pt-0 last:border-b-0 last:pb-0"
-        >
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <Label htmlFor={`pref-${item.type}`} className="text-sm font-medium">
+          id={`pref-${item.type}`}
+          label={
+            <>
               {item.label}
-              {!item.optional && <span className="text-xs font-normal text-muted-foreground">(필수)</span>}
+              {!item.optional && <span className="text-sub font-normal text-muted-foreground">(필수)</span>}
               {pendingType === item.type && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-            </Label>
-            <p className="text-xs leading-relaxed text-muted-foreground">{item.description}</p>
-          </div>
-          <Switch
-            id={`pref-${item.type}`}
-            checked={item.optional ? prefs[item.type] : true}
-            disabled={!item.optional || pendingType === item.type}
-            onCheckedChange={(v) => change(item.type, v)}
-          />
-        </li>
+            </>
+          }
+          hint={item.description}
+          checked={item.optional ? prefs[item.type] : true}
+          disabled={!item.optional || pendingType === item.type}
+          onCheckedChange={(v) => change(item.type, v)}
+        />
       ))}
-    </ul>
+    </div>
   );
 }
 
@@ -77,7 +77,7 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
     const previous = consent;
     setConsent({ ...consent, ...next, night: next.marketing && next.night });
     startTransition(async () => {
-      const result = await updateMarketingConsent(next);
+      const result = await saveSetting(() => updateMarketingConsent(next));
       if (!result.ok) {
         setConsent(previous);
         return void toast.error(result.error);
@@ -97,12 +97,12 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
     <div className="flex flex-col">
       <div className="flex items-start justify-between gap-4 pb-3.5">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <Label htmlFor="consent-marketing" className="text-sm font-medium">
+          <Label htmlFor="consent-marketing" className="text-body font-semibold">
             이벤트·혜택 정보 수신
             {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
           </Label>
-          <p className="text-xs leading-relaxed text-muted-foreground">할인, 이벤트, 새 기능 소식을 알림과 이메일로 받아요.</p>
-          <p className="text-xs text-subtle">
+          <p className="text-sub break-keep text-muted-foreground">할인, 이벤트, 새 기능 소식을 알림과 이메일로 받아요.</p>
+          <p className="text-sub text-subtle">
             {consent.changedAt
               ? `${formatDate(consent.changedAt)} ${consent.marketing ? "동의" : "수신 거부"}`
               : consent.marketing
@@ -115,15 +115,16 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
           checked={consent.marketing}
           disabled={pending}
           onCheckedChange={(v) => save({ marketing: v, night: v ? consent.night : false })}
+          className={cn(SWITCH_HIT, "mt-0.5")}
         />
       </div>
       {/* 야간 수신은 이벤트·혜택 수신에 딸린 항목이라 상자 대신 가는 선 아래 한 칸 들여 둔다 */}
       <div className="flex items-start justify-between gap-4 border-t border-border/60 py-3.5 pl-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <Label htmlFor="consent-night" className="text-sm font-medium">
+          <Label htmlFor="consent-night" className="text-body font-semibold">
             야간 혜택 알림 수신
           </Label>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="text-sub break-keep text-muted-foreground">
             오후 9시부터 다음 날 오전 8시 사이에도 혜택 알림을 받아요. 이벤트·혜택 정보 수신에 동의해야 켤 수 있어요.
           </p>
         </div>
@@ -132,10 +133,11 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
           checked={consent.night}
           disabled={pending || !consent.marketing}
           onCheckedChange={(v) => save({ marketing: consent.marketing, night: v })}
+          className={cn(SWITCH_HIT, "mt-0.5")}
         />
       </div>
-      <div className="border-t border-border/60 pt-3.5">
-        <Link href="/policy/marketing" className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
+      <div className="-mb-2 border-t border-border/60 pt-1">
+        <Link href="/policy/marketing" className="flex min-h-11 w-fit items-center gap-0.5 rounded-lg text-sub text-muted-foreground hover:text-foreground">
           마케팅 정보 수신 동의 전문 보기 <ChevronRight className="size-3.5" />
         </Link>
       </div>

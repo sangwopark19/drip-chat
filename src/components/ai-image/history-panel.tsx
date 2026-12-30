@@ -63,29 +63,29 @@ export function HistoryPanel({
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-4">
-      <div className="flex h-10 items-center gap-2">
-        <span className="flex-1 truncate text-base font-bold">
+      <div className="flex min-h-11 items-center gap-2">
+        <span className="flex-1 truncate text-title">
           {editing ? `${picked.length}개 골랐어요` : `지난 작업${batches?.length ? ` ${batches.length}` : ""}`}
         </span>
         {batches && batches.length > 0 && (
-          <Button type="button" variant="secondary" size="sm" onClick={() => (editing ? stopEditing() : setEditing(true))}>
+          <Button type="button" variant="secondary" size="lg" onClick={() => (editing ? stopEditing() : setEditing(true))}>
             {editing ? "취소" : "고르기"}
           </Button>
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
         {batches === null ? (
           <div className="grid grid-cols-2 gap-2.5">
             {Array.from({ length: 6 }, (_, i) => (
-              <Skeleton key={i} className="aspect-[4/5] rounded-xl" />
+              <Skeleton key={i} className="aspect-[4/5] rounded-poster" />
             ))}
           </div>
         ) : batches.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-2 py-16 text-center">
             <ImageIcon className="size-8 text-muted-foreground" />
             <p className="text-sm font-semibold">아직 만든 그림이 없어요</p>
-            <p className="text-xs leading-relaxed text-muted-foreground">그린 그림은 여기에 모여요. 누르면 그때 설정을 다시 불러와요.</p>
+            <p className="text-label text-muted-foreground">그린 그림은 여기에 모여요. 누르면 그때 설정을 다시 불러와요.</p>
           </div>
         ) : (
           <ul className="grid grid-cols-2 gap-2.5">
@@ -101,16 +101,16 @@ export function HistoryPanel({
                     aria-pressed={editing ? checked : selected}
                     aria-label={`${b.pro ? "문장으로" : "키워드로"} 만든 그림 ${b.count}장`}
                     className={cn(
-                      "relative block aspect-[4/5] w-full overflow-hidden rounded-xl bg-secondary outline-offset-2 transition-transform active:scale-[0.98]",
+                      "relative block aspect-[4/5] w-full overflow-hidden rounded-poster bg-secondary outline-offset-2 transition-transform active:scale-[0.98]",
                       selected || checked ? "outline outline-2 outline-primary" : "outline-none",
                     )}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     {cover && <img src={cover.url} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />}
                     {!b.pro && (
-                      <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">키워드</span>
+                      <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-label text-white">키워드</span>
                     )}
-                    <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">
+                    <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-label text-white">
                       <GalleryVerticalEnd className="size-3.5" />
                       {b.count}
                     </span>
@@ -121,7 +121,7 @@ export function HistoryPanel({
                           checked ? "bg-primary" : "bg-black/40",
                         )}
                       >
-                        {checked && <Check className="size-3 text-white" />}
+                        {checked && <Check className="size-3 text-primary-foreground" />}
                       </span>
                     )}
                   </button>
@@ -133,7 +133,7 @@ export function HistoryPanel({
       </div>
 
       {editing && (
-        <Button type="button" variant="destructive" className="h-11 w-full" disabled={!picked.length} onClick={() => setConfirm(true)}>
+        <Button type="button" variant="destructive" size="lg" className="w-full" disabled={!picked.length} onClick={() => setConfirm(true)}>
           {picked.length ? `${picked.length}개 지우기` : "지울 작업을 골라 주세요"}
         </Button>
       )}
@@ -147,10 +147,10 @@ export function HistoryPanel({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex-row gap-2 sm:justify-stretch">
-            <Button type="button" variant="secondary" className="flex-1" onClick={() => setConfirm(false)}>
+            <Button type="button" variant="secondary" size="lg" className="flex-1" onClick={() => setConfirm(false)}>
               그대로 두기
             </Button>
-            <Button type="button" variant="destructive" className="flex-1" disabled={pending} onClick={remove}>
+            <Button type="button" variant="destructive" size="lg" className="flex-1" disabled={pending} onClick={remove}>
               {pending && <Loader2 className="animate-spin" />}
               지우기
             </Button>

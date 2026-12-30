@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Bug, Ellipsis, Lightbulb, LoaderCircle, LockKeyhole, PenTool, Send } from "lucide-react";
 import { toast } from "sonner";
+import { PageStyle } from "@/components/layout/page-style";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,13 +82,22 @@ export function FeedbackComposer({ mode, threadId }: { mode: FeedbackMode; threa
       setPending(false);
     }
   }
+  const failed = error && <p role="alert" className={cn("text-sub text-destructive", isNew
+    ? "rounded-card border border-destructive/40 bg-popover px-4 py-3 shadow-[0_10px_30px_rgb(0_0_0/0.18)]"
+    : "rounded-poster bg-destructive/10 px-3 py-2")}>{error}</p>;
+  const send = <Button type="submit" size="lg" disabled={pending || (!body.trim() && !files.length)} className={cn(!isNew && "grow sm:grow-0")}>
+    {pending ? <LoaderCircle aria-hidden className="animate-spin" /> : <Send aria-hidden />}
+    {pending ? "보내는 중…" : isNew ? "피드백 보내기" : isStaff ? "답변 보내기" : "추가 의견 보내기"}
+  </Button>;
+  const privacy = <span className="inline-flex min-w-0 items-center gap-1.5 text-label break-keep text-muted-foreground"><LockKeyhole aria-hidden className="size-3.5 shrink-0" />작성자와 운영팀만 볼 수 있어요</span>;
   return (
     <form onSubmit={submit} aria-label={isNew ? "새 피드백" : isStaff ? "운영팀 답변" : "추가 의견"}
       onPaste={(event) => {
         const pasted = Array.from(event.clipboardData.files);
         if (pasted.length) { event.preventDefault(); addFiles(pasted); }
       }}
-      className="flex flex-col gap-5 rounded-2xl border border-border/80 bg-card p-4 sm:gap-6 sm:p-6">
+      className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5 rounded-card border border-border/70 bg-card p-4 sm:p-5">
       {isNew && <>
         <fieldset disabled={pending} className="min-w-0">
           <legend className="mb-2.5 text-sm font-semibold">어떤 피드백인가요?</legend>
@@ -95,7 +105,7 @@ export function FeedbackComposer({ mode, threadId }: { mode: FeedbackMode; threa
             {(Object.entries(FEEDBACK_CATEGORIES) as [FeedbackCategory, string][]).map(([key, name]) => {
               const Icon = categoryIcons[key];
               return (
-                <label key={key} className={cn("relative flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", category === key ? "border-primary/60 bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-accent")}>
+                <label key={key} className={cn("relative flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-poster border px-2 text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", category === key ? "border-primary/60 bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-accent")}>
                   <input type="radio" name="category" value={key} checked={category === key} className="absolute inset-0 size-full cursor-pointer opacity-0" onChange={() => { changed(); setCategory(key); }} />
                   <Icon aria-hidden className="size-4" />{name}
                 </label>
@@ -119,14 +129,18 @@ export function FeedbackComposer({ mode, threadId }: { mode: FeedbackMode; threa
         <p id="feedback-body-hint" className="text-xs text-muted-foreground">스크린샷을 붙여넣거나 파일만 보내도 돼요.</p>
       </div>
       <FeedbackAttachments files={files} add={addFiles} remove={(i) => { changed(); setFiles(files.filter((_, index) => index !== i)); }} disabled={pending} />
-      {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><LockKeyhole aria-hidden className="size-3.5" />작성자와 운영팀만 볼 수 있어요</span>
-        <Button type="submit" size="lg" disabled={pending || (!body.trim() && !files.length)} className="h-11 grow px-5 font-semibold text-background sm:grow-0">
-          {pending ? <LoaderCircle aria-hidden className="animate-spin" /> : <Send aria-hidden />}
-          {pending ? "보내는 중…" : isNew ? "피드백 보내기" : isStaff ? "답변 보내기" : "추가 의견 보내기"}
-        </Button>
+      {!isNew && <>
+        {failed}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">{privacy}{send}</div>
+      </>}
       </div>
+      {/* 새 피드백은 글과 첨부가 길어져도 보내기가 늘 보이게 바닥에 붙인다. 보내지 못한 까닭도 그 위에 함께 둔다.
+          음수 여백은 PageFrame의 아래 여백(pb-16)을 상쇄해, 맨 아래까지 내리면 줄이 그 여백 안에 놓이게 한다. */}
+      {isNew && <div className="sticky bottom-[calc(var(--bottom-nav)+0.25rem)] z-20 -mb-15 flex flex-col gap-2 lg:bottom-4 lg:-mb-12">
+        {failed}
+        <div className="flex items-center justify-between gap-3 rounded-full border bg-popover p-1.5 pl-5 shadow-[0_10px_30px_rgb(0_0_0/0.18)] dark:shadow-[0_10px_30px_rgb(0_0_0/0.45)]">{privacy}{send}</div>
+        <PageStyle css=":root { --toast-lift: 4rem; }" />
+      </div>}
     </form>
   );
 }

@@ -12,8 +12,7 @@ import { cn } from "@/lib/utils";
 /** guest: 로그인 전, open: 받을 수 있음, claimed: 받음, closed: 마감, upcoming: 아직 안 열림 */
 export type RewardState = "guest" | "open" | "claimed" | "closed" | "upcoming";
 
-const BOX = cn("flex scroll-mt-20 flex-col gap-4 rounded-2xl p-5 sm:p-6", CARD);
-const PRIMARY = "h-11 font-semibold";
+const BOX = cn("flex scroll-mt-20 flex-col gap-4 rounded-card p-4 sm:p-5", CARD);
 
 type Props = {
   slug: string;
@@ -40,17 +39,17 @@ export function RewardCard(props: Props) {
 function Claimed({ done }: { done: EventReward["done"] }) {
   return (
     <>
-      <p role="status" className="flex items-start gap-2.5 text-[15px] leading-relaxed">
+      <p role="status" className="flex items-start gap-2.5 text-body">
         <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
         {done.message}
       </p>
-      <Button asChild className={PRIMARY}>
+      <Button asChild size="cta">
         <Link href={done.action.href}>{done.action.label}</Link>
       </Button>
-      <Link href="/store?tab=history" className="text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
+      <Link href="/store?tab=history" className="-my-2 flex min-h-11 items-center justify-center text-sub text-muted-foreground underline underline-offset-4 hover:text-foreground">
         크라운 내역 보기
       </Link>
-      {done.hint && <p className="text-[13px] leading-relaxed text-muted-foreground">{done.hint}</p>}
+      {done.hint && <p className="text-sub text-muted-foreground">{done.hint}</p>}
     </>
   );
 }
@@ -62,13 +61,13 @@ function Offer({ slug, state, title, amount, question, choices, notes, loginHref
   return (
     <>
       <div className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        <p className="flex items-center gap-1.5 text-2xl font-bold tabular-nums">
+        <h2 className="text-body font-semibold">{title}</h2>
+        <p className="flex items-center gap-1.5 text-page tabular-nums">
           <Crown aria-hidden className="size-5 text-primary" /> {amount.toLocaleString()}
           <span className="text-base font-semibold">크라운</span>
         </p>
       </div>
-      <ul className="flex flex-col gap-1 text-[13px] leading-relaxed text-muted-foreground">
+      <ul className="flex flex-col gap-1 text-sub text-muted-foreground">
         {notes.map((n) => (
           <li key={n}>{n}</li>
         ))}
@@ -77,10 +76,10 @@ function Offer({ slug, state, title, amount, question, choices, notes, loginHref
       {state === "closed" && <p className="text-sm font-medium">신청이 마감됐어요.</p>}
       {state === "guest" && (
         <>
-          <Button asChild className={PRIMARY}>
+          <Button asChild size="cta">
             <Link href={loginHref}>로그인하고 받기</Link>
           </Button>
-          <p className="-mt-2 text-center text-[13px] text-muted-foreground">아직 계정이 없으면 가입하고 받을 수 있어요.</p>
+          <p className="-mt-2 text-center text-sub text-muted-foreground">아직 계정이 없으면 가입하고 받을 수 있어요.</p>
         </>
       )}
       {state === "open" && (
@@ -103,7 +102,7 @@ function Offer({ slug, state, title, amount, question, choices, notes, loginHref
               <label
                 key={c.value}
                 className={cn(
-                  "flex h-11 cursor-pointer items-center gap-3 rounded-xl border border-border/70 px-4 text-sm transition-colors",
+                  "flex h-11 cursor-pointer items-center gap-3 rounded-poster border border-border/70 px-4 text-sm transition-colors",
                   choice === c.value && "border-primary bg-primary/[0.06] font-semibold",
                 )}
               >
@@ -112,7 +111,7 @@ function Offer({ slug, state, title, amount, question, choices, notes, loginHref
               </label>
             ))}
           </fieldset>
-          <Button type="submit" disabled={pending || !choice} className={PRIMARY}>
+          <Button type="submit" size="cta" disabled={pending || !choice}>
             {amount.toLocaleString()}크라운 받기
           </Button>
         </form>

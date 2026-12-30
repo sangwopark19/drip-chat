@@ -143,7 +143,8 @@ export type OutputDefaults = { multiplier: OutputMultiplier; thinking: ThinkingE
 /**
  * 기기 단위 채팅 설정 (localStorage). 채팅방 설정 패널과 /settings/chat 에서 함께 쓴다.
  * 출력량·생각은 투킷식(2026-10-30): 고르지 않으면 캐릭터 권장 최대 출력량(recommended)을 따르고, 고르면 이 기기의 모든 대화에 쓴다.
- * part: 대화방에서는 자주 바꾸는 답변 길이·글자 크기(main)만 먼저 보여 주고 나머지(more)는 접어 둔다. 없으면 모두 그린다.
+ * part: 대화방에서는 자주 바꾸는 답변 길이·글자 크기(main)만 먼저 보여 주고 나머지(more)는 접어 둔다.
+ *   없으면 설정 화면(/settings/chat)이다. 모두 그리고, 긴 설명 대신 지금 고른 값의 설명만 보여 준다.
  * model: 지금 고른 모델 (모르면 값은 대화방에서 본다고 안내한다). 무료 모델은 1배·빠름으로 고정된다.
  */
 export function DeviceSettingsFields({
@@ -163,15 +164,29 @@ export function DeviceSettingsFields({
   const thinking = freeModel ? "low" : (settings.thinkingEffort ?? fallback.thinking);
   const following = settings.outputMultiplier === undefined && settings.thinkingEffort === undefined;
   const thinkingOn = !model || thinkingSupported(model);
+  const page = part === undefined;
   const plus = (price: number) => (price > 0 ? `+${price.toLocaleString()}${POINT_NAME}` : "추가 없음");
 
-  const outputHint = freeModel
-    ? "무료 모델은 1배·빠름으로 고정돼요."
-    : model
-      ? [`버튼의 + 값은 메시지 1회에 더해지는 ${POINT_NAME}이에요. 답변이 고른 길이보다 길어져도 더 받지 않아요.`, lengthNote(model)].filter(Boolean).join(" ")
-      : "1배까지는 모델 값 그대로이고, 더 길게 고르면 정해진 값이 붙어요. 값은 모델마다 달라서 대화방 설정과 요금 안내에서 볼 수 있어요.";
-  const thinkingHint =
-    model && !thinkingOn
+  const outputHint = page
+    ? settings.outputMultiplier === undefined
+      ? "지금은 캐릭터마다 제작자 권장값을 따라요."
+      : multiplier < 1
+        ? "답변을 짧게 요청해요. 값은 1배와 같아요."
+        : multiplier === 1
+          ? "모델 값 그대로예요."
+          : "정해진 값이 더 붙어요. 모델마다 달라서 대화방 설정과 요금 안내에서 볼 수 있어요."
+    : freeModel
+      ? "무료 모델은 1배·빠름으로 고정돼요."
+      : model
+        ? [`버튼의 + 값은 메시지 1회에 더해지는 ${POINT_NAME}이에요. 답변이 고른 길이보다 길어져도 더 받지 않아요.`, lengthNote(model)].filter(Boolean).join(" ")
+        : "1배까지는 모델 값 그대로이고, 더 길게 고르면 정해진 값이 붙어요. 값은 모델마다 달라서 대화방 설정과 요금 안내에서 볼 수 있어요.";
+  const thinkingHint = page
+    ? settings.thinkingEffort === undefined
+      ? "지금은 캐릭터마다 제작자 권장값을 따라요."
+      : thinking === "low"
+        ? "더 붙는 값이 없어요."
+        : `지원하는 모델은 모델 값의 ${THINKING_PRICE_PERCENT[thinking]}%가 더해져요. ${THINKING_UNSUPPORTED_NOTE}.`
+    : model && !thinkingOn
       ? /^(claude-|openai-gpt-)/.test(model.id)
         ? "Claude / GPT 모델은 생각을 지원하지 않아, 조절해도 적용되지 않고 값도 붙지 않아요"
         : "지금 모델은 생각을 지원하지 않아, 조절해도 적용되지 않고 값도 붙지 않아요"
@@ -190,7 +205,7 @@ export function DeviceSettingsFields({
         hint={outputHint}
       >
         <div className={cn("flex flex-col gap-2 px-1", freeModel && "opacity-60")}>
-          {!freeModel && <p className="text-xs text-muted-foreground">1배 미만은 답변을 짧게 요청해요. 값은 1배와 같아요.</p>}
+          {!page && !freeModel && <p className="text-xs text-muted-foreground">1배 미만은 답변을 짧게 요청해요. 값은 1배와 같아요.</p>}
           <StepSlider
             label="답변 길이"
             value={multiplier}
@@ -267,9 +282,11 @@ export function DeviceSettingsFields({
       <SettingRow
         label="기억 범위"
         hint={
-          freeModel
-            ? `답변할 때 함께 보내는 최근 메시지 수예요. 무료 모델은 최근 ${FREE_MEMORY_LIMIT}개까지만 보내고, 그보다 오래된 대화는 메모리북·세부기억으로 기억해요.`
-            : "답변할 때 함께 보내는 최근 메시지 수예요. 그보다 오래된 대화는 메모리북·세부기억으로 기억해요."
+          page
+            ? `최근 메시지 ${settings.memoryLimit}개를 함께 보내요. 그보다 오래된 대화는 메모리북·세부기억으로 기억해요.`
+            : freeModel
+              ? `답변할 때 함께 보내는 최근 메시지 수예요. 무료 모델은 최근 ${FREE_MEMORY_LIMIT}개까지만 보내고, 그보다 오래된 대화는 메모리북·세부기억으로 기억해요.`
+              : "답변할 때 함께 보내는 최근 메시지 수예요. 그보다 오래된 대화는 메모리북·세부기억으로 기억해요."
         }
       >
         <Segmented

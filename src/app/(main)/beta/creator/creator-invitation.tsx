@@ -12,9 +12,8 @@ import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "areun.beta-creator.claim";
 const LOGIN = "/login?next=%2Fbeta%2Fcreator";
-/** 수령 카드: 혜택 카드 아래 흰 카드 */
-const BOX = cn("flex flex-col gap-4 rounded-3xl p-5 sm:p-6", CARD);
-const PRIMARY = "h-11 font-semibold";
+/** 수령 카드: 혜택 카드 아래 */
+const BOX = cn("flex flex-col gap-4 rounded-card p-4 sm:p-5", CARD);
 
 export function CreatorInvitation({ accountEmail, granted }: { accountEmail: string | null; granted: boolean }) {
   const [token, setToken] = useState("");
@@ -44,24 +43,24 @@ export function CreatorInvitation({ accountEmail, granted }: { accountEmail: str
 
   if (received || granted) return (
     <div className={BOX}>
-      <p role="status" className="flex items-start gap-2.5 text-[15px] leading-relaxed">
+      <p role="status" className="flex items-start gap-2.5 text-body">
         <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
         개발용 크라운 30,000개를 받았어요. 작품을 만들고 대화를 테스트할 때 쓸 수 있어요.
       </p>
-      <Button asChild className={PRIMARY}><Link href="/create">첫 작품 만들기</Link></Button>
-      <Link href="/store?tab=history" className="text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">크라운 내역 보기</Link>
+      <Button asChild size="cta"><Link href="/create">첫 작품 만들기</Link></Button>
+      <Link href="/store?tab=history" className="-my-2 flex min-h-11 items-center justify-center text-sub text-muted-foreground underline underline-offset-4 hover:text-foreground">크라운 내역 보기</Link>
     </div>
   );
   if (!accountEmail) return (
     <div className={BOX}>
-      <p className="text-[15px] leading-relaxed">선정된 제작자에게 개발용 크라운 30,000개를 드려요. 지원금을 받을 아른 계정으로 계속해 주세요.</p>
-      {token && <p className="text-[13px] leading-relaxed text-muted-foreground">링크를 요청한 계정으로 로그인하세요. 수령 버튼이 보이지 않으면 이 메일의 링크를 다시 열어 주세요.</p>}
-      <Button asChild className={PRIMARY}><Link href={LOGIN}>로그인하고 지원금 받기</Link></Button>
+      <p className="text-body">선정된 제작자에게 개발용 크라운 30,000개를 드려요. 지원금을 받을 아른 계정으로 계속해 주세요.</p>
+      {token && <p className="text-sub text-muted-foreground">링크를 요청한 계정으로 로그인하세요. 수령 버튼이 보이지 않으면 이 메일의 링크를 다시 열어 주세요.</p>}
+      <Button asChild size="cta"><Link href={LOGIN}>로그인하고 지원금 받기</Link></Button>
     </div>
   );
   return (
     <div className={BOX}>
-      <p className="break-all text-[13px] text-muted-foreground">지원금을 받을 계정 · <span className="font-medium text-foreground">{accountEmail}</span></p>
+      <p className="break-all text-sub text-muted-foreground">지원금을 받을 계정 · <span className="font-medium text-foreground">{accountEmail}</span></p>
       {token && (
         <form className="flex flex-col gap-3 border-b border-border/60 pb-5" onSubmit={(event) => {
           event.preventDefault();
@@ -72,8 +71,8 @@ export function CreatorInvitation({ accountEmail, granted }: { accountEmail: str
             try { sessionStorage.removeItem(STORAGE_KEY); } catch { /* 저장소가 꺼져 있어도 지급은 완료됐다. */ }
           });
         }}>
-          <p className="text-[15px] font-semibold">이 계정으로 클로즈베타 제작자 지원금을 받을까요?</p>
-          <Button disabled={pending} type="submit" className={PRIMARY}>이 계정으로 30,000크라운 받기</Button>
+          <p className="text-body font-semibold">이 계정으로 클로즈베타 제작자 지원금을 받을까요?</p>
+          <Button disabled={pending} type="submit" size="cta">이 계정으로 30,000크라운 받기</Button>
         </form>
       )}
       <form className="flex flex-col gap-3" onSubmit={(event) => {
@@ -84,11 +83,11 @@ export function CreatorInvitation({ accountEmail, granted }: { accountEmail: str
         });
       }}>
         <Label htmlFor="application-email">베타를 신청한 이메일</Label>
-        <Input id="application-email" type="email" autoComplete="email" required maxLength={254} value={address} onChange={(e) => setAddress(e.target.value)} className="h-11 rounded-xl" />
-        <Button type="submit" variant={token ? "outline" : "default"} disabled={pending} className={cn("h-11 font-semibold", !token && "bg-primary text-primary-foreground")}>수령 링크 받기</Button>
+        <Input id="application-email" type="email" autoComplete="email" required maxLength={254} value={address} onChange={(e) => setAddress(e.target.value)} className="h-11" />
+        <Button type="submit" size="cta" variant={token ? "outline" : "default"} disabled={pending}>수령 링크 받기</Button>
       </form>
       <p role="status" aria-live="polite" className="-my-2 text-sm">{message}</p>
-      <Link href="/feedback" className="self-start text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground">신청 주소 정정 문의</Link>
+      <Link href="/feedback" className="-my-2 flex min-h-11 items-center self-start text-sub text-muted-foreground underline underline-offset-4 hover:text-foreground">신청 주소 정정 문의</Link>
     </div>
   );
 }

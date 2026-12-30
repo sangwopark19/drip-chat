@@ -16,7 +16,7 @@ export function ResumeChat({ characterId, scenarioIndex, scenarioId, inviteWork 
     form.current?.requestSubmit();
   }, []);
   return (
-    <form ref={form} action={startChat} className="mx-auto flex max-w-sm flex-col gap-4 p-6">
+    <form ref={form} action={startChat} className="flex flex-col gap-4">
       <p role="status">선택한 장면을 열고 있어요.</p>
       <input type="hidden" name="characterId" value={characterId} />
       <input type="hidden" name="scenarioIndex" value={scenarioIndex} />
@@ -24,7 +24,7 @@ export function ResumeChat({ characterId, scenarioIndex, scenarioId, inviteWork 
       <input type="hidden" name="trials" value="1" />
       <input ref={measure} type="hidden" name="measure" />
       {inviteWork && <input type="hidden" name="inviteWork" value={inviteWork} />}
-      <Button variant="outline" type="submit">대화방 열기</Button>
+      <Button variant="outline" size="cta" type="submit">대화방 열기</Button>
     </form>
   );
 }

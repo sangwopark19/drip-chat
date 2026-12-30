@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LinkTabs } from "@/components/creator/link-tabs";
 import { DonationList } from "@/components/donation/donation-list";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { listReceivedDonations, listSentDonations } from "@/lib/queries/creator";
@@ -12,12 +13,12 @@ export const metadata: Metadata = { title: "후원 내역" };
 
 export default function DonationsPage({ searchParams }: PageProps<"/me/donations">) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">후원 내역</h1>
+    <PageFrame width="read">
+      <PageHeader title="후원 내역" />
       <Suspense fallback={<DonationsSkeleton />}>
         <DonationsContent searchParams={searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
@@ -41,11 +42,11 @@ async function DonationsContent({ searchParams }: { searchParams: PageProps<"/me
 
 function Stats({ items }: { items: { label: string; value: string }[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-y-5 rounded-2xl border bg-card py-5 sm:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-y-4 rounded-card border bg-card py-4 sm:grid-cols-4">
       {items.map((s) => (
         <div key={s.label} className="flex min-w-0 flex-col gap-1 px-4 even:border-l sm:not-first:border-l">
-          <dt className="text-xs text-muted-foreground">{s.label}</dt>
-          <dd className="text-xl font-bold tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{s.value}</dd>
+          <dt className="text-label text-muted-foreground">{s.label}</dt>
+          <dd className="text-title tabular-nums [overflow-wrap:anywhere]">{s.value}</dd>
         </div>
       ))}
     </dl>
@@ -64,9 +65,9 @@ async function Received({ userId }: { userId: string }) {
           { label: "후원한 사람", value: totals.supporters.toLocaleString() },
         ]}
       />
-      <p className="text-xs leading-relaxed text-muted-foreground">
+      <p className="text-label text-muted-foreground">
         후원받은 {POINT_NAME}의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)가 {STAR_NAME}으로 적립돼요.{" "}
-        <Link href="/me/earnings" className="font-medium text-primary">
+        <Link href="/me/earnings" className="inline-flex min-h-11 items-center font-semibold text-primary">
           수익 관리
         </Link>
       </p>
@@ -84,7 +85,7 @@ async function Sent({ userId }: { userId: string }) {
           { label: "후원 횟수", value: totals.count.toLocaleString() },
           { label: `후원한 ${POINT_NAME}`, value: totals.amount.toLocaleString() },
           { label: "응원한 제작자", value: totals.creators.toLocaleString() },
-          { label: "응원한 캐릭터", value: totals.characters.toLocaleString() },
+          { label: "응원한 작품", value: totals.characters.toLocaleString() },
         ]}
       />
       <DonationList items={items} direction="sent" />
@@ -98,10 +99,10 @@ function DonationsSkeleton() {
       <Skeleton className="h-10 w-56" />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-20 rounded-2xl" />
+          <Skeleton key={i} className="h-20 rounded-card" />
         ))}
       </div>
-      <Skeleton className="h-64 w-full rounded-2xl" />
+      <Skeleton className="h-64 w-full rounded-card" />
     </>
   );
 }

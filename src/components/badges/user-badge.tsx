@@ -36,23 +36,14 @@ export function UserBadge({
   );
 }
 
-const GRADE_STYLE: Record<string, string> = {
-  sprout: "bg-emerald-500/15 text-emerald-300",
-  rookie: "bg-sky-500/15 text-sky-300",
-  rising: "bg-violet-500/15 text-violet-300",
-  star: "bg-amber-500/15 text-amber-300",
-  legend: "bg-rose-500/15 text-rose-300",
-  official: "bg-primary text-primary-foreground",
-};
-
-/** 제작자 등급 배지. 미획득(none)이면 그리지 않는다 */
+/** 제작자 등급 배지. 등급은 글자로 구분하고, 운영팀이 선정한 오리지널만 강조색을 쓴다. 미획득(none)이면 그리지 않는다 */
 export function GradeBadge({ grade, className }: { grade: GradeView | null | undefined; className?: string }) {
   if (!grade || grade.id === "none") return null;
   return (
     <span
       className={cn(
         "inline-flex shrink-0 items-center rounded-full px-2 py-px text-xs font-semibold leading-4",
-        GRADE_STYLE[grade.id] ?? "bg-muted text-muted-foreground",
+        grade.id === "official" ? "bg-primary text-primary-foreground" : "bg-muted text-foreground/80",
         className,
       )}
     >

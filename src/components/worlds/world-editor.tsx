@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { AlertCircle, Clock, Loader2, RotateCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { deleteMyWorld, getWorldDetail, retryWorldReview, saveMyWorld } from "@/app/(main)/my/worlds/actions";
@@ -10,6 +10,9 @@ import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InfoBox, InputBox } from "@/components/character-editor/field";
 import { KeywordTab } from "@/components/character-editor/keyword-tab";
 import type { DraftUpdate } from "@/components/character-editor/types";
+import { PageStyle } from "@/components/layout/page-style";
+import { workStatus } from "@/components/my-characters/options";
+import { WorkStatusLabel } from "@/components/my-characters/work-status";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { emptyDraft, type DraftKeywordBook, type DraftProblem } from "@/lib/validation/character";
@@ -33,19 +36,25 @@ const LORE_BASE = emptyDraft();
 
 const PROMPT_PLACEHOLDER =
   "여러 작품이 함께 쓰는 배경을 적어 주세요.\n\n예) 시대와 장소, 세력과 규칙, 능력 체계, 공통으로 등장하는 인물·사건, 금기와 말투 같은 세계의 약속";
+const SAVE_FAILED_TOAST = "world-save-failed";
+const REQUEST_FAILED = "요청을 처리하지 못했어요. 연결을 확인하고 다시 시도해 주세요.";
 const PLACEHOLDER_TIP = "{{char}}는 연결한 작품의 캐릭터 이름으로, {{user}}는 이용자의 이름으로 바뀌어요.";
 
 function formOf(world: WorldDetail | null): Form {
   return world ? { name: world.name, prompt: world.prompt, keywordBooks: world.keywordBooks } : { name: "", prompt: "", keywordBooks: [] };
 }
 
-const sameForm = (a: Form, b: Form) => a.name === b.name && a.prompt === b.prompt && JSON.stringify(a.keywordBooks) === JSON.stringify(b.keywordBooks);
+/** 연결이 끊겨 답을 못 받으면 null. 그대로 던지면 오류 화면으로 넘어가 쓰던 글을 잃는다 */
+async function settle<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
+}
 
-const WORK_STATE: Record<string, { label: string; className: string }> = {
-  public: { label: "공개", className: "bg-emerald-500/15 text-emerald-400" },
-  private: { label: "비공개", className: "bg-zinc-500/20 text-zinc-300" },
-  link: { label: "링크 공개", className: "bg-sky-500/15 text-sky-400" },
-};
+const sameForm = (a: Form, b: Form) => a.name === b.name && a.prompt === b.prompt && JSON.stringify(a.keywordBooks) === JSON.stringify(b.keywordBooks);
 
 export function WorldEditor({
   world,
@@ -59,13 +68,14 @@ export function WorldEditor({
   onSaved?: (world: WorldDetail, created: boolean) => void;
   onDeleted?: (id: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
-  /** 대화상자 안: 연결한 작품을 새 탭으로 연다 */
+  /** 대화상자 안: 연결한 작품을 새 탭으로 열고, 저장 줄을 바닥에 고정하지 않는다 */
   compact?: boolean;
 }) {
   const [saved, setSaved] = useState(world);
   const [form, setForm] = useState<Form>(() => formOf(world));
   const [problems, setProblems] = useState<DraftProblem[]>([]);
   const [attempted, setAttempted] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, startSaving] = useTransition();
   const [deleting, startDeleting] = useTransition();
@@ -79,7 +89,9 @@ export function WorldEditor({
     else if (next.reviewStatus === "rejected") toast.error("고친 내용이 심사를 통과하지 못했어요");
   });
 
-  const dirty = !sameForm(form, formOf(saved));
+  // 저장 요청의 답을 못 받았으면 서버에 들어갔는지 알 수 없다. 글을 되돌려도 다시 저장에 성공할 때까지 저장 전으로 본다.
+  const dirty = saveFailed || !sameForm(form, formOf(saved));
+  const failed = saveFailed && !saving;
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // 저장하지 않은 내용이 있으면 탭을 닫거나 새로 고칠 때 한 번 묻는다.
@@ -123,10 +135,17 @@ export function WorldEditor({
       return;
     }
     setProblems([]);
+    setSaveFailed(false);
+    toast.dismiss(SAVE_FAILED_TOAST);
     // 저장을 기다리는 사이에도 계속 고칠 수 있다. 응답이 오면 보낸 내용 그대로일 때만 저장본으로 바꾼다.
     const submitted = form;
     startSaving(async () => {
-      const result = await saveMyWorld(submitted, saved?.id);
+      const result = await settle(saveMyWorld(submitted, saved?.id));
+      if (!result) {
+        setSaveFailed(true);
+        toast.error("저장하지 못했어요. 쓰던 글은 그대로 있어요. 연결을 확인하고 다시 시도해 주세요.", { id: SAVE_FAILED_TOAST });
+        return;
+      }
       if (!result.ok) {
         if (result.problems) setProblems(result.problems);
         toast.error(result.error);
@@ -154,12 +173,13 @@ export function WorldEditor({
     if (!saved) return;
     const id = saved.id;
     startRetrying(async () => {
-      const result = await retryWorldReview(id);
+      const result = await settle(retryWorldReview(id));
+      if (!result) return void toast.error(REQUEST_FAILED);
       if (!result.ok) return void toast.error(result.error);
       if (!result.data.pending) {
         // 그 사이 심사가 끝났다. 결과를 읽어 온다.
-        const latest = await getWorldDetail(id);
-        if (latest.ok) {
+        const latest = await settle(getWorldDetail(id));
+        if (latest?.ok) {
           const { reviewStatus, reviewNote, linked: works } = latest.data;
           setSaved((prev) => (prev?.id === id ? { ...prev, reviewStatus, reviewNote, linked: works } : prev));
         }
@@ -176,7 +196,8 @@ export function WorldEditor({
     if (!saved) return;
     const id = saved.id;
     startDeleting(async () => {
-      const result = await deleteMyWorld(id);
+      const result = await settle(deleteMyWorld(id));
+      if (!result) return void toast.error(REQUEST_FAILED);
       if (!result.ok) return void toast.error(result.error);
       const { unlinked } = result.data;
       toast.success(unlinked > 0 ? `세계관을 삭제했어요. 작품 ${unlinked}개의 연결이 풀렸어요` : "세계관을 삭제했어요");
@@ -187,6 +208,17 @@ export function WorldEditor({
 
   return (
     <div className="flex flex-col gap-6">
+      {saved && saved.reviewStatus !== "approved" && (
+        <ReviewNotice
+          world={saved}
+          sharedCount={shared.length}
+          stalled={review.stalled}
+          onRetry={retryReview}
+          retrying={retrying}
+          disabled={busy || dirty}
+        />
+      )}
+
       <Field label="세계관 이름" htmlFor="world-name" required description={<WorldPrivacyNote pending={saved?.reviewStatus === "pending"} />} info="내 세계관 목록과 작품의 「세계관 연결」에 보여요. AI에게는 세계관 설정의 제목으로 전달돼요">
         <InputBox count={form.name.length} max={WORLD_NAME_MAX} invalid={nameInvalid}>
           <input
@@ -196,7 +228,7 @@ export function WorldEditor({
             onChange={(e) => setText({ name: e.target.value })}
             placeholder="예) 아스테리아 대륙"
             aria-invalid={nameInvalid || undefined}
-            className={boxedInputClass()}
+            className={boxedInputClass("h-11")}
           />
         </InputBox>
       </Field>
@@ -224,17 +256,6 @@ export function WorldEditor({
 
       {saved && <LinkedWorks linked={linked} newTab={compact} />}
 
-      {saved && saved.reviewStatus !== "approved" && (
-        <ReviewNotice
-          world={saved}
-          sharedCount={shared.length}
-          stalled={review.stalled}
-          onRetry={retryReview}
-          retrying={retrying}
-          disabled={busy || dirty}
-        />
-      )}
-
       <InfoBox>
         세계관을 저장하면 연결한 작품의 다음 답변부터 반영돼요. 공개·링크 공개로 등록한 작품에 연결한 세계관은 고친 내용을 세계관만 한 번
         심사하고, 통과한 뒤에 대화에 반영해요. 심사하는 동안에도 연결한 작품은 그대로 공개돼 있고 대화에는 이전 내용이 쓰여요(채팅
@@ -242,7 +263,7 @@ export function WorldEditor({
       </InfoBox>
 
       {messages.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-3 text-xs text-destructive">
+        <ul className="flex flex-col gap-1 rounded-card border border-destructive/40 bg-destructive/10 px-4 py-3 text-sub text-destructive">
           {messages.map((m) => (
             <li key={m} className="flex gap-1.5">
               <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
@@ -252,24 +273,22 @@ export function WorldEditor({
         </ul>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-        <span role="status" className="mr-auto text-xs font-medium text-primary">{saving ? "저장 중" : dirty ? "저장 전" : ""}</span>
-        {saved ? (
-          <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)} disabled={busy} className="text-destructive hover:text-destructive">
-            {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
-            세계관 삭제
-          </Button>
-        ) : (
-          <span />
-        )}
-        <Button
-          type="button"
-          onClick={submit}
-          disabled={busy || (Boolean(saved) && !dirty)}
-          className="h-11 min-w-24 px-4 font-semibold"
-        >
+      {saved && (
+        <Button type="button" variant="ghost" size="lg" onClick={() => setConfirmDelete(true)} disabled={busy} className="-ml-3 w-fit px-3 text-destructive hover:text-destructive">
+          {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
+          세계관 삭제
+        </Button>
+      )}
+
+      {/* 화면에서는 글이 길어도 저장이 늘 보이게 바닥에 붙인다. 떠 있는 하단 메뉴(--bottom-nav)가 있으면 그 위다.
+          음수 여백은 PageFrame의 아래 여백(pb-16)을 상쇄해, 맨 아래까지 내려도 저장 줄이 올라와 저장 알림과 겹치지 않게 한다. */}
+      <div className={cn("flex items-center justify-between gap-3", compact
+        ? "border-t pt-4"
+        : "sticky bottom-[calc(var(--bottom-nav)+0.25rem)] z-20 -mb-15 rounded-full border bg-popover p-1.5 pl-5 shadow-[0_10px_30px_rgb(0_0_0/0.18)] lg:bottom-4 lg:-mb-12 dark:shadow-[0_10px_30px_rgb(0_0_0/0.45)]")}>
+        <span role="status" className={cn("min-w-0 text-sub", failed ? "text-destructive" : "text-muted-foreground")}>{saving ? "저장 중" : failed ? "저장하지 못했어요" : dirty ? "저장 전" : saved && !compact ? "저장됨" : ""}</span>
+        <Button type="button" size="lg" onClick={submit} disabled={busy || (Boolean(saved) && !dirty)} className="min-w-24">
           {saving && <Loader2 className="animate-spin" />}
-          {saved ? "저장" : "세계관 만들기"}
+          {failed ? "다시 시도" : saved ? "저장" : "세계관 만들기"}
         </Button>
       </div>
 
@@ -315,8 +334,8 @@ function ReviewNotice({
     <div
       role="status"
       className={cn(
-        "flex flex-col gap-2 rounded-xl border px-3.5 py-3 text-xs leading-relaxed",
-        rejected ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+        "flex flex-col gap-2 rounded-card border px-4 py-3 text-sub",
+        rejected ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-amber-500/40 bg-amber-500/10 text-amber-400",
       )}
     >
       <p className="flex items-start gap-1.5 font-semibold">
@@ -337,7 +356,7 @@ function ReviewNotice({
       </p>
       {waiting && (
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={disabled || retrying}>
+          <Button type="button" variant="outline" size="lg" className="px-4" onClick={onRetry} disabled={disabled || retrying}>
             {retrying ? <Loader2 className="animate-spin" /> : <RotateCw />}
             다시 심사 요청
           </Button>
@@ -351,28 +370,26 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">연결한 작품</h2>
-        <span className="text-xs tabular-nums text-muted-foreground">{linked.length}개</span>
+        <h2 className="text-body font-semibold">연결한 작품</h2>
+        <span className="text-label tabular-nums text-muted-foreground">{linked.length}개</span>
       </div>
       {linked.length === 0 ? (
-        <p className="rounded-xl border border-dashed px-4 py-6 text-center text-xs leading-relaxed text-muted-foreground">
-          아직 연결한 작품이 없어요. 캐릭터 제작 화면의 「캐릭터 설정」 탭에서 이 세계관을 연결해 주세요.
+        <p className="text-sub text-muted-foreground">
+          아직 연결한 작품이 없어요. 작품 편집 화면의 「캐릭터 설정」에서 이 세계관을 연결해 주세요.
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {linked.map((work) => {
-            const name = work.name.trim() || "이름 없는 캐릭터";
-            const draft = work.status !== "published";
-            const state = WORK_STATE[work.visibility];
+            const name = work.name.trim() || "이름 없는 작품";
             return (
               <li key={work.id}>
                 <Link
                   href={`/character/${work.id}/edit?tab=details`}
                   prefetch={false}
                   {...(newTab ? { target: "_blank", rel: "noreferrer" } : {})}
-                  className="flex items-center gap-3 rounded-xl border border-border/70 bg-card/60 p-2.5 transition-colors hover:bg-accent/50"
+                  className="flex items-center gap-3 rounded-card border border-border/70 bg-card p-2.5 pr-4 transition-colors hover:border-primary/50"
                 >
-                  <span className="relative aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-[var(--poster-radius)] bg-muted">
+                  <span className="relative aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-poster bg-muted">
                     {work.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={work.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
@@ -380,16 +397,8 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
                       <span className="flex size-full items-center justify-center text-sm font-bold text-muted-foreground">{name.slice(0, 1)}</span>
                     )}
                   </span>
-                  <span className="line-clamp-2 min-w-0 flex-1 text-base font-semibold">{name}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {draft ? (
-                      <Badge className="bg-amber-500/15 text-amber-400">임시 저장</Badge>
-                    ) : (
-                      state && <Badge className={state.className}>{state.label}</Badge>
-                    )}
-                    {!draft && work.reviewStatus === "pending" && <Badge className="bg-amber-500/15 text-amber-400">심사 중</Badge>}
-                    {!draft && work.reviewStatus === "rejected" && <Badge className="bg-destructive/15 text-destructive">반려됨</Badge>}
-                  </span>
+                  <span className="line-clamp-2 min-w-0 flex-1 text-body font-bold">{name}</span>
+                  <WorkStatusLabel status={workStatus(work)} />
                 </Link>
               </li>
             );
@@ -400,20 +409,20 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
   );
 }
 
-function Badge({ className, children }: { className: string; children: string }) {
-  return <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", className)}>{children}</span>;
-}
-
 /** 내 세계관 화면(/my/worlds/new · /my/worlds/[id])의 편집기. 만들면 그 세계관 주소로, 지우면 목록으로 옮긴다 */
 export function WorldEditorScreen({ world }: { world: WorldDetail | null }) {
   const router = useRouter();
   return (
-    <WorldEditor
-      world={world}
-      onSaved={(next, created) => {
-        if (created) router.replace(`/my/worlds/${next.id}`);
-      }}
-      onDeleted={() => router.replace("/my/worlds")}
-    />
+    <>
+      {/* 저장 알림이 바닥에 붙은 저장 줄을 가리지 않게 올린다 (app/layout.tsx의 TOAST_OFFSET) */}
+      <PageStyle css=":root { --toast-lift: 4rem; }" />
+      <WorldEditor
+        world={world}
+        onSaved={(next, created) => {
+          if (created) router.replace(`/my/worlds/${next.id}`);
+        }}
+        onDeleted={() => router.replace("/my/worlds")}
+      />
+    </>
   );
 }

@@ -28,7 +28,7 @@ export default function DeleteAccountPage() {
             탈퇴 사유를 고르고 비밀번호나 확인 문구를 입력한 뒤 동의하고 <strong>탈퇴 신청</strong>을 눌러 주세요.
           </li>
         </ol>
-        <Button asChild className="min-h-11">
+        <Button asChild size="lg">
           <Link href="/settings/account" prefetch={false}>
             계정 설정에서 탈퇴 신청하기
           </Link>
@@ -65,9 +65,9 @@ export default function DeleteAccountPage() {
           </li>
           <li>계약·결제·공급·제작자 정산 기록은 5년, 소비자 불만·분쟁 처리 기록은 3년 동안 보관해요.</li>
         </ul>
-        <div className="mt-4 flex flex-wrap gap-4 text-sm underline underline-offset-4">
-          <Link href="/policy/privacy">개인정보처리방침에서 보관 기간 보기</Link>
-          <Link href="/policy/terms">이용약관</Link>
+        <div className="mt-2 -mb-2 flex flex-wrap gap-x-4 text-sm underline underline-offset-4">
+          <Link href="/policy/privacy" className="flex min-h-11 items-center">개인정보처리방침에서 보관 기간 보기</Link>
+          <Link href="/policy/terms" className="flex min-h-11 items-center">이용약관</Link>
         </div>
       </SettingsCard>
     </SettingsPage>

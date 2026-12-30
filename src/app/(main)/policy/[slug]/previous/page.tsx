@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { PageFrame } from "@/components/layout/page-header";
 import { findPolicy, findPreviousPolicy, PREVIOUS_POLICY_SLUGS } from "@/components/legal/policies";
 import { PolicyDocument } from "@/components/legal/policy-document";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,11 +26,11 @@ export async function generateMetadata({ params }: PageProps<"/policy/[slug]/pre
 
 export default function PreviousPolicyPage({ params }: PageProps<"/policy/[slug]/previous">) {
   return (
-    <div className="mx-auto w-full max-w-3xl px-[var(--catalog-gutter)] py-6 sm:py-10">
-      <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
+    <PageFrame width="read">
+      <Suspense fallback={<Skeleton className="h-96 w-full rounded-card" />}>
         <PreviousPolicyContent params={params} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 

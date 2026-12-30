@@ -29,8 +29,8 @@ async function ContentSettingsContent() {
           show="pairing"
         />
       </SettingsCard>
-      <p className="flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
-        <Info className="mt-px size-3.5 shrink-0" />
+      <p className="flex items-start gap-1.5 text-sub break-keep text-muted-foreground">
+        <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
         검색 결과와 캐릭터 상세, 팔로우한 제작자의 작품처럼 일부 화면에는 이 설정이 적용되지 않아요.
       </p>
     </>
