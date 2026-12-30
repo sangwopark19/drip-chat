@@ -61,8 +61,8 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
   const instructions = verifyEmail
     ? verifyInCard ? undefined : "쿠폰을 등록하려면 먼저 이메일을 인증해 주세요."
     : initialCode
-      ? "미리 입력된 코드를 확인하고 등록을 눌러 주세요."
-      : "이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요.";
+      ? "코드를 확인하고 등록을 눌러 주세요."
+      : undefined;
   const chargeHref = storeHref("charge", { fromRoom });
   const couponSection = (
     <StoreSection
@@ -110,15 +110,9 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
         </Link>
       )}
       {verifyEmail && (
-        <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
-          <MailCheck className="mt-0.5 size-4 shrink-0 text-amber-400" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="text-sm font-semibold">이메일 인증을 마치면 보상을 받을 수 있어요</p>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              출석 체크·{spin.slots ? "룰렛·" : ""}쿠폰·친구 초대 보상은 이메일을 인증한 계정에만 드려요. 한 사람이 여러 계정으로
-              보상을 받는 것을 막기 위해서예요.
-            </p>
-          </div>
+        <div role="status" className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
+          <MailCheck className="size-4 shrink-0 text-amber-400" />
+          <p className="min-w-0 flex-1 text-sm font-semibold break-keep">이메일 인증하고 보상 받기</p>
           {!coupon && (
             <Button asChild size="sm" className="shrink-0 rounded-full">
               <Link href="/settings/account" target={fromRoom ? "_blank" : undefined} rel="noreferrer">인증하기{fromRoom && " (새 탭)"}</Link>
@@ -133,7 +127,6 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
             출석 체크
           </>
         }
-        description={`매일 출석하고 보너스 ${POINT_NAME}을 받아요. 한국 시간 자정에 새로 시작해요.`}
       >
         <CheckinCard status={checkin} />
       </StoreSection>
@@ -165,7 +158,7 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
             친구 초대
           </>
         }
-        description={`친구가 내 초대 코드를 등록하고 첫 결제를 하면 나와 친구 모두 ${REFERRAL_REWARD.toLocaleString()}${POINT_NAME}을 받아요. (유효기간 ${REFERRAL_BONUS_DAYS}일)`}
+        description={`친구가 첫 결제를 하면 둘 다 ${REFERRAL_REWARD.toLocaleString()}${POINT_NAME} · ${REFERRAL_BONUS_DAYS}일`}
       >
         <ReferralCard
           code={referral.code}

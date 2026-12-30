@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircle2, XCircle } from "lucide-react";
 import type { CheckoutReturn } from "@/components/chat/checkout-reading";
+import { StoreReturnLink } from "./store-return-link";
 import { ReturnToRoom } from "./return-to-room";
 import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,8 @@ export function PaymentResult({
   title: string;
   description?: ReactNode;
   children?: ReactNode;
-  actions: { href: string; label: string; primary?: boolean; checkout?: CheckoutReturn }[];
+  /** back: 충전하러 오기 전 화면이 이 탭에 남아 있으면 그리로 보낸다 */
+  actions: { href: string; label: string; primary?: boolean; checkout?: CheckoutReturn; back?: boolean }[];
 }) {
   const Icon = ok ? CheckCircle2 : XCircle;
   return (
@@ -50,7 +52,7 @@ export function PaymentResult({
             // 세로로 쌓일 때 flex-1(기준 0)이면 높이가 글자만큼 줄어들어, 가로로 놓일 때만 너비를 나눈다.
             className={cn("h-11 rounded-xl font-semibold sm:flex-1", a.primary && "bg-brand text-white")}
           >
-            <Link href={a.href}>{a.label}</Link>
+            {a.back ? <StoreReturnLink fallback={{ href: a.href, label: a.label }} /> : <Link href={a.href}>{a.label}</Link>}
           </Button>
         ))}
       </div>

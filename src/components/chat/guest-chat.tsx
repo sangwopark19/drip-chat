@@ -99,6 +99,13 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const login = withNext("/login", next);
   // 나눈 대화가 있으면 저장한 뒤, 없으면 바로 성인 인증 화면을 연다.
   const adultNext = view && (count || ad) ? guestPath(view.id, true) : adultCheckPath(start);
+  const bonus = signupBonus && (
+    <p className="flex flex-wrap items-center justify-center gap-x-1 text-sm">
+      <Crown aria-hidden className="size-4 text-primary" />
+      <strong className="text-primary">신규 가입 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
+      <span className="text-xs text-muted-foreground">· {SIGNUP_BONUS_DAYS}일</span>
+    </p>
+  );
   const resolve = useMemo<ResolveSpeaker>(() => {
     const speaker = speakerResolver({ mainName: name, userName: guestName(scene), cast: [], images: [] });
     return value => {
@@ -290,15 +297,13 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
             {/* 작품의 첫 장면은 길다. 대화방처럼 장면을 읽은 자리에서 첫 답장을 고르게 한다. */}
             {!ad && replies}
             {nudge && (
-              <aside aria-label="대화 저장 안내" className="relative break-keep rounded-2xl border border-primary/20 bg-primary/5 py-3.5 pr-12 pl-4 text-sm leading-relaxed">
-                <p className="font-semibold">지금까지 나눈 대화를 저장해 둘까요?</p>
-                <p className="mt-0.5 text-muted-foreground">
-                  가입하면 여기서 바로 이어져요.{signupBonus && ` ${SIGNUP_BONUS.toLocaleString("ko-KR")}${POINT_NAME}도 드려요.`}
-                </p>
+              <aside aria-label="대화 저장 안내" className="flex items-center gap-1">
                 <a href={signup} onClick={() => trackEvent("guest_early_entry", { place: "nudge" })}
-                  className="mt-1 inline-flex min-h-10 items-center gap-1 font-semibold text-primary underline underline-offset-4">가입하고 저장하기</a>
+                  className="flex min-h-12 min-w-0 flex-1 flex-wrap items-center justify-center gap-x-2 rounded-2xl bg-primary px-4 py-2 text-center font-semibold text-primary-foreground hover:bg-primary/90">
+                  이 대화 저장하기{signupBonus && <span className="text-sm">+{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</span>}
+                </a>
                 <button type="button" aria-label="저장 안내 닫기" onClick={() => setNudged(true)}
-                  className="absolute top-1 right-1 grid size-11 place-items-center text-muted-foreground"><X className="size-4" /></button>
+                  className="grid size-11 shrink-0 place-items-center text-muted-foreground"><X className="size-4" /></button>
               </aside>
             )}
           </div>
@@ -312,15 +317,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                 <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-red-600 bg-white text-xs font-black text-black">19</span>
                 여기부터는 성인 인증이 필요해요
               </h2>
-              <p className="mt-1 text-balance text-sm text-muted-foreground">
-                가입하고 휴대폰으로 만 19세 이상인지 확인하면 성인 작품을 볼 수 있어요.{Boolean(count) && " 지금까지 나눈 대화도 저장돼요."}
-              </p>
-              {signupBonus && (
-                <p className="mt-2 text-sm [@container(height<26rem)]:hidden">
-                  <strong className="text-primary">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
-                  <span className="text-xs text-muted-foreground"> · {SIGNUP_BONUS_DAYS}일간 사용</span>
-                </p>
-              )}
+              {bonus && <div className="mt-1.5 [@container(height<26rem)]:hidden">{bonus}</div>}
               <a href={withNext("/signup", adultNext)} onClick={() => trackEvent("guest_early_entry", { place: "adult", target: "signup" })}
                 className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2">
                 가입하고 성인 인증하기<ArrowRight aria-hidden className="size-4" />
@@ -337,31 +334,22 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
               <h2 className="text-lg font-bold tracking-tight [@container(height<26rem)]:text-base" aria-live="polite">
                 {!count ? "무료 대화를 모두 썼어요" : ad || speaks ? name + "에게 다음 답장을 보내볼까요?" : "다음 이야기를 이어가 볼까요?"}
               </h2>
-              <p className="mt-1 text-sm text-muted-foreground">{count ? "가입하거나 로그인하면 지금까지 나눈 대화가 저장돼요." : "가입하면 이 장면으로 바로 대화를 시작해요."}</p>
-              {signupBonus && (
-                <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1 text-sm [@container(height<26rem)]:mt-1">
-                  <Crown aria-hidden className="size-4 text-primary" />
-                  <strong className="text-primary">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
-                  <span className="text-xs text-muted-foreground">· {SIGNUP_BONUS_DAYS}일간 사용</span>
-                </p>
-              )}
+              {bonus && <div className="mt-1.5 [@container(height<26rem)]:mt-1">{bonus}</div>}
               {kakao && (
                 <div className="mt-3">
                   <SocialAuth mode="guest" next={next} providers={{ kakao: true, google: false, apple: false }}
                     browser={kakao.browser} authOrigin={kakao.authOrigin} />
                 </div>
               )}
-              <div className={kakao ? "mt-1 flex flex-wrap items-center justify-center gap-x-5 text-sm" : undefined}>
+              <div className={kakao ? "mt-1 flex flex-wrap items-center justify-center gap-x-3 text-sm text-muted-foreground" : undefined}>
                 <a href={signup} onClick={() => trackEvent("guest_auth_entry", { target: "signup" })}
-                  className={kakao ? "inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
+                  className={kakao ? "inline-flex min-h-11 items-center px-2 underline underline-offset-4"
                     : "mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2"}>
-                  {kakao ? "다른 방법으로 가입" : count ? "가입하고 이어서 대화하기" : "가입하고 대화 시작하기"}
+                  {kakao ? "다른 방법으로 가입" : count ? "가입하고 이어가기" : "가입하고 시작하기"}
                   {!kakao && <ArrowRight aria-hidden className="size-4" />}
                 </a>
                 <a href={login} onClick={() => trackEvent("guest_auth_entry", { target: "login" })}
-                  className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-muted-foreground">
-                  {!kakao && "이미 계정이 있나요?"} <span className="font-semibold text-foreground underline underline-offset-4">로그인</span>
-                </a>
+                  className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground underline underline-offset-4">로그인</a>
               </div>
             </div>
           ) : (
@@ -383,8 +371,9 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                 <button type="submit" aria-label="전송" disabled={Boolean(sending) || !draft.trim()}
                   className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45"><ArrowUp /></button>
               </form>
-              <div className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-                {count || error ? <a className="inline-block py-1 font-medium text-primary underline" href={signup} onClick={() => trackEvent("guest_early_entry")}>지금 가입하거나 로그인해서 이어가기</a>
+              {/* 저장 권유 버튼이 떠 있으면 같은 링크를 겹쳐 보여 주지 않는다. */}
+              <div className="mt-2 text-center text-xs leading-5 text-muted-foreground empty:hidden">
+                {nudge ? null : count || error ? <a className="inline-block py-1 font-medium text-primary underline" href={signup} onClick={() => trackEvent("guest_early_entry")}>가입하고 저장하기</a>
                   : <>만 14세 이상 · AI 대화는 24시간 임시 저장돼요. <a className="underline" href="/policy/privacy" target="_blank" rel="noreferrer">개인정보 안내</a>
                     {!ad && <> · <a className="inline-block py-1 underline" href={login} onClick={() => trackEvent("guest_early_entry", { place: "start", target: "login" })}>이미 회원이면 로그인</a></>}</>}
               </div>

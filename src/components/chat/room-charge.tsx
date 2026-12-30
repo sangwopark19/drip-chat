@@ -7,7 +7,7 @@ import { ChevronDown, X } from "lucide-react";
 import { toast } from "sonner";
 import { paidPointValidity } from "@/components/legal/policies/paid-validity";
 import { ChargeFeedback } from "@/components/store/charge-feedback";
-import { ChargeOffer, registerOffer } from "@/components/store/charge-offer";
+import { ChargeOffer, CouponLine, registerOffer } from "@/components/store/charge-offer";
 import { couponPreview, giftChoice } from "@/components/store/charge-preview";
 import { GiftAmount } from "@/components/store/gift-ticket";
 import { PurchaseButton } from "@/components/store/purchase-dialog";
@@ -337,8 +337,9 @@ export function RoomProducts({ roomId, model, cost, output, wallet, offer, expan
     if (!gift) return null;
     const state = offer.gift ? "registered" : offer.needsVerify ? "verify" : "eligible";
     const preview = couponPreview(gift, state, product, wallet.spendable, cost.total);
-    return preview && <ChargeOffer newTab preview={preview} surface={store ? "store" : "room"} test={offer.test}
-      inDialog={inDialog} disabled={updating} onRegister={register} />;
+    if (!preview) return null;
+    const shared = { preview, test: offer.test, disabled: updating, onRegister: register };
+    return store || inDialog ? <ChargeOffer newTab surface={store ? "store" : "room"} inDialog={inDialog} {...shared} /> : <CouponLine {...shared} />;
   };
 
   const productButton = (product: ChargeProduct, primary: boolean, first = false) => {
