@@ -1,4 +1,4 @@
-import { OVERHAUL_EFFECTIVE_DATE, type Policy, type PolicyBlock } from "./types";
+import { FLAT_PRICE_TERMS_DATE, type Policy, type PolicyBlock } from "./types";
 
 export const PUBLIC_COVER_DATE = "2026-12-22";
 export const PUBLIC_COVER_RULE = "성인 작품도 전체 이용가 기준으로 별도 심사한 표지와 제목, 소개를 19 표시와 함께 인증 전 웹 홈과 상세에 보여 줄 수 있어요. 성인용 본문과 추가 이미지, 대화는 성인 인증을 마치고 직접 ‘성인작 보기’를 켜야 이용할 수 있어요.";
@@ -13,7 +13,7 @@ const changes: Record<string, [string, string]> = {
 /** 현행 약관과 외부 홍보 개정 예정본 모두에 같은 웹 운영 기준을 적용한다. 이전 원문은 비교용으로 보존한다. */
 export function publicCoverPolicy(policy: Policy, previous: boolean) {
   const change = changes[policy.slug];
-  if (!change || (previous && !(policy.slug === "terms" && policy.effectiveDate === OVERHAUL_EFFECTIVE_DATE))) return null;
+  if (!change || (previous && !(policy.slug === "terms" && policy.effectiveDate === FLAT_PRICE_TERMS_DATE))) return null;
   const [prefix, replacement] = change;
   let before = "";
   function amend(text: string) {

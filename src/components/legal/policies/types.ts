@@ -28,6 +28,12 @@ export const POLICY_EFFECTIVE_DATE = "2026-11-03";
  */
 export const OVERHAUL_EFFECTIVE_DATE = "2026-12-07";
 
+/**
+ * 메시지 1회 고정가(2026-12-22)로 없어진 답변 뒤 차감 문장을 이용약관에서 지우는 시행일. 2026-12-22 공지에 지울 문장·이유·시행일을 적었다.
+ * 이 개정은 시행일 당일에 운영에 반영한다. 그 전에 반영하면 아직 적용 중인 2026-12-07 시행본을 볼 곳이 없어진다.
+ */
+export const FLAT_PRICE_TERMS_DATE = "2026-12-30";
+
 /** 외부 홍보 개정안의 예정일. 배포 전에 공지와 제작자 개별 통지를 모두 마친 날부터 60일 이상인지 확인한다. */
 export const PROMOTION_EFFECTIVE_DATE = "2027-02-15";
 
