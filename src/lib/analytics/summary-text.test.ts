@@ -5,7 +5,7 @@ import { change, share, summaryText } from "./summary-text";
 
 const now = new Date("2026-12-29T08:00:00Z");
 const base: Summary = {
-  period: "7", from: "2026-12-23", end: "2026-12-29", visitors: 1200, trials: 90, signups: 30, chatted: 20,
+  period: "7", from: "2026-12-23", end: "2026-12-29", visitors: 1200, affiliate: 0, trials: 90, signups: 30, chatted: 20,
   money: { buyers: 2, orders: 3, revenue: 3000, fresh: 1, outside: 0 },
   sources: [
     { source: "meta_ad", visitors: 1100, signups: 25, ad: true, spend: 500000, cpa: 20000 },
@@ -30,11 +30,12 @@ test("보고 문장은 화면의 숫자와 직전 기간 차이를 그대로 적
 
 test("받지 못한 틱톡 광고비와 일부만 기록된 방문을 보고 문장에도 밝힌다", () => {
   const text = summaryText({
-    ...base, period: "all", from: "2026-11-14", before: null, measured: { visits: false, trials: false },
+    ...base, period: "all", from: "2026-11-14", before: null, measured: { visits: false, trials: false }, affiliate: 6658,
     sources: [{ source: "tiktok_ad", visitors: 900, signups: 0, ad: true, spend: null, cpa: null }, ...base.sources],
     ads: { ...base.ads, incomplete: true, cpa: null, overall: null },
   }, now);
   assert.match(text, /광고비 500,000원 \(일부 누락\), 광고로 온 가입 25명\n- 틱톡 광고비는 아직 받지 못해 빠져 있음/);
+  assert.match(text, /- 틱톡 제휴 앱에서 온 6,658명은 방문자에서 뺌/);
   assert.match(text, /- 2026\.12\.11 전 방문자는 일부만 기록됨/);
   assert.doesNotMatch(text, /보다|1명당/);
 });

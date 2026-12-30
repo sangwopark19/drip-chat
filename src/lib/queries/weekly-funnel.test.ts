@@ -67,6 +67,7 @@ test("주별 고유 인원과 이어진 인원을 세고 관리자·제작자·�
   await visit("m4", "picked-app", at(4));
   await visit("a1", "admin", at(4), { userId: "boss" });
   await visit("a2", "office", at(4), { userId: "staff" });
+  await visit("ad-app", "ad-app", at(3), { utmSource: "tiktok", utmMedium: "paid_social", utmCampaign: "xmas26_carousel", referrerHost: "www.pangleglobal.com" });
   await visit("bot", "bot", at(4), { country: "US", device: "desktop", os: "Linux", browser: "Chrome", landingPath: "/tags", events: 0 });
   await db.insert(adGuestTrials).values([
     { sessionId: "s4", userId: "late", completedAt: at(6, 19) },
@@ -85,6 +86,8 @@ test("주별 고유 인원과 이어진 인원을 세고 관리자·제작자·�
   await event("s4", "guest_reply_visible", at(6, 19), { turn: 3 });
   await event("s4", "guest_signup_prompt", at(6, 19));
   await event("m2", "guest_first_send", at(4));
+  await event("ad-app", "guest_first_send", at(3));
+  await event("ad-app", "guest_signup_prompt", at(3));
   await event("s1b", "room_low", at(3), { empty: false });
   await event("s1b", "room_low", at(4), { empty: true });
   await event("s1b", "room_product_select", at(4, 13), { amount: 1000 });
