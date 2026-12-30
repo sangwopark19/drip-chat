@@ -1,4 +1,4 @@
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { attendance, readerWallet } from "@areun/mobile-contracts";
 import { production } from "./client";
@@ -85,7 +85,7 @@ export function Me({ call, profile, rooms, go, open, signOut }: {
         <Row icon="settings" title="설정" press={() => go("설정")} last />
       </Group>
       <View style={s.foot}>
-        <Text style={s.version}>아른 v{Constants.expoConfig?.version}</Text>
+        <Text style={s.version}>아른 v{(Platform.OS === "android" && Constants.expoConfig?.android?.version) || Constants.expoConfig?.version}</Text>
         <Button small kind="line" icon="logout" title="로그아웃" press={signOut} />
       </View>
     </View>

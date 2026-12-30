@@ -47,7 +47,8 @@ type Props = {
   start: (w: Work, key: string, fresh?: boolean) => Promise<boolean | void>;
   community: (w: Work) => void;
   login: () => void;
-  state: (detail: boolean, ranking: boolean) => void;
+  /** nested: 검색이나 태그처럼 뒤로 가기로 홈에 돌아올 화면 */
+  state: (detail: boolean, ranking: boolean, nested: boolean) => void;
   registerBack: (fn: () => void) => void;
   /** 하단 탭을 눌렀을 때 화면을 다시 만들지 않고 그 목록의 맨 위로 보낸다. */
   registerLand?: (fn: (ranking: boolean) => void) => void;
@@ -564,15 +565,18 @@ function Explore(props: Props) {
     requestAnimationFrame(() => scrollTo(0, place));
   }
   useEffect(() => {
-    state(!!selected, tab === "랭킹");
-  }, [selected, tab, state]);
+    state(!!selected, tab === "랭킹", !!selected || search || tab === "태그");
+  }, [selected, search, tab, state]);
   useEffect(() => {
     registerBack(() => {
       if (closeTopDialog()) return;
       if (selected) close();
-      else change("홈");
+      else if (search) {
+        searching(false);
+        setQuery("");
+      } else change("홈");
     });
-  }, [registerBack, selected]);
+  }, [registerBack, selected, search]);
   useEffect(() => {
     registerLand?.((rank) => {
       for (const dialog of document.querySelectorAll("dialog")) dialog.close();

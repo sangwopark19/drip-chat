@@ -73,6 +73,7 @@ async function verify() {
         Object.assign(window, { ReactNativeWebView: { postMessage(raw: string) {
           const message = JSON.parse(raw);
           if (message.type === "READY") document.documentElement.dataset.ready = "yes";
+          if (message.type === "PANEL") document.documentElement.dataset.panel = String(message.payload.open);
           if (message.type === "OPEN_ROOM") document.documentElement.dataset.room = message.payload.roomId;
         } } });
       });
@@ -82,10 +83,22 @@ async function verify() {
           type, epoch: 1, sessionEpoch: 1, ticket: "test", nonce: "test-session-nonce", guest: false, landing,
         }) }));
       }, [type, landing] as const);
+      // 앱은 안쪽 화면이 열렸다고 들었을 때만 기기의 뒤로 가기를 웹 화면에 넘긴다.
+      const panel = (open: boolean) => page.locator(`html[data-panel=${open}]`).waitFor();
       await dispatch("HELLO");
       await page.locator("html[data-ready=yes]").waitFor();
       await dispatch("INIT", screen === "explore" ? "home" : undefined);
       if (screen === "explore") {
+        await panel(false);
+        await page.getByRole("button", { name: "검색", exact: true }).click();
+        await panel(true);
+        await dispatch("BACK");
+        await page.getByRole("searchbox").waitFor({ state: "detached" });
+        await panel(false);
+        await page.getByRole("button", { name: "태그", exact: true }).click();
+        await panel(true);
+        await dispatch("BACK");
+        await panel(false);
         await page.getByRole("button", { name: "시계 공방 상세 보기" }).click();
         await page.getByText("어서 와요.").waitFor();
         // 하단 탭을 누르면 상세를 닫고 그 목록을 보인다.
@@ -147,6 +160,21 @@ async function verify() {
         await page.getByRole("button", { name: "닫기", exact: true }).click();
         assert.equal(await page.getByRole("dialog").count(), 0);
       } else {
+        // 기기의 뒤로 가기는 창, 편집 화면 순서로 닫고 쓰던 내용이 있으면 먼저 묻는다.
+        await panel(false);
+        await page.getByRole("button", { name: /채팅 게임 만들기/ }).click();
+        await panel(true);
+        await dispatch("BACK");
+        await panel(false);
+        await page.getByRole("button", { name: /캐릭터챗 만들기/ }).click();
+        await page.locator("#character-name").fill("하늘");
+        await dispatch("BACK");
+        await page.getByText("저장하지 않고 나갈까요?").waitFor();
+        await dispatch("BACK");
+        await page.getByRole("alertdialog").waitFor({ state: "detached" });
+        assert.equal(await page.locator("#character-name").inputValue(), "하늘");
+        await dispatch("BACK");
+        await page.getByRole("button", { name: "나가기", exact: true }).click();
         await page.getByRole("button", { name: /채팅 게임 만들기/ }).click();
         await page.getByRole("button", { name: "AI 초안" }).waitFor();
         await page.getByRole("button", { name: "예시로 시작" }).click();
