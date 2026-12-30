@@ -120,7 +120,7 @@ export async function requireAdmin() {
   return current;
 }
 
-/** 성인 콘텐츠 노출 여부: 사이트가 성인 콘텐츠를 노출 중 + 성인 인증(1년 안) + 사용자가 직접 켠 경우에만 */
+/** 성인 콘텐츠 노출 여부: 사이트가 성인 콘텐츠를 노출 중 + 성인 인증(1년 안) + 성인작 보기가 켜진 경우에만 */
 export function canSeeAdult(current: CurrentUser | null) {
   return Boolean(current?.adultContentVisible && current.adultVerified && current.showAdult);
 }
