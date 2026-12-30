@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Award, Bell, FileText, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, Settings2, Shield, Ticket, UserPlus, Gift } from "lucide-react";
+import { GuestTrial } from "@/components/chats/guest-trial";
 import { ResumeRow } from "@/components/home/home-sections";
 import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
@@ -12,6 +14,7 @@ import { tierInfo } from "@/lib/club-tiers";
 import { gradeInfo } from "@/lib/creator";
 import { DISCORD_INVITE } from "@/lib/feedback/options";
 import { homeSerif } from "@/lib/fonts";
+import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
 import { donationsHref, showsCreatorTools } from "@/lib/me-menu";
 import { getWallet } from "@/lib/points";
 import { listLikedCharacters } from "@/lib/queries/characters";
@@ -20,7 +23,7 @@ import { countMyWork } from "@/lib/queries/creator";
 import { fortuneAccess } from "@/lib/fortune/access";
 import { getSajuProfile } from "@/lib/fortune/profile";
 import { recentResumes } from "@/lib/queries/home";
-import { requireUser } from "@/lib/session";
+import { getCurrentUser, requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "마이페이지" };
@@ -42,6 +45,10 @@ export default function MePage() {
 }
 
 async function MeContent() {
+  if (!(await getCurrentUser())) {
+    const trial = await guestResume((await cookies()).get(GUEST_COOKIE)?.value);
+    if (trial) return <GuestTrial trial={trial} />;
+  }
   const me = await requireUser("/me");
   const [wallet, work, resumes, liked, personas, saju, fortune] = await Promise.all([
     getWallet(me.id),

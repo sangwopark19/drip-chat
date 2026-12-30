@@ -79,7 +79,7 @@ export function SignupForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3.5" noValidate aria-busy={pending}>
+    <form onSubmit={onSubmit} className="flex flex-col gap-3" noValidate aria-busy={pending}>
       <Field id="signup-name" label="닉네임" error={shown("name")} hint={`${fields.name.trim().length}/${NICKNAME_MAX}`}>
         <Input
           {...field("name")}

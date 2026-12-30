@@ -8,7 +8,6 @@ import { GiftTermList, GiftTicket } from "./gift-ticket";
 export function ChargeGiftNotice({ gift, className, chargeHref }: { gift: ChargeGift; chargeHref: string; className?: string }) {
   return (
     <GiftTicket theme={gift.theme} state="held" title={giftTitle(gift)} className={className}>
-      <p className="text-[13px] font-medium break-keep">원하는 충전에 한 번 쓸 수 있어요. 결제할 때 이번에 쓸지 아껴둘지 고르면 돼요.</p>
       <GiftTermList terms={giftTerms(gift)} className="text-muted-foreground" />
       <Button asChild size="sm" className="mt-1 h-10 self-start rounded-lg px-4">
         <Link href={chargeHref}>충전 상품 보기</Link>

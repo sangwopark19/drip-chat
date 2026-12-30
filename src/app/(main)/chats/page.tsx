@@ -3,15 +3,17 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { ChatsEmpty } from "@/components/chats/chats-empty";
+import { GuestTrial } from "@/components/chats/guest-trial";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InstallTip } from "@/components/web-app/install";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { homeSerif } from "@/lib/fonts";
+import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import { characterAccess } from "@/lib/queries/characters";
 import { listRooms, previewLine } from "@/lib/queries/chats";
 import { firstChatPicks } from "@/lib/queries/home";
-import { requireUser } from "@/lib/session";
+import { getCurrentUser, requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "채팅 목록" };
@@ -22,6 +24,7 @@ const INSTALL_TIP_MESSAGES = 10;
 /*
  * 채팅 목록. 위 '이어서 대화하기'는 지금 열 수 있는 최근 방을,
  * 아래 '지난 대화'는 나머지 방을 촘촘한 목록으로 보여 준다 (components/chats/chat-room-list.tsx, lib/chat-list.ts).
+ * 비회원은 하던 체험이 있으면 그 대화를, 없으면 로그인 화면을 본다.
  * 대화가 하나도 없으면 첫 대화로 권할 작품 표지를 보여 준다 (components/chats/chats-empty.tsx).
  */
 export default function ChatsPage() {
@@ -35,6 +38,15 @@ export default function ChatsPage() {
 }
 
 async function Rooms() {
+  if (!(await getCurrentUser())) {
+    const trial = await guestResume((await cookies()).get(GUEST_COOKIE)?.value);
+    if (trial) return (
+      <>
+        <h1 className="font-serif text-2xl font-bold lg:text-[30px]">채팅</h1>
+        <GuestTrial trial={trial} />
+      </>
+    );
+  }
   const me = await requireUser("/chats");
   const rows = await listRooms(me.id);
 

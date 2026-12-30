@@ -66,10 +66,7 @@ export function ConsentList({ consents, onChange, error, disabled }: {
         </ul>
       </div>
       {error && <p id={`${prefix}-error`} role="alert" className="text-xs text-destructive">{error}</p>}
-      <p className="break-keep text-xs leading-relaxed text-muted-foreground">
-        AI 캐릭터의 답변은 창작물이며 사실과 다를 수 있어요. 선택 항목은 동의하지 않아도 가입할 수 있고, 설정에서 언제든 바꿀 수
-        있어요.
-      </p>
+      <p className="break-keep text-xs text-muted-foreground">선택 항목은 동의하지 않아도 가입할 수 있어요.</p>
     </fieldset>
   );
 }
@@ -95,7 +92,7 @@ function ConsentRow({
 }) {
   return (
     <li className={cn("flex items-center gap-2", indent && "pl-6")}>
-      <label htmlFor={id} className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg break-keep px-1 py-1.5 text-[13px]">
+      <label htmlFor={id} className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg break-keep px-1 py-1 text-[13px]">
         <Checkbox id={id} aria-required={required} aria-invalid={invalid} checked={checked} onCheckedChange={(v) => onCheckedChange(v === true)} />
         <span className="min-w-0">
           <span className={cn("mr-1 font-medium", required ? "text-primary" : "text-muted-foreground")}>
@@ -109,7 +106,7 @@ function ConsentRow({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex min-h-10 min-w-10 shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-foreground"
+          className="flex min-h-9 min-w-10 shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-foreground"
           aria-label={`${label} 전문 보기`}
         >
           보기

@@ -1794,7 +1794,7 @@ export function ChatView(props: ChatViewProps) {
           <AlertDialogFooter>
             <AlertDialogCancel>닫기</AlertDialogCancel>
             <AlertDialogAction asChild>
-              <Link href={storePath} onNavigate={enterStore}>상점으로 가기</Link>
+              <Link href={storePath} onNavigate={enterStore}>충전하기</Link>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1899,6 +1899,8 @@ export function ChatView(props: ChatViewProps) {
         cost={sceneCost}
         replacing={Boolean(dialogId && extras[dialogId]?.attachments?.length)}
         photo={Boolean(dialogPhoto)}
+        store={storePath}
+        onStore={enterStore}
         onConfirm={(skip) => {
           const id = dialogId;
           setDialog(null);

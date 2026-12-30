@@ -137,7 +137,7 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
         title={test ? "테스트 결제가 완료됐어요" : "결제가 완료됐어요"}
         description={test ? "실제 청구 없이 테스트 상품이 지급됐어요." : order.kind === "pass" ? "이용권이 바로 적용돼요." : `충전한 ${POINT_NAME}을 바로 쓸 수 있어요.`}
         actions={[
-          backToRoom ?? { href: order.kind === "pass" ? "/store?tab=pass" : "/", label: order.kind === "pass" ? "이용권 확인" : "대화하러 가기", primary: true },
+          backToRoom ?? { href: order.kind === "pass" ? "/store?tab=pass" : "/", label: order.kind === "pass" ? "이용권 확인" : "대화하러 가기", primary: true, back: order.kind !== "pass" },
           { href: "/store?tab=history&view=orders", label: "결제 내역" },
         ]}
       >

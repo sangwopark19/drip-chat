@@ -118,31 +118,24 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
   const resume = mode !== "consent" && guestResumeId(next);
   return (
     <div className="flex flex-col gap-1.5 break-keep">
-      <h1 className={resume ? "sr-only" : "text-2xl font-bold tracking-tight"}>
+      <h1 className={resume ? "sr-only" : "text-2xl font-bold tracking-tight max-lg:group-has-[[data-email-open]]/auth:sr-only"}>
         {mode === "consent" ? "가입 동의 확인" : coupon ? `${action}하고 쿠폰 ${christmas ? "받기" : "등록하기"}` : mode === "login" ? "아른 로그인" : "아른 회원가입"}
       </h1>
       {bonus && (
         <p className="text-sm">
-          신규 가입 시 <strong className="text-primary">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>을 바로 드려요. <span className="text-xs text-muted-foreground">({SIGNUP_BONUS_DAYS}일간 사용)</span>
-          {model?.cost ? <span className="mt-1 block text-xs text-muted-foreground">
-            {model.name} 약 {Math.floor(SIGNUP_BONUS / model.cost)}회 · 1회 {model.cost}{POINT_NAME}(기본 길이), 답변이 길어져도 같아요.
-          </span> : null}
+          신규 가입 <strong className="text-primary">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
+          <span className="text-xs text-muted-foreground"> · {SIGNUP_BONUS_DAYS}일{model?.cost ? ` · ${model.name} 약 ${Math.floor(SIGNUP_BONUS / model.cost)}회` : ""}</span>
         </p>
       )}
       {coupon && (
-        <div className="rounded-xl bg-muted/60 px-3 py-2.5 text-[13px] leading-relaxed">
-          {active && (
-            <p className="mb-1">
-              <strong>크리스마스 충전 2배 쿠폰</strong><br />
-              원하는 충전에 한 번 쓰면 충전한 만큼 크라운을 최대 5만까지 더 드려요.{" "}
-              <Link href="/events/christmas-gift" target="_blank" rel="noreferrer" className="underline underline-offset-2">기간·조건 보기</Link>
-            </p>
-          )}
-          <p className="text-muted-foreground">
-            {active ? `${action}하면 쿠폰이 바로 들어와요.${mailEnabled() ? " 이메일로 가입한 계정은 메일 인증 뒤에 들어와요." : ""}`
-              : `${action} 후 상점에서 쿠폰을 등록해 주세요.${mailEnabled() ? " 쿠폰 등록에는 이메일 인증이 필요해요." : ""}`}
-          </p>
-        </div>
+        <p className="text-sm">
+          {active ? (
+            <>
+              충전 2배 쿠폰 <Link href="/events/christmas-gift" target="_blank" rel="noreferrer" className="text-xs underline underline-offset-2">조건 보기</Link>
+              {mailEnabled() && <span className="block text-xs text-muted-foreground">이메일 계정은 메일 인증 뒤 들어와요.</span>}
+            </>
+          ) : `${action} 후 상점에서 등록해 주세요.${mailEnabled() ? " 이메일 인증이 필요해요." : ""}`}
+        </p>
       )}
     </div>
   );

@@ -76,7 +76,7 @@ export function CouponForm({ initialCode = "", verifyEmail, chargeHref }: { char
       {code && !couponCode(code) && <p className="text-xs text-muted-foreground">코드를 3자 이상 입력해 주세요.</p>}
       {verifyEmail && <VerificationRequest email={verifyEmail} coupon={code} />}
       <p className="text-xs leading-relaxed text-muted-foreground">
-        쿠폰은 다른 사람에게 넘기거나 팔 수 없어요. 충전 2배 쿠폰은 받아 두었다가 기간 안에 원하는 충전에 한 번 쓸 수 있어요.
+        계정당 한 번 · 다른 사람에게 넘기거나 팔 수 없어요
       </p>
     </form>
   );

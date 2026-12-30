@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
+import { myImageWallet } from "@/app/(main)/ai-image/actions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { MESSAGE_FEEDBACK_REASONS, type MessageFeedbackReason } from "@/lib/chat/options";
-import { AUTO_IMAGE_DISCOUNT, BRANCH_DAILY_LIMIT, POINT_NAME } from "@/lib/config";
+import { BRANCH_DAILY_LIMIT, POINT_NAME } from "@/lib/config";
 import type { FreeReplies } from "@/lib/free-replies";
 import { ModelList } from "./model-picker";
 import type { ChatModelInfo, ChatPass } from "./types";
@@ -211,6 +213,8 @@ export function SceneImageConfirm({
   cost,
   replacing,
   photo = false,
+  store,
+  onStore,
   onConfirm,
 }: {
   open: boolean;
@@ -218,9 +222,28 @@ export function SceneImageConfirm({
   cost: number;
   replacing: boolean;
   photo?: boolean;
+  /** 충전한 크라운이 모자랄 때 가는 상점 주소 */
+  store: string;
+  onStore: () => void;
   onConfirm: (skipNext: boolean) => void;
 }) {
   const [skip, setSkip] = useState(false);
+  // null: 아직 모름, undefined: 못 읽음(서버가 만들 때 다시 확인한다)
+  const [wallet, setWallet] = useState<{ paid: number; bonus: number } | null | undefined>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const read = () => void myImageWallet().catch(() => null).then((res) => {
+      if (alive) setWallet(res?.ok ? res.data : undefined);
+    });
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", read);
+    };
+  }, [open]);
+  const short = !!wallet && wallet.paid < cost;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -229,27 +252,25 @@ export function SceneImageConfirm({
             {replacing ? "장면 이미지를 다시 만들까요?" : photo ? "사진을 볼까요?" : "장면 이미지를 만들까요?"}
           </DialogTitle>
           <DialogDescription>
-            {photo && !replacing ? "캐릭터가 보여 준 사진을 이미지로 그려요." : "이 답변의 장면을 이미지로 그려요."} 1장에{" "}
-            {cost.toLocaleString()}
-            {POINT_NAME}이 차감되고, 만들지 못하면 차감하지 않아요.
-            {replacing && " 지금 이미지는 대화에서 바뀌고 앨범에는 남아요."}
+            충전한 {POINT_NAME} <strong className="text-foreground">{cost.toLocaleString()}</strong>
+            {wallet && ` · 보유 ${wallet.paid.toLocaleString()}`}{short && wallet.bonus > 0 && " (보너스 제외)"}
+            {replacing && <><br />지금 이미지는 앨범에 남아요.</>}
           </DialogDescription>
         </DialogHeader>
-        <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
-          <li>
-            · 이미지는 충전한 {POINT_NAME}으로만 만들 수 있어요. 출석·이벤트로 받은 보너스 {POINT_NAME}은 쓰지 않아요.
-          </li>
-          <li>· 자동 생성을 켜면 새 답변마다 {Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인된 가격으로 만들어요. (채팅방 설정)</li>
-          <li>· 만드는 동안에도 대화를 이어갈 수 있어요.</li>
-        </ul>
-        <Label className="flex items-center gap-2 font-normal">
-          <Checkbox checked={skip} onCheckedChange={(v) => setSkip(v === true)} /> 다시 묻지 않기
-        </Label>
+        {!short && (
+          <Label className="flex items-center gap-2 font-normal">
+            <Checkbox checked={skip} onCheckedChange={(v) => setSkip(v === true)} /> 다시 묻지 않기
+          </Label>
+        )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button onClick={() => onConfirm(skip)}>만들기</Button>
+          {short ? (
+            <Button asChild><Link href={store} onNavigate={onStore}>충전하기</Link></Button>
+          ) : (
+            <Button disabled={wallet === null} onClick={() => onConfirm(skip)}>만들기</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

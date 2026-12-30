@@ -3,6 +3,7 @@
 import { useEffect, useRef, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { GIFT_CODE } from "@/components/events/gift-offer";
 import { Button } from "@/components/ui/button";
@@ -64,8 +65,7 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
           </Link>
         ) : null}
       >
-        {/* 대화방에서는 쿠폰 이름과 받는 양만 보여 준다. 쓸지 아껴둘지는 결제 확인 창에서 고른다. */}
-        <p role="status" className={surface === "room" && !inDialog ? "sr-only" : "text-[13px] font-medium break-keep"}>
+        <p role="status" className="text-[13px] font-medium break-keep">
           {preview.theme === "first" ? "처음 충전하면 자동으로 2배가 돼요."
             : held ? "결제할 때 이번에 쓸지 아껴둘지 고를 수 있어요." : "받아 두면 원하는 결제에 한 번 쓸 수 있어요."}
         </p>
@@ -79,6 +79,36 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
         <GiftTermList terms={preview.terms} className="text-muted-foreground" />
         {test && <p className="text-xs font-medium break-keep">실제 청구가 없는 테스트 결제에서도 이 혜택은 한 번만 쓸 수 있어요.</p>}
       </GiftTicket>
+    </div>
+  );
+}
+
+/** 대화방 충전 카드의 쿠폰 한 줄. 받는 양과 조건은 결제 확인 창에서 보여 주고, 여기서는 이어가기 버튼보다 앞세우지 않는다. */
+export function CouponLine({ preview, test, disabled, onRegister }: {
+  preview: CouponPreview; test: boolean; disabled: boolean; onRegister: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { state } = preview;
+  useEffect(() => whenVisible(ref.current, () => trackEvent("room_coupon_visible", { state, test })), [state, test]);
+  const until = preview.until && <span className="font-normal text-muted-foreground">{preview.until}</span>;
+  const line = "h-10 w-full gap-2 rounded-xl text-[13px] font-semibold";
+  return (
+    <div ref={ref}>
+      {state === "eligible" ? (
+        <Button type="button" variant="outline" className={line} disabled={disabled} onClick={onRegister}>
+          <Ticket aria-hidden className="text-primary" />2배 쿠폰 받기{until}
+        </Button>
+      ) : state === "verify" ? (
+        <Button asChild variant="outline" className={line}>
+          <Link href={couponHref(GIFT_CODE)} target="_blank" rel="noreferrer" onClick={() => trackEvent("room_coupon_verify", { state, test })}>
+            <Ticket aria-hidden className="text-primary" />이메일 인증하고 2배 쿠폰 받기<span className="sr-only"> (새 탭)</span>
+          </Link>
+        </Button>
+      ) : (
+        <p role="status" className="flex min-h-8 items-center justify-center gap-1.5 text-[13px] font-semibold">
+          <Ticket aria-hidden className="size-4 text-primary" />{preview.theme === "first" ? "첫 충전 2배 자동 적용" : <>2배 쿠폰 있음{until}</>}
+        </p>
+      )}
     </div>
   );
 }

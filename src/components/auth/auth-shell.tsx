@@ -24,7 +24,8 @@ export function AuthShell({ character, children }: { character?: AuthCharacter |
           </div>
         </aside>
       )}
-      <div className="relative flex min-h-dvh min-w-0 flex-col px-4 sm:px-6 lg:px-10">
+      {/* 휴대폰에서 이메일 가입을 펼치면(data-email-open) 위쪽 안내를 접어 가입 버튼이 첫 화면에 들어오게 한다 */}
+      <div className="group/auth relative flex min-h-dvh min-w-0 flex-col px-4 sm:px-6 lg:px-10">
         {/* 나눈 화면에서는 로고가 왼쪽에 있으니 오른쪽 상단바를 띄워 겹치고(클릭은 테마 버튼만 받는다), 1440×900에서도 가입 버튼이 첫 화면에 들어오게 한다 */}
         <header
           className={cn(
@@ -43,7 +44,7 @@ export function AuthShell({ character, children }: { character?: AuthCharacter |
             <ThemeMenu />
           </div>
         </header>
-        {character && character.intent !== "guest" && <CharacterStrip character={character} className="mx-auto mt-1 w-full max-w-[25rem] lg:hidden" />}
+        {character && character.intent !== "guest" && <CharacterStrip character={character} className="mx-auto mt-1 w-full max-w-[25rem] group-has-[[data-email-open]]/auth:hidden lg:hidden" />}
         <main className={cn("mx-auto flex w-full max-w-[25rem] flex-1 flex-col justify-center py-3 sm:py-6", character ? "lg:pb-8 lg:pt-16" : "lg:py-8")}>{children}</main>
         <AuthFooter />
       </div>
@@ -137,7 +138,7 @@ export function AuthSwitch({ mode, signupHref, loginHref }: { mode: "login" | "s
   const on = "border-primary text-primary";
   const off = "border-transparent text-muted-foreground hover:text-foreground";
   return (
-    <nav aria-label="회원가입·로그인 전환" className="flex border-b">
+    <nav aria-label="회원가입·로그인 전환" className="flex border-b max-lg:group-has-[[data-email-open]]/auth:hidden">
       <Link href={signupHref} replace scroll={false} aria-current={mode === "signup" ? "page" : undefined} className={cn(item, mode === "signup" ? on : off)}>
         회원가입
       </Link>
