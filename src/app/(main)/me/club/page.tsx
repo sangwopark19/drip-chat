@@ -19,12 +19,12 @@ export default function ClubPage() {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold lg:text-2xl">아른 클럽</h1>
+        <h1 className="flex min-h-11 items-center text-page font-bold">아른 클럽</h1>
         <p className="text-sm text-muted-foreground">
           최근 {CLUB_WINDOW_DAYS}일 결제액으로 등급이 정해지고, 등급에 따라 페이백·출석 가산·무료 장면 이미지를 받아요. 등급은 나에게만 보여요.
         </p>
       </div>
-      <Suspense fallback={<Skeleton className="h-64 w-full rounded-3xl" />}>
+      <Suspense fallback={<Skeleton className="h-64 w-full rounded-card" />}>
         <ClubContent />
       </Suspense>
     </div>
@@ -40,42 +40,42 @@ async function ClubContent() {
 
   return (
     <>
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500/90 to-rose-500/80 p-6 text-white shadow-xl sm:p-8">
+      <section className="relative overflow-hidden rounded-card border bg-card p-6 sm:p-8">
         <div className="relative flex flex-col gap-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-col gap-1">
-              <p className="text-sm text-white/85">나의 등급</p>
+              <p className="text-sm text-muted-foreground">나의 등급</p>
               <p className="flex items-center gap-2 text-3xl font-extrabold">
                 <Crown className="size-7" /> {info.label}
               </p>
-              <p className="text-xs text-white/85">
+              <p className="text-xs text-muted-foreground">
                 최근 {CLUB_WINDOW_DAYS}일 결제 {won(club.amount90)}
                 {tierIndex(club.best) > tierIndex(club.tier) && ` · 역대 최고 ${best.label}`}
               </p>
             </div>
             {club.best !== "knight" && (
-              <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-semibold">평생 배지 · {best.label}</span>
+              <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">평생 배지 · {best.label}</span>
             )}
           </div>
           {club.grace && (
-            <p className="rounded-xl bg-black/20 p-3 text-xs leading-relaxed">
+            <p className="rounded-xl bg-muted p-3 text-xs leading-relaxed">
               지난 심사에서 등급 기준에 못 미쳐 이번 달은 유예 중이에요. 다음 달 1일 심사에서도 못 미치면 한 단계 내려가요.
             </p>
           )}
           {next ? (
-            <div className="flex flex-col gap-1.5 rounded-2xl bg-black/15 p-4">
+            <div className="flex flex-col gap-1.5 rounded-xl bg-muted p-4">
               <div className="flex justify-between text-xs">
                 <span>{next.tier.label}까지</span>
                 <span className="tabular-nums">{won(next.remaining)} 남음</span>
               </div>
               <Progress
                 value={Math.min(100, (club.amount90 / next.tier.min) * 100)}
-                className="h-1.5 bg-white/25 [&>[data-slot=progress-indicator]]:bg-white"
+                className="h-1.5 bg-background"
                 aria-label="다음 등급 진행률"
               />
             </div>
           ) : (
-            <p className="rounded-2xl bg-black/15 p-4 text-sm">
+            <p className="rounded-xl bg-muted p-4 text-sm">
               {club.tier === "archduke" ? "초청으로 대공 등급을 받았어요." : "대공 등급은 운영 심사를 거쳐 초청으로만 받을 수 있어요."}
             </p>
           )}
@@ -92,7 +92,7 @@ async function ClubContent() {
         />
       </section>
 
-      <section className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-4">
+      <section className="flex items-center justify-between gap-3 rounded-card border border-border/70 bg-card p-4">
         <span className="flex flex-col gap-0.5">
           <span className="text-sm font-semibold">서포터 배지</span>
           <span className="text-xs text-muted-foreground">
@@ -110,7 +110,7 @@ async function ClubContent() {
         {club.rewards.length === 0 ? (
           <p className="text-sm text-muted-foreground">아직 받은 보상이 없어요.</p>
         ) : (
-          <ul className="divide-y rounded-2xl border text-sm">
+          <ul className="divide-y rounded-card border text-sm">
             {club.rewards.map((r) => (
               <li key={r.key} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <span>{rewardLabel(r.key)}</span>
@@ -138,9 +138,9 @@ async function ClubContent() {
 
 function Stat({ icon: Icon, label, value }: { icon: typeof Gift; label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-1 rounded-2xl border border-border/70 bg-card p-4">
+    <div className="flex flex-col gap-1 rounded-card border border-border/70 bg-card p-4">
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Icon className="size-3.5 text-amber-400" /> {label}
+        <Icon className="size-3.5" /> {label}
       </span>
       <span className="text-sm font-semibold">{value}</span>
     </div>
@@ -171,13 +171,13 @@ function BenefitTable({ current }: { current: string }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-base font-semibold">등급별 혜택</h2>
-      <div className="overflow-x-auto rounded-2xl border">
+      <div className="overflow-x-auto rounded-card border">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2 text-left font-medium">혜택</th>
               {tiers.map((t) => (
-                <th key={t.id} className={`px-3 py-2 text-right font-medium ${t.id === current ? "text-amber-400" : ""}`}>
+                <th key={t.id} className={`px-3 py-2 text-right font-medium ${t.id === current ? "text-primary" : ""}`}>
                   {t.label}
                 </th>
               ))}
@@ -188,7 +188,7 @@ function BenefitTable({ current }: { current: string }) {
               <tr key={r.label}>
                 <td className="px-3 py-2">{r.label}</td>
                 {tiers.map((t) => (
-                  <td key={t.id} className="px-3 py-2 text-right">
+                  <td key={t.id} className="px-3 py-2 text-right whitespace-nowrap">
                     {r.value(t)}
                   </td>
                 ))}
@@ -207,13 +207,13 @@ function OfflineTable({ current }: { current: string }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-base font-semibold">ICONS 오프라인 혜택</h2>
-      <div className="overflow-x-auto rounded-2xl border">
+      <div className="overflow-x-auto rounded-card border">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2 text-left font-medium">혜택</th>
               {offline.map((t) => (
-                <th key={t.id} className={`px-3 py-2 text-right font-medium ${t.id === current ? "text-amber-400" : ""}`}>
+                <th key={t.id} className={`px-3 py-2 text-right font-medium ${t.id === current ? "text-primary" : ""}`}>
                   {t.label}
                 </th>
               ))}

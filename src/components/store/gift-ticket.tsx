@@ -110,7 +110,7 @@ export function GiftAmount({ base, total, extra, count, when, className, size = 
   return (
     <div className={cn("flex min-w-0 flex-col tabular-nums", className)}>
       <p className="flex flex-wrap items-baseline gap-x-1">
-        <span className="text-sm font-medium opacity-75">{n(base)}</span>
+        <span className="text-sm font-medium">{n(base)}</span>
         <ArrowRight aria-hidden className="relative top-0.5 size-3.5 shrink-0 opacity-75" />
         <span className="sr-only">에서 </span>
         <span className={cn("font-extrabold tracking-tight", size === "lg" ? "text-[26px] leading-8" : "text-xl leading-7")}>{n(total)}</span>
@@ -127,7 +127,7 @@ export function GiftTermList({ terms, className }: { terms: string[]; className?
   return (
     <ul className={cn("flex flex-wrap gap-x-2.5 text-xs leading-relaxed break-keep", className)}>
       {terms.map((term) => (
-        <li key={term} className="whitespace-nowrap"><span aria-hidden className="mr-1 opacity-60">·</span>{term}</li>
+        <li key={term} className="whitespace-nowrap"><span aria-hidden className="mr-1">·</span>{term}</li>
       ))}
     </ul>
   );

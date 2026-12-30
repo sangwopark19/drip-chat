@@ -18,8 +18,8 @@ const subscribeSecond = (change: () => void) => {
 };
 const thisSecond = () => Math.floor(Date.now() / 1000);
 // 지금 바로 이어갈 방법은 충전뿐이라 강조색은 충전 버튼에만 둔다.
-const buttonClass = "h-auto min-h-12 w-full whitespace-normal break-keep rounded-card py-2 text-sm font-semibold";
-const doneClass = "flex min-h-12 items-center gap-2 rounded-card bg-muted/60 pl-4 pr-1.5 text-sm font-medium";
+const buttonClass = "h-auto min-h-12 w-full whitespace-normal break-keep py-2 text-sm font-semibold";
+const doneClass = "flex min-h-12 items-center gap-2 rounded-full bg-muted/60 pl-5 pr-1.5 text-sm font-medium";
 
 type Visit = { mail: ReturnMailState; rated: boolean };
 
@@ -37,20 +37,18 @@ export function useReturnVisit(enabled: boolean) {
   return visit;
 }
 
-/** 다음 무료 답변까지 남은 시간. 오늘 무료 답변을 다 쓴 카드의 제목을 대신한다. */
+/** 다음 무료 답변까지 남은 시간. 오늘 무료 답변을 다 쓴 카드에서 모자란 크라운 아래에 한 줄로 적는다. */
 export function NextFree({ wallet }: { wallet: RoomBalance }) {
   // 서버와 첫 화면에는 시각이 없다. 0초로 읽히지 않게 자리만 비워 둔다.
   const second = useSyncExternalStore(subscribeSecond, thisSecond, () => 0);
   const left = Math.max(0, wallet.nextDayAt - second * 1000);
   return (
-    <div className="pt-1 text-center">
-      <p role="status" className="text-sub font-medium text-muted-foreground">
-        <span className="sr-only">오늘은 다 썼어요. </span>
-        {wallet.freeReply ? "다음 무료 답변까지" : "다음 출석까지"}
-      </p>
-      <p aria-hidden className={cn("text-[2.75rem] leading-[1.15] font-bold tracking-tight tabular-nums", !second && "invisible")}>{clockLabel(second && left)}</p>
-      {second > 0 && <p className="sr-only">{untilLabel(left)}</p>}
-    </div>
+    <p className="text-sub text-muted-foreground">
+      <span className="sr-only">오늘은 다 썼어요. </span>
+      {wallet.freeReply ? "다음 무료 답변까지" : "다음 출석까지"}{" "}
+      <span aria-hidden className={cn("font-semibold text-foreground tabular-nums", !second && "invisible")}>{clockLabel(second && left)}</span>
+      {second > 0 && <span className="sr-only">{untilLabel(left)}</span>}
+    </p>
   );
 }
 
@@ -94,7 +92,7 @@ export function ReturnAction({ roomId, pinned, visit }: { roomId: string; pinned
       </Button>
       {/* 광고성 정보는 누르기 전에 동의 내용을 알려야 해 이 한 줄은 지우지 않는다. */}
       {mail === "consent" && (
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-center text-label text-muted-foreground">
           누르면 이벤트·혜택 정보 수신(선택)에 동의해요{" "}
           <Link href="/policy/marketing" target="_blank" rel="noreferrer" className="inline-block py-1 underline underline-offset-2">전문</Link>
         </p>

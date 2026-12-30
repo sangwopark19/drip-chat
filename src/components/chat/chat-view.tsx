@@ -915,6 +915,8 @@ export function ChatView(props: ChatViewProps) {
   const spendable = wallet.spendable + (wallet.attendByChat ? CHECKIN_REWARD : 0);
   const left = cost && repliesLeft(spendable, cost.total);
   const low = left !== null && left <= 2 && wallet.points === points;
+  /** 지금 설정으로는 보낼 수 없다. 제작자가 준비한 첫 답장을 접어 이어갈 방법이 첫 화면에 들어오게 한다 */
+  const short = !!insufficient || (low && left === 0);
 
   // ── 스크롤 · 읽던 위치 복원 ─────────────────────────────────
   // 맨 아래 따라가기는 마지막 답변 아래의 고정 상태창 카드 끝까지 내려가지 않는다(followTop).
@@ -1066,6 +1068,15 @@ export function ChatView(props: ChatViewProps) {
     const el = scrollRef.current;
     if (el) follow(el);
   };
+
+  // 크라운이 모자라 답장이 가지 않았으면 이유와 이어갈 버튼이 있는 카드를 바로 보인다. 글은 입력창에 남고, 휴대폰은 자판을 내려 카드 자리를 낸다.
+  useEffect(() => {
+    if (!insufficient) return;
+    restoreTop.current = null;
+    stickToBottom.current = true;
+    if (scrollRef.current) follow(scrollRef.current);
+    if (window.matchMedia("(pointer: coarse)").matches) inputRef.current?.blur();
+  }, [insufficient, follow]);
 
   // ── 메시지 보내기 · 이어쓰기 ─────────────────────────────────────────
   // 이미지 토글은 자동 생성·본문 장면 이미지가 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (켜져 있으면 어차피 매 답변 만든다).
@@ -1411,8 +1422,8 @@ export function ChatView(props: ChatViewProps) {
 
   // 입력창 위의 답장: '추천 답장'으로 받은 것 → (첫 턴이면) 제작자가 준비한 첫 답장
   const choices = useMemo<StoryChoice[]>(() => suggestions.length ? suggestions.map((text, index) => ({ index, text }))
-    : userTurns ? [] : (props.scenario?.replySuggestions ?? []).map((text, index) => ({ index, text: text.trim() })).filter((c) => c.text),
-  [suggestions, userTurns, props.scenario]);
+    : userTurns || short ? [] : (props.scenario?.replySuggestions ?? []).map((text, index) => ({ index, text: text.trim() })).filter((c) => c.text),
+  [suggestions, userTurns, short, props.scenario]);
   // 새 방의 첫 답장은 누르면 바로 보낸다. 기기 설정까지 반영한 1회 값이 화면에 보이고 그만큼 남아 있을 때만이고,
   // 아니면 입력창에 넣어 값을 보고 직접 보내게 한다. 둘째 턴부터와 AI가 추천한 답장은 늘 입력창에 넣는다.
   const instant = !messages.length && !suggestions.length && settled && !!cost && cost.total <= spendable;
@@ -1463,6 +1474,8 @@ export function ChatView(props: ChatViewProps) {
   const sceneMeta = [props.scenario?.date, props.scenario?.location].filter(Boolean).join(" · ");
   /** 새 방의 첫 화면. 체험방과 같은 그림·상황 첫 문단·첫 대사만 두고, 장면 전체는 펼쳐서 읽는다 */
   const first = !messages.length && !busy && !readOnly && !storyMode && !reading && line.length > 0;
+  /** 대화 끝에 이어갈 방법 카드를 보인다 */
+  const offering = !readOnly && !busy && !!regularCost && !!selectedModel && (low || !!insufficient || showOffer);
   const beside = props.stage ? cn(infoOpen && "xl:ml-0") : "lg:mx-auto";
   const aiNotice = "캐릭터의 답변은 AI가 생성한 창작물이며 사실이 아닐 수 있어요.";
   const guide = playGuide && <p className="rounded-card bg-muted p-3.5 text-sub leading-relaxed whitespace-pre-wrap text-muted-foreground">{playGuide}</p>;
@@ -1572,9 +1585,9 @@ export function ChatView(props: ChatViewProps) {
               )}
             </div>
           ) : first ? (
-            // 상태창이나 충전 안내가 함께 있으면 그림을 줄여 아래에 보이게 한다.
-            <div className="min-h-0 flex-[1_0_70%] lg:flex-none">
-              <StoryOpening art={props.stage?.art ?? null} scene={firstParagraph(scene).text}
+            // 상태창이 함께 있으면 그림을 줄여 아래에 보이게 하고, 충전 안내가 있으면 그 카드가 다 들어온 뒤 남는 높이에 그림과 첫 대사만 둔다.
+            <div className={cn("min-h-0 lg:flex-none", offering ? "min-h-40 flex-[1_1_0%]" : "flex-[1_0_70%]")}>
+              <StoryOpening art={props.stage?.art ?? null} tight={offering} scene={firstParagraph(scene).text}
                 onPoint={() => pointAt(choicesRef.current, inputRef.current)}
                 onRead={scene.length || playGuide || storyPieces(line).length > 1 ? () => setReading(true) : undefined}
                 line={<StoryReply brief="tight" source="opening" segments={line} character={teller} resolveSpeaker={openingResolve} className={textSize} />} />
@@ -1668,7 +1681,7 @@ export function ChatView(props: ChatViewProps) {
             // 첫 화면과 대화가 쌓인 화면이 같은 자리를 써서 상태창과 충전 카드가 다시 만들어지지 않는다.
             <div className={first ? "flex shrink-0 flex-col gap-3 px-[var(--catalog-gutter)] py-3 lg:px-0 [&:not(:has(>:not([hidden])))]:hidden" : "contents"}>
               {!readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
-              {!readOnly && !busy && regularCost && selectedModel && (low || insufficient || showOffer) && (
+              {offering && regularCost && selectedModel && (
                 <RoomCharge
                   key={`${modelId}/${offerVersion}`}
                   roomId={room.id}

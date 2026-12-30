@@ -71,7 +71,7 @@ export function Guide({ kind, form, onStep, choices = guides, action }: GuidePro
   return (
     <Dialog open={open} onOpenChange={toggle}>
       <DialogTrigger asChild>
-        <button type="button" aria-label="만들기 가이드 보기" className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:text-sm">
+        <button type="button" aria-label="만들기 가이드 보기" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:text-sm">
           <BookOpen aria-hidden className="size-[19px]" />
           <span className={cn(kind && "hidden sm:inline")}>만들기 가이드 보기</span>
         </button>

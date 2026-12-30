@@ -18,7 +18,7 @@ export async function ProviderBanner({ provider, test = false }: { provider: Pay
         <span>
           결제는 {toss ? "고른 결제수단에 따라 한국결제네트웍스(KPN)나 토스페이먼츠" : "한국결제네트웍스(KPN)"} 결제창에서 안전하게 진행돼요. 카드번호는 {APP_NAME}에 저장되지 않아요.
           {toss && " 토스페이먼츠로 결제하려면 먼저 성인 인증(만 19세 이상)을 해야 해요."}
-          {test && <b className="font-semibold text-amber-300"> 테스트 결제 환경이라 실제로 청구되지 않아요.</b>}
+          {test && <b className="font-semibold text-amber-800 dark:text-amber-200"> 테스트 결제 환경이라 실제로 청구되지 않아요.</b>}
         </span>
       </p>
     );

@@ -41,7 +41,7 @@ export function ModelPrices({ models }: Pick<Props, "models">) {
           따로예요.
         </li>
         <li>글자 수는 공백을 포함한 어림값이에요. 작품과 대화에 따라 달라지고, Claude는 배율을 높여도 그만큼 길어지지 않는 편이라 더 적게 붙여요.{models.map((m) => lengthNote(m)).filter(Boolean).map((note) => ` ${note}`)}</li>
-        <li>작품마다 제작자가 권장한 답변 길이로 시작해요. 보내기 전에 입력창 아래에서 1회 값을 보고 채팅 설정에서 바꿀 수 있어요.</li>
+        <li>작품마다 제작자가 권장한 답변 길이로 시작해요. 보내기 전에 입력창 위에서 1회 값을 보고 채팅 설정에서 바꿀 수 있어요.</li>
       </ul>
     </div>
   );
@@ -114,10 +114,10 @@ export function OptionPrices({ models, imagePrices, sceneEditCost }: Props) {
 /** 상점의 차감 안내. 상품을 먼저 보이도록 접어 두고, 제목 줄을 누르면 펼친다(결제 유의사항과 같은 방식). */
 export function CostGuide(props: Props) {
   return (
-    <details className="group min-w-0 scroll-mt-20 open:col-span-full">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">
+    <details className="group min-w-0 scroll-mt-20 rounded-card border bg-card">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-body font-semibold [&::-webkit-details-marker]:hidden">
         모델별 1회 값
-        <ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" />
+        <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
       <div className="flex flex-col gap-5 border-t border-border/60 px-4 pb-5 pt-4 sm:px-6 sm:pb-6">
         <p className="text-[13px] leading-relaxed break-keep text-muted-foreground">

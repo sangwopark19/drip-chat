@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: PageProps<"/notices/[id]">): 
 export default function NoticePage({ params }: PageProps<"/notices/[id]">) {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-[var(--catalog-gutter)] py-6 sm:py-8">
-      <Link href="/notices" className="-my-3 flex w-fit items-center gap-0.5 px-1 py-3 text-xs text-muted-foreground hover:text-foreground">
+      <Link href="/notices" className="-my-3 flex min-h-11 w-fit items-center gap-0.5 px-1 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 공지사항
       </Link>
       <Suspense fallback={<NoticeSkeleton />}>
@@ -48,7 +48,7 @@ async function NoticeContent({ params }: { params: PageProps<"/notices/[id]">["p
         </header>
         <div className="whitespace-pre-wrap break-words pt-5 text-[15px] leading-relaxed text-foreground/90">{notice.body}</div>
       </article>
-      <Button asChild variant="outline" className="h-10 rounded-full bg-card">
+      <Button asChild variant="outline" className="h-11 rounded-full bg-card">
         <Link href="/notices">목록으로</Link>
       </Button>
     </>

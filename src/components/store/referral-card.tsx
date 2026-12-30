@@ -61,19 +61,21 @@ export function ReferralCard({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 rounded-2xl bg-muted/50 p-4">
-        <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 rounded-xl bg-muted/50 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">내 초대 코드</span>
             <span className="font-mono text-xl font-bold tracking-[0.2em]">{code}</span>
           </div>
           <div className="flex shrink-0 gap-1.5">
-            <Button type="button" variant="outline" size="sm" onClick={() => copy(code, "초대 코드를 복사했어요")}>
+            <Button type="button" variant="outline" size="lg" className="px-4" onClick={() => copy(code, "초대 코드를 복사했어요")}>
               <Copy /> 코드
             </Button>
             <Button
               type="button"
-              size="sm"
+              variant="outline"
+              size="lg"
+              className="px-4"
               onClick={() => copy(`${window.location.origin}${invitePath}`, "초대 링크를 복사했어요")}
             >
               <Link2 /> 링크
@@ -111,14 +113,14 @@ export function ReferralCard({
                 spellCheck={false}
                 aria-label="친구의 초대 코드"
                 aria-invalid={error ? true : undefined}
-                className="h-10 flex-1 font-mono tracking-wider uppercase"
+                className="h-11 flex-1 font-mono tracking-wider uppercase"
               />
-              <Button type="submit" disabled={pending || !friendCode.trim()} className="h-10 px-4 font-semibold">
+              <Button type="submit" disabled={pending || !friendCode.trim()} size="lg" variant="secondary">
                 {pending && <Loader2 className="animate-spin" />}
                 등록
               </Button>
             </div>
-            {error && <p className="text-xs text-rose-400">{error}</p>}
+            {error && <p className="text-sub text-destructive">{error}</p>}
             <p className="text-xs text-muted-foreground">
               {formatDateTime(deadline)}까지 한 번
             </p>

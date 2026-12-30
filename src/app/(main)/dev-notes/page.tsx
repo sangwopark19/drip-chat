@@ -57,13 +57,13 @@ export default function DevNotesPage({ searchParams }: PageProps<"/dev-notes">) 
             <Stats />
           </Suspense>
           <div className="mt-4 flex w-full flex-wrap gap-2 xl:flex-col">
-            <Button asChild className="h-10 rounded-full px-5 font-semibold">
+            <Button asChild className="h-11 rounded-full px-5 font-semibold">
               <Link href="/feedback/new">
                 <PenLine aria-hidden />
                 의견 보내기
               </Link>
             </Button>
-            <Button asChild variant="outline" className="h-10 rounded-full bg-card px-5">
+            <Button asChild variant="outline" className="h-11 rounded-full bg-card px-5">
               <a href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer">
                 디스코드에서 이야기하기
                 <ArrowUpRight aria-hidden />

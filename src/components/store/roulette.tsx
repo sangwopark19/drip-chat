@@ -139,7 +139,7 @@ export function Roulette({ slots, spunToday, todayReward }: { slots: RouletteSlo
             type="button"
             onClick={onSpin}
             disabled={pending || phase === "spinning"}
-            className="h-10 px-6 font-semibold"
+            size="lg"
           >
             {pending || phase === "spinning" ? <Loader2 className="animate-spin" /> : <Disc3 />}
             {phase === "spinning" ? "돌아가는 중…" : "룰렛 돌리기"}
