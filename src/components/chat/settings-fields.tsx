@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { StepSlider } from "@/components/character-editor/form-parts";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -86,7 +87,7 @@ export function Segmented({
           disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-md px-1.5 py-1.5 text-xs font-medium text-muted-foreground transition disabled:cursor-not-allowed",
+            "min-h-11 rounded-md px-1.5 py-1.5 text-sub font-medium text-muted-foreground transition disabled:cursor-not-allowed",
             value === o.value && "bg-background text-foreground shadow",
           )}
         >
@@ -113,15 +114,26 @@ export function SwitchRow({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="flex flex-col gap-0.5">
-        <Label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </Label>
-        {hint && <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>}
-      </div>
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} className="mt-0.5" />
+    <div className="flex items-center justify-between gap-4">
+      {/* 이름과 설명을 눌러도 바뀐다. 스위치의 누름 자리는 44px이다. */}
+      <Label htmlFor={id} className="min-h-11 flex-1 cursor-pointer flex-col items-start justify-center gap-0.5 text-sm font-medium">
+        {label}
+        {hint && <span className="text-xs leading-relaxed font-normal text-muted-foreground">{hint}</span>}
+      </Label>
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} className="after:-inset-y-3.5" />
     </div>
+  );
+}
+
+/** 덜 쓰는 설정을 접어 두는 칸 */
+export function SettingFold({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details className="group/fold border-t">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        {title}<ChevronDown aria-hidden className="size-4 text-muted-foreground group-open/fold:rotate-180" />
+      </summary>
+      <div className="flex flex-col gap-5 pt-1 pb-5">{children}</div>
+    </details>
   );
 }
 
@@ -131,12 +143,15 @@ export type OutputDefaults = { multiplier: OutputMultiplier; thinking: ThinkingE
 /**
  * 기기 단위 채팅 설정 (localStorage). 채팅방 설정 패널과 /settings/chat 에서 함께 쓴다.
  * 출력량·생각은 투킷식(2026-10-30): 고르지 않으면 캐릭터 권장 최대 출력량(recommended)을 따르고, 고르면 이 기기의 모든 대화에 쓴다.
+ * part: 대화방에서는 자주 바꾸는 답변 길이·글자 크기(main)만 먼저 보여 주고 나머지(more)는 접어 둔다. 없으면 모두 그린다.
  * model: 지금 고른 모델 (모르면 값은 대화방에서 본다고 안내한다). 무료 모델은 1배·빠름으로 고정된다.
  */
 export function DeviceSettingsFields({
   model,
   recommended,
+  part,
 }: {
+  part?: "main" | "more";
   model?: { id: string; name: string; cost: number; supportsReasoning: boolean };
   /** 이 캐릭터의 권장 출력량·생각 (대화방에서만) */
   recommended?: OutputDefaults;
@@ -168,15 +183,7 @@ export function DeviceSettingsFields({
 
   return (
     <div className="flex flex-col gap-5">
-      <SettingRow label="출력 언어" hint="캐릭터가 답할 언어예요. 화면 언어는 바뀌지 않아요.">
-        <Segmented
-          label="출력 언어"
-          value={settings.language}
-          options={OUTPUT_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
-          onChange={(v) => settings.set({ language: v as OutputLanguage })}
-        />
-      </SettingRow>
-
+      {part !== "more" && <>
       <SettingRow
         label="답변 길이"
         badge={recommended && following && !freeModel ? "캐릭터 권장값" : undefined}
@@ -197,6 +204,48 @@ export function DeviceSettingsFields({
         </div>
       </SettingRow>
 
+      {(recommended || !following) && (
+        <div className="-mt-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg bg-muted/50 px-3 text-xs text-muted-foreground">
+          <span>
+            {recommended
+              ? `캐릭터 권장: ${multiplierLabel(recommended.multiplier)} · ${THINKING_EFFORTS.find((t) => t.value === recommended.thinking)?.label}`
+              : "고르지 않으면 캐릭터마다 제작자 권장값을 따라요."}
+          </span>
+          {!following && (
+            <button
+              type="button"
+              className="min-h-11 font-medium text-primary hover:underline"
+              onClick={() => settings.set({ outputMultiplier: undefined, thinkingEffort: undefined })}
+            >
+              캐릭터 권장값 따르기
+            </button>
+          )}
+        </div>
+      )}
+
+      <SettingRow label="글자 크기">
+        <Segmented
+          label="글자 크기"
+          value={settings.textSize}
+          options={[
+            { value: "sm", label: "작게" },
+            { value: "md", label: "보통" },
+            { value: "lg", label: "크게" },
+          ]}
+          onChange={(v) => settings.set({ textSize: v as TextSize })}
+        />
+      </SettingRow>
+      </>}
+      {part !== "main" && <>
+      <SettingRow label="출력 언어" hint="캐릭터가 답할 언어예요. 화면 언어는 바뀌지 않아요.">
+        <Segmented
+          label="출력 언어"
+          value={settings.language}
+          options={OUTPUT_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
+          onChange={(v) => settings.set({ language: v as OutputLanguage })}
+        />
+      </SettingRow>
+
       <SettingRow
         label={
           <span className="flex items-center gap-1.5">
@@ -215,25 +264,6 @@ export function DeviceSettingsFields({
         />
       </SettingRow>
 
-      {(recommended || !following) && (
-        <div className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-          <span>
-            {recommended
-              ? `캐릭터 권장: ${multiplierLabel(recommended.multiplier)} · ${THINKING_EFFORTS.find((t) => t.value === recommended.thinking)?.label}`
-              : "고르지 않으면 캐릭터마다 제작자 권장값을 따라요."}
-          </span>
-          {!following && (
-            <button
-              type="button"
-              className="font-medium text-primary hover:underline"
-              onClick={() => settings.set({ outputMultiplier: undefined, thinkingEffort: undefined })}
-            >
-              캐릭터 권장값 따르기
-            </button>
-          )}
-        </div>
-      )}
-
       <SettingRow
         label="기억 범위"
         hint={
@@ -250,19 +280,6 @@ export function DeviceSettingsFields({
         />
       </SettingRow>
 
-      <SettingRow label="글자 크기">
-        <Segmented
-          label="글자 크기"
-          value={settings.textSize}
-          options={[
-            { value: "sm", label: "작게" },
-            { value: "md", label: "보통" },
-            { value: "lg", label: "크게" },
-          ]}
-          onChange={(v) => settings.set({ textSize: v as TextSize })}
-        />
-      </SettingRow>
-
       <SwitchRow
         id="auto-scroll"
         label="답변 중 자동 스크롤"
@@ -270,6 +287,7 @@ export function DeviceSettingsFields({
         checked={settings.autoScroll}
         onCheckedChange={(v) => settings.set({ autoScroll: v })}
       />
+      </>}
     </div>
   );
 }

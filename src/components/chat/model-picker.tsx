@@ -1,21 +1,14 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { Check, ChevronDown, Infinity as InfinityIcon } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Check } from "lucide-react";
 import { FREE_DAILY_LIMIT, FREE_MEMORY_LIMIT, POINT_NAME } from "@/lib/config";
 import type { FreeReplies } from "@/lib/free-replies";
 import { cn } from "@/lib/utils";
 import type { ChatModelInfo, ChatPass } from "./types";
 
-const TIER_LABEL: Record<string, string> = { free: "무료", standard: "스탠다드", premium: "프리미엄" };
-
-const BADGE: Record<string, { label: string; className: string }> = {
-  new: { label: "NEW", className: "bg-sky-500/15 text-sky-800 dark:text-sky-300" },
-  hot: { label: "HOT", className: "bg-rose-500/15 text-rose-800 dark:text-rose-300" },
-  best: { label: "BEST", className: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
-  sale: { label: "할인", className: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300" },
-};
+const TIERS = ["free", "standard", "premium"];
+const BADGE: Record<string, string> = { new: "NEW", hot: "HOT", best: "BEST", sale: "할인" };
 
 export function costLabel(cost: number) {
   return cost === 0 ? "무료" : `${cost.toLocaleString()}${POINT_NAME}`;
@@ -66,114 +59,46 @@ function freeReplyNote(free: FreeReplies, after: number) {
   return free.left > 0 ? `오늘 무료 답변 ${free.left}회 남음 · 다 쓰면 ${costLabel(after)}` : "오늘 무료 답변을 모두 썼어요";
 }
 
-/** 모델 목록 (선택 팝오버·"모델 바꿔서 다시 생성"에서 함께 쓴다) */
+/**
+ * 모델 목록 (입력창 위 값 줄의 패널·"모델 바꿔서 다시 생성"에서 함께 쓴다).
+ * 줄마다 이름과 1회 값만 보여 주고, 설명과 무료·할인 안내는 지금 쓰는 모델에만 붙인다.
+ */
 export function ModelList({ models, value, onChange, recommendedId, passes, freeReply, priceOf }: ListProps) {
+  const id = useId();
   const pass = useUnlimitedPass(passes);
-  const tiers = ["free", "standard", "premium"].filter((t) => models.some((m) => m.tier === t));
-  const others = models.filter((m) => !["free", "standard", "premium"].includes(m.tier));
-  const groups = [...tiers.map((t) => ({ key: t, label: TIER_LABEL[t], items: models.filter((m) => m.tier === t) }))];
-  if (others.length) groups.push({ key: "etc", label: "기타", items: others });
-
+  const rank = (m: ChatModelInfo) => (TIERS.indexOf(m.tier) + TIERS.length + 1) % (TIERS.length + 1);
+  const sorted = [...models].sort((a, b) => rank(a) - rank(b));
   return (
-    <div className="flex flex-col gap-1">
-      <p className="px-2 pt-1 text-xs text-muted-foreground">지금 설정으로 메시지 1회에 나가는 값이에요.</p>
-      {pass && (
-        <div className="mb-1 flex items-center gap-2 rounded-lg bg-primary/10 px-2.5 py-2 text-xs text-primary">
-          <InfinityIcon className="size-4 shrink-0" />
-          <span>
-            무제한 이용권 사용 중 · 남은 시간 <b>{pass.remaining}</b>
-          </span>
-        </div>
-      )}
-      {groups.map((g) => (
-        <div key={g.key}>
-          <p className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{g.label}</p>
-          {g.items.map((m) => {
-            const covered = Boolean(pass) && m.tier === "standard";
-            const free = !covered && freeReply?.modelId === m.id ? freeReply : null;
-            const freeNow = Boolean(free?.ready && free.left > 0);
-            const badge = BADGE[m.badge];
-            const selected = m.id === value;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onChange(m.id)}
-                className={cn("flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-accent", selected && "bg-accent")}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="truncate text-sm font-medium">{m.name}</span>
-                    {m.id === recommendedId && (
-                      <span className="rounded bg-primary/15 px-1.5 py-px text-xs font-bold text-primary">권장</span>
-                    )}
-                    {badge && <span className={cn("rounded px-1.5 py-px text-xs font-bold", badge.className)}>{badge.label}</span>}
-                    {selected && <span className="text-xs font-medium text-muted-foreground">사용 중</span>}
-                  </div>
-                  {m.description && <p className="line-clamp-2 text-xs text-muted-foreground">{m.description}</p>}
-                  {covered && <p className="mt-0.5 text-xs text-primary">무제한 이용권 적용 · 모델 값 없음</p>}
-                  {free && <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">{freeReplyNote(free, m.cost + priceOf(m))}</p>}
-                  {m.cost === 0 && (
-                    <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
-                      하루 {FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 {FREE_MEMORY_LIMIT}개까지 기억
-                    </p>
-                  )}
-                </div>
-                <div className="flex shrink-0 flex-col items-end">
-                  {freeNow ? (
-                    <span className="text-xs text-muted-foreground line-through">{costLabel(m.cost + priceOf(m))}</span>
-                  ) : m.badge === "sale" && m.listCost && m.listCost > m.cost && (
-                    <span className="text-xs text-muted-foreground line-through">{costLabel(m.listCost + priceOf(m) - (covered ? 0 : m.cost))}</span>
-                  )}
-                  <span
-                    className={cn(
-                      "text-xs font-semibold",
-                      priceOf(m) === 0 ? "text-emerald-800 dark:text-emerald-300" : "text-primary",
-                    )}
-                  >
-                    {costLabel(priceOf(m))}
-                  </span>
-                </div>
-                {selected && <Check className="mt-0.5 size-4 shrink-0 text-primary" />}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function ModelPicker({
-  disabled,
-  ...props
-}: ListProps & {
-  disabled?: boolean;
-}) {
-  const pickerId = useId();
-  const [open, setOpen] = useState(false);
-  const selected = props.models.find((m) => m.id === props.value) ?? props.models[0];
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        disabled={disabled}
-        className="flex min-h-8 min-w-0 items-center gap-1 rounded-md font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60"
-        id={pickerId}
-        aria-label="모델 선택"
-        aria-labelledby={`${pickerId}-value ${pickerId}`}
-      >
-        <span id={`${pickerId}-value`} className="truncate">{selected?.name ?? "모델"}</span>
-        <ChevronDown className="size-3.5 shrink-0" />
-      </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto p-2">
-        <ModelList
-          {...props}
-          onChange={(id) => {
-            props.onChange(id);
-            setOpen(false);
-          }}
-        />
-      </PopoverContent>
-    </Popover>
+    <ul aria-label="모델" className="flex flex-col">
+      {sorted.map((m, i) => {
+        const covered = Boolean(pass) && m.tier === "standard";
+        const free = !covered && freeReply?.modelId === m.id ? freeReply : null;
+        const selected = m.id === value;
+        const price = priceOf(m);
+        const tag = m.id === recommendedId ? "제작자 권장" : BADGE[m.badge];
+        const notes = [
+          m.description,
+          covered && `무제한 이용권 · ${pass?.remaining} 남음`,
+          free && freeReplyNote(free, m.cost + price),
+          !covered && m.badge === "sale" && m.listCost && m.listCost > m.cost && `평소 ${costLabel(m.listCost + price - m.cost)}`,
+          m.cost === 0 && `하루 ${FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 ${FREE_MEMORY_LIMIT}개까지 기억`,
+        ].filter(Boolean);
+        return (
+          <li key={m.id}>
+            <button type="button" id={`${id}-${i}`} aria-pressed={selected} aria-label={`모델 ${m.name}`} aria-labelledby={`${id}-${i}-text`} onClick={() => onChange(m.id)}
+              className={cn("flex min-h-11 w-full items-start gap-2 rounded-lg px-2.5 py-2.5 text-left hover:bg-muted", selected && "bg-muted")}>
+              <Check aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-primary", !selected && "invisible")} />
+              <span id={`${id}-${i}-text`} className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 text-sm font-semibold">{m.name}{tag && <span className="ml-1.5 text-label font-normal text-muted-foreground">{tag}</span>}</span>{" "}
+                  <span className="shrink-0 text-sub text-muted-foreground tabular-nums">1회 {costLabel(price)}</span>
+                </span>
+                {selected && notes.map((note, j) => <span key={j} className="mt-0.5 block text-label text-muted-foreground">{note}</span>)}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -11,7 +11,7 @@ export async function GuestTrial({ trial }: { trial: Parameters<typeof GuestResu
   return (
     <div className="flex w-full max-w-[27rem] flex-col gap-3">
       <GuestResume trial={trial} />
-      <Button asChild variant="outline" className="h-12 text-[15px] font-semibold">
+      <Button asChild variant="outline" size="cta">
         <Link href={withNext("/signup", trial.save)} prefetch={false}>
           가입하고 저장하기
           {signupBonusEnabled && <span className="text-primary">+{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</span>}

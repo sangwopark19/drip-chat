@@ -227,7 +227,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
               return (
                 <div key={provider} className="grid gap-2">
                   <Button
-                    type="button" variant={provider} className="h-11 w-full gap-2"
+                    type="button" variant={provider} className="h-12 w-full gap-2 text-sm"
                     disabled={pending !== null} onClick={() => openBrowser(provider)}
                     aria-expanded={expanded} aria-controls={helpId}
                   >
@@ -235,7 +235,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                     {opens ? `${BROWSER_NAMES[opens]}에서 ${SOCIAL_PROVIDER_LABELS[provider]} 로그인` : `${SOCIAL_PROVIDER_LABELS[provider]} 로그인 방법`}
                     <ExternalLink className="size-4" />
                   </Button>
-                  <div id={helpId} hidden={!expanded} className="rounded-xl bg-muted/60 p-3 text-[13px]">
+                  <div id={helpId} hidden={!expanded} className="rounded-card bg-muted/60 p-3 text-sub">
                     {expanded && <BrowserHelp reselect={reselect} provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} opens={opens} menuReady={menuPath === browserPath} carries={Boolean(pass)} />}
                     {provider === "kakao" && (
                       <button type="button" className="min-h-11 w-full underline underline-offset-4" onClick={() => void start("kakao")}>
@@ -260,7 +260,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                 <Button
                   type="button"
                   variant={provider}
-                  className="h-11 w-full gap-2"
+                  className="h-12 w-full gap-2 text-sm"
                   disabled={pending !== null || linked}
                   aria-busy={pending === provider}
                   aria-describedby={webHint ? "kakao-web-help" : undefined}
@@ -299,8 +299,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
             );
           })}
           {googleHelp && !embedded && (
-            <details open={Boolean(showBrowserGuide && failure)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
-              <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
+            <details open={Boolean(showBrowserGuide && failure)} className="group text-sub text-muted-foreground open:rounded-card open:bg-muted/60 open:px-3 open:pb-3">
+              <summary className="min-h-11 cursor-pointer py-3 text-center group-open:font-medium group-open:text-foreground">
                 Google 로그인이 안 되나요?
               </summary>
               <BrowserHelp reselect={reselect} provider="google" path={browserPath} authOrigin={authOrigin} carries={Boolean(pass)} />
@@ -309,7 +309,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
           {offerEmail && (
             <Button
               type="button"
-              className="h-11 w-full gap-2 font-semibold"
+              size="cta" className="w-full"
               disabled={pending !== null}
               onClick={() => setEmailOpen(true)}
             >
@@ -328,7 +328,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
           {offerEmail && (
             <div className="mb-3 flex items-center justify-between text-sm">
               <strong>이메일로 가입하기</strong>
-              <button type="button" className="min-h-10 text-primary underline underline-offset-4" onClick={() => setEmailOpen(false)}>
+              <button type="button" className="min-h-11 text-primary underline underline-offset-4" onClick={() => setEmailOpen(false)}>
                 다른 가입 방법
               </button>
             </div>
@@ -377,7 +377,7 @@ function BrowserHelp({ path, provider, authOrigin, embedded, opens, menuReady, r
         {" "}열린 화면에서 <strong>{SOCIAL_PROVIDER_LABELS[provider]} 버튼</strong>을 눌러 주세요.
         {reselect && <span className="mt-1 block font-medium">외부 브라우저에서는 로그인 후 작품과 시작 설정을 다시 선택해 주세요.</span>}
       </p>
-      <Button type="button" variant="outline" className="h-10 text-foreground" onClick={() => void copy()}>
+      <Button type="button" variant="outline" className="h-11 text-foreground" onClick={() => void copy()}>
         <Copy /> {menuReady ? "메뉴가 없으면 주소 복사" : "로그인 주소 복사"}
       </Button>
       <div role="status" className="empty:hidden">

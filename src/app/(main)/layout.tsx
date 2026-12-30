@@ -4,6 +4,7 @@ import { uploadPrefix } from "@/lib/poster-thumbnail";
 import { Search } from "lucide-react";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
+import { WelcomeToast } from "@/components/auth/welcome";
 import { SiteFooter } from "@/components/legal/site-footer";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { FooterGate } from "@/components/layout/footer-gate";
@@ -63,6 +64,7 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
         </FooterGate>
         <BottomNav />
         <SessionKeepAlive />
+        <WelcomeToast />
       </div>
     </div>
   );

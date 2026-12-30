@@ -14,6 +14,9 @@ import { splitStatusLines } from "@/lib/chat-status-line";
  *
  * 짧은 지문은 뒤따르는 대사의 말풍선에 넣고, 뒤에 대사가 없으면 바로 앞 말풍선 끝에 붙인다.
  * 상태 줄·표·코드·이미지는 말풍선을 끊고 읽는 순서대로 따로 둔다. 글자를 빼거나 옮기지 않는다.
+ *
+ * 받는 중(streaming)에는 끝에 있는 짧은 지문이 어느 자리로 갈지 아직 모른다. 줄글로 먼저 그리면 대사가 붙는 순간
+ * 말풍선 안으로 옮겨져 글이 튀므로, 자리가 정해질 때(대사가 이어짐, BEAT_MAX를 넘음, 답변이 끝남)까지 그리지 않는다.
  */
 
 /** 말풍선 안에 넣는 지문의 최대 글자 수 (휴대폰에서 네 줄 안쪽) */
@@ -28,8 +31,8 @@ export type StoryPiece =
   | ImageSegment
   | SlotSegment;
 
-/** speakerKey로 같은 인물인지 가린다 (별명으로 불러도 같은 말풍선에 잇는다) */
-export function storyPieces(segments: readonly ChatSegment[], speakerKey: (speaker?: string) => string = s => s ?? ""): StoryPiece[] {
+/** speakerKey로 같은 인물인지 가린다 (별명으로 불러도 같은 말풍선에 잇는다). streaming이면 자리가 정해진 조각만 돌려준다 */
+export function storyPieces(segments: readonly ChatSegment[], speakerKey: (speaker?: string) => string = s => s ?? "", streaming = false): StoryPiece[] {
   const out: StoryPiece[] = [];
   /** 아직 어느 말풍선에 붙을지 모르는 짧은 지문 */
   let beats: StoryPart[] = [];
@@ -63,7 +66,7 @@ export function storyPieces(segments: readonly ChatSegment[], speakerKey: (speak
       out.push(segment);
     }
   }
-  settle();
+  if (!streaming) settle();
   return out;
 
   function say(speaker: string | undefined, children: MdInline[]) {

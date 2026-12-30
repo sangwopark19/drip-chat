@@ -209,7 +209,7 @@ export function StatusWindowPanel({
           onClick={toggle}
           aria-expanded={open}
           aria-controls={listId}
-          className="sticky top-0 flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="sticky top-0 flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-1.5 bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {open ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
           <span className="sr-only">{open ? `${title} 접기` : `${title} 모두 보기`}</span>

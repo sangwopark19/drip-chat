@@ -18,8 +18,8 @@ const subscribeSecond = (change: () => void) => {
 };
 const thisSecond = () => Math.floor(Date.now() / 1000);
 // 지금 바로 이어갈 방법은 충전뿐이라 강조색은 충전 버튼에만 둔다.
-const buttonClass = "h-auto min-h-12 w-full whitespace-normal break-keep rounded-xl py-2 text-sm font-semibold";
-const doneClass = "flex min-h-12 items-center gap-2 rounded-xl bg-muted/60 pl-4 pr-1.5 text-sm font-medium";
+const buttonClass = "h-auto min-h-12 w-full whitespace-normal break-keep rounded-card py-2 text-sm font-semibold";
+const doneClass = "flex min-h-12 items-center gap-2 rounded-card bg-muted/60 pl-4 pr-1.5 text-sm font-medium";
 
 type Visit = { mail: ReturnMailState; rated: boolean };
 
@@ -44,7 +44,7 @@ export function NextFree({ wallet }: { wallet: RoomBalance }) {
   const left = Math.max(0, wallet.nextDayAt - second * 1000);
   return (
     <div className="pt-1 text-center">
-      <p role="status" className="text-[13px] font-medium text-muted-foreground">
+      <p role="status" className="text-sub font-medium text-muted-foreground">
         <span className="sr-only">오늘은 다 썼어요. </span>
         {wallet.freeReply ? "다음 무료 답변까지" : "다음 출석까지"}
       </p>
@@ -77,7 +77,7 @@ export function ReturnAction({ roomId, pinned, visit }: { roomId: string; pinned
     <div className={doneClass} data-track-mask>
       <Check className="size-4 shrink-0 text-primary" aria-hidden />
       <span role="status">내일 저녁 {RETURN_MAIL_HOUR - 12}시에 보낼게요</span>
-      <button type="button" className="ml-auto min-h-10 px-2.5 text-xs font-medium text-muted-foreground disabled:opacity-50"
+      <button type="button" className="ml-auto min-h-11 px-2.5 text-xs font-medium text-muted-foreground disabled:opacity-50"
         aria-label="메일 알림 취소" disabled={pending} onClick={() => changeMail(false)}>취소</button>
     </div>
   );
@@ -111,16 +111,16 @@ export function TalkOpinion({ roomId }: { roomId: string }) {
     void saveTalkOpinion(roomId, answer).catch(() => null);
   };
 
-  if (stage === "done") return <p role="status" className="flex min-h-10 items-center justify-center text-xs text-muted-foreground">고마워요</p>;
+  if (stage === "done") return <p role="status" className="flex min-h-11 items-center justify-center text-xs text-muted-foreground">고마워요</p>;
   if (stage === "why") return (
     <div data-track-mask className="flex flex-wrap justify-center gap-1.5 pt-1" role="group" aria-label="아쉬운 점">
       {TALK_REASONS.map(reason => (
         <button type="button" key={reason.value} onClick={() => rate(`bad:${reason.value}`)}
-          className="min-h-10 rounded-full border px-3 text-xs font-medium hover:bg-accent">{reason.label}</button>
+          className="min-h-11 rounded-full border px-3 text-xs font-medium hover:bg-accent">{reason.label}</button>
       ))}
     </div>
   );
-  const thumb = "grid size-10 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground";
+  const thumb = "grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground";
   return (
     <div data-track-mask className="flex items-center justify-center text-xs text-muted-foreground" role="group" aria-label="오늘 대화 의견">
       <span className="mr-1.5">오늘 대화</span>

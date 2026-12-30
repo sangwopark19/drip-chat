@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { ChatsEmpty } from "@/components/chats/chats-empty";
+import { GuestGate } from "@/components/chats/guest-gate";
 import { GuestTrial } from "@/components/chats/guest-trial";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InstallTip } from "@/components/web-app/install";
@@ -22,12 +23,12 @@ const INSTALL_TIP_MESSAGES = 10;
 /*
  * 채팅 목록. 위 '이어서 대화하기'는 지금 열 수 있는 최근 방을,
  * 아래 '지난 대화'는 나머지 방을 촘촘한 목록으로 보여 준다 (components/chats/chat-room-list.tsx, lib/chat-list.ts).
- * 비회원은 하던 체험이 있으면 그 대화를, 없으면 로그인 화면을 본다.
+ * 비회원은 하던 체험이 있으면 그 대화를, 없으면 로그인 안내와 바로 대화해 볼 작품 하나를 본다.
  * 대화가 하나도 없으면 첫 대화로 권할 작품 표지를 보여 준다 (components/chats/chats-empty.tsx).
  */
 export default function ChatsPage() {
   return (
-    <div className="mx-auto flex w-full max-w-[748px] flex-col gap-4 px-[18px] py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto flex w-full max-w-[748px] flex-col gap-4 px-[var(--catalog-gutter)] py-6 [--catalog-gutter:1.125rem] sm:py-8 sm:[--catalog-gutter:1.5rem]">
       <Suspense fallback={<ChatsSkeleton />}>
         <Rooms />
       </Suspense>
@@ -42,6 +43,13 @@ async function Rooms() {
       <>
         <h1 className="text-2xl font-bold lg:text-[30px]">채팅</h1>
         <GuestTrial trial={trial} />
+      </>
+    );
+    // 탈퇴 대기 중인 계정은 틀의 WithdrawalGate가 대기 화면으로 보낸다.
+    return (
+      <>
+        <h1 className="text-2xl font-bold lg:text-[30px]">채팅</h1>
+        <GuestGate reason="로그인하면 나눈 대화가 여기에 모여요." next="/chats" />
       </>
     );
   }

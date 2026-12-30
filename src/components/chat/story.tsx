@@ -13,7 +13,7 @@ import { StatusStrip, type ReplyFaceProps, type ResolveSpeaker, type SpeakerInfo
 import { AnswerTyping } from "./room-layout";
 
 /*
- * 대화 화면 부품. 작품 상세의 첫 장면, 체험방, 광고 착지가 함께 쓴다.
+ * 대화 화면 부품. 작품 상세의 첫 장면, 체험방, 광고 착지, 회원 대화방이 함께 쓴다.
  * 줄글과 말풍선을 가르는 규칙은 lib/chat-story.ts에 있다. 여기는 그 조각을 그리기만 한다.
  *
  *   StoryScene     접었다 펼치는 상황 지문
@@ -46,16 +46,33 @@ function SpeakerTag({ id, name, url, face, quiet }: { id?: string; name: string;
   );
 }
 
-/**
- * 인물의 답변 하나 또는 첫 대사. segments는 lib/chat-segments.ts의 segmentReply가 만든다.
- * brief는 첫 말풍선 하나만 그린다. "tight"는 그 안의 몸짓도 두 줄로 줄인다(높이가 모자란 체험방 첫 화면). faceComponent를 넘기면 이름표를 눌러 얼굴을 크게 볼 수 있다.
- */
-export function StoryReply({ segments, character, resolveSpeaker, source = "assistant", brief, faceComponent: Face = PlainFace, slot, className }: {
+type Teller = {
   segments: readonly ChatSegment[];
   /** 화자를 밝히지 않은 대사를 맡는 인물과 얼굴 */
   character: SpeakerInfo & { imageCaption?: string };
   resolveSpeaker?: ResolveSpeaker;
   source?: "assistant" | "situation" | "opening";
+  /** 아직 받는 중인 답변. 자리가 정해지지 않은 끝 조각은 빼서, 보인 글이 답변이 끝날 때까지 움직이지 않는다 */
+  streaming?: boolean;
+};
+
+const speakerOf = (resolve: ResolveSpeaker | undefined, speaker?: string) => (speaker && resolve?.(speaker)) || null;
+// AI 답변은 대사마다 밝힌 화자만 믿는다. 밝히지 않은 대사를 주인공의 말로 단정하지 않는다.
+const unknownSpeaker = (source: Teller["source"], speaker?: string) => !speaker && source !== "opening";
+
+/** 화면에 그릴 조각. 받는 중이라 아직 보일 글이 없으면 빈 배열이다 */
+export function replyPieces({ segments, character, resolveSpeaker, source = "assistant", streaming }: Teller) {
+  return storyPieces(segments, speaker => {
+    const other = speakerOf(resolveSpeaker, speaker);
+    return other?.player ? "player" : unknownSpeaker(source, speaker) ? "unknown" : "speaker:" + (other?.name ?? character.name);
+  }, streaming);
+}
+
+/**
+ * 인물의 답변 하나 또는 첫 대사. segments는 lib/chat-segments.ts의 segmentReply가 만든다.
+ * brief는 첫 말풍선 하나만 그린다. "tight"는 그 안의 몸짓도 두 줄로 줄인다(높이가 모자란 체험방 첫 화면). faceComponent를 넘기면 이름표를 눌러 얼굴을 크게 볼 수 있다.
+ */
+export function StoryReply({ segments, character, resolveSpeaker, source = "assistant", streaming, brief, faceComponent: Face = PlainFace, slot, className }: Teller & {
   brief?: boolean | "tight";
   faceComponent?: ComponentType<ReplyFaceProps>;
   /** 본문 사이 장면 이미지 자리 */
@@ -63,13 +80,7 @@ export function StoryReply({ segments, character, resolveSpeaker, source = "assi
   className?: string;
 }) {
   const id = useId();
-  const who = (speaker?: string) => (speaker && resolveSpeaker?.(speaker)) || null;
-  // AI 답변은 대사마다 밝힌 화자만 믿는다. 밝히지 않은 대사를 주인공의 말로 단정하지 않는다.
-  const unknown = (speaker?: string) => !speaker && source !== "opening";
-  const all = storyPieces(segments, speaker => {
-    const other = who(speaker);
-    return other?.player ? "player" : unknown(speaker) ? "unknown" : "speaker:" + (other?.name ?? character.name);
-  });
+  const all = replyPieces({ segments, character, resolveSpeaker, source, streaming });
   const pieces = brief ? [all.find(p => p.type === "bubble") ?? all[0]].filter(Boolean) : all;
   return (
     <div className={cn("flex min-w-0 flex-col gap-3.5 break-words", STORY_TEXT, className)}>
@@ -96,8 +107,8 @@ export function StoryReply({ segments, character, resolveSpeaker, source = "assi
             return <div key={i} className="flex flex-col gap-3 text-foreground/90"><Blocks blocks={[piece.block]} /></div>;
           }
           case "bubble": {
-            const other = who(piece.speaker);
-            const anonymous = unknown(piece.speaker);
+            const other = speakerOf(resolveSpeaker, piece.speaker);
+            const anonymous = unknownSpeaker(source, piece.speaker);
             const name = anonymous ? "화자 미상" : other?.player && source === "assistant" ? "이용자 역 · AI 작성" : other?.name ?? character.name;
             const url = other ? other.imageUrl : character.imageUrl;
             const face = other ? other.imageFace : character.imageFace;
@@ -131,7 +142,7 @@ export function StoryReply({ segments, character, resolveSpeaker, source = "assi
 const CLAMP = { 4: "line-clamp-4", 6: "line-clamp-6" } as const;
 
 /** 상황 지문. 접으면 첫 문단만 정한 줄 수까지 보이고, 펼치면 전체를 읽는다. onToggle을 주면 여닫는 상태를 바깥에서 갖는다 */
-export function StoryScene({ segments, character, resolveSpeaker, lines = 4, label = "더 읽기", more: outside, open: given, onToggle, className }: {
+export function StoryScene({ segments, character, resolveSpeaker, lines = 4, label = "더 읽기", more: outside, open: given, onToggle, full, className }: {
   segments: readonly ChatSegment[];
   character: SpeakerInfo;
   resolveSpeaker?: ResolveSpeaker;
@@ -141,6 +152,8 @@ export function StoryScene({ segments, character, resolveSpeaker, lines = 4, lab
   more?: boolean;
   open?: boolean;
   onToggle?: () => void;
+  /** 펼쳤을 때 말풍선으로 나눈 지문 대신 보일 글 (소설 모드) */
+  full?: ReactNode;
   className?: string;
 }) {
   const id = useId();
@@ -161,10 +174,10 @@ export function StoryScene({ segments, character, resolveSpeaker, lines = 4, lab
   }, [text, open]);
   if (!segments.length) return null;
   return (
-    <div className={cn("min-w-0", className)}>
+    <div className="min-w-0">
       <div id={id}>
-        {open || !text ? <StoryReply source="situation" segments={segments} character={character} resolveSpeaker={resolveSpeaker} />
-          : <p ref={ref} className={cn(STORY_TEXT, "whitespace-pre-line break-words text-muted-foreground", CLAMP[lines])}>{text}</p>}
+        {open || !text ? full ?? <StoryReply source="situation" segments={segments} character={character} resolveSpeaker={resolveSpeaker} className={className} />
+          : <p ref={ref} className={cn(STORY_TEXT, "whitespace-pre-line break-words text-muted-foreground", CLAMP[lines], className)}>{text}</p>}
       </div>
       {!!text && (open || more || clipped || outside) && (
         <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle ?? (() => setOwn(!open))} className={STORY_LINK}>{open ? "접기" : label}</button>
@@ -173,11 +186,13 @@ export function StoryScene({ segments, character, resolveSpeaker, lines = 4, lab
   );
 }
 
-/** 내가 보낸 말. plain이 아니면 *지문*을 옅게 구분한다 */
-export function StoryMine({ text, plain }: { text: string; plain?: boolean }) {
+/** 내가 보낸 말. plain이 아니면 *지문*을 옅게 구분한다. children은 말 위에 붙는 표시(단축어 등)이다 */
+export function StoryMine({ text, plain, children, className }: { text: string; plain?: boolean; children?: ReactNode; className?: string }) {
   return (
-    <div className="ml-auto w-fit max-w-[86%] rounded-[18px_18px_4px_18px] bg-primary px-3.5 py-2.5 text-body leading-relaxed break-words whitespace-pre-wrap text-primary-foreground">
-      {plain ? text : <MessageBody text={text} className={cn("gap-2 text-inherit [&_.italic]:opacity-85", PLAIN)} />}
+    <div className={cn("ml-auto w-fit max-w-[86%] rounded-[18px_18px_4px_18px] bg-primary px-3.5 py-2.5 text-body leading-relaxed break-words whitespace-pre-wrap text-primary-foreground",
+      children && "flex flex-col gap-1.5", className)}>
+      {children}
+      {plain ? text : text && <MessageBody text={text} className={cn("gap-2 text-inherit [&_.italic]:opacity-85", PLAIN)} />}
     </div>
   );
 }
@@ -237,31 +252,50 @@ export function StoryReplies({ items, disabled, onPick, submit, short, ref, clas
   );
 }
 
-/** 입력창 한 줄. 입력한 만큼 네 줄까지 늘어난다. Enter로 보내고 Shift+Enter로 줄을 바꾼다. 한글 조합 중에는 보내지 않는다 */
-export function StoryComposer({ value, onChange, onSend, sending, placeholder = "답장 쓰기", maxLength, inputRef, className }: {
+/**
+ * 입력창 한 줄. 입력한 만큼 네 줄까지 늘어난다. Enter로 보내고 Shift+Enter로 줄을 바꾼다. 한글 조합 중에는 보내지 않는다.
+ * tools는 입력창 왼쪽 버튼, action은 전송 버튼 자리에 대신 놓을 버튼(생성 중지)이다. onKey가 true를 돌려주면 그 키는 이미 처리한 것이다.
+ */
+export function StoryComposer({ value, onChange, onSend, sending, disabled, placeholder = "답장 쓰기", maxLength, inputRef, tools, action, onKey, onBlur, label = "메시지", sendLabel = "전송", className }: {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
   sending?: boolean;
+  disabled?: boolean;
   placeholder?: string;
   maxLength?: number;
   inputRef?: Ref<HTMLTextAreaElement>;
+  tools?: ReactNode;
+  action?: ReactNode;
+  onKey?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  onBlur?: () => void;
+  /** 방문 분석에 남는 고정 이름 */
+  label?: string;
+  sendLabel?: string;
   className?: string;
 }) {
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const enter = e.key === "Enter" && !e.shiftKey;
+    // 누르고 있는 Enter가 다음 답장까지 보내지 않게 한다.
+    if (enter && e.repeat) return e.preventDefault();
+    if (onKey?.(e) || !enter) return;
     e.preventDefault();
-    onSend();
+    if (!action) onSend();
   }
   return (
-    <form className={cn("flex items-end gap-2", className)} onSubmit={e => { e.preventDefault(); onSend(); }}>
-      <textarea ref={inputRef} aria-label="메시지" rows={1} maxLength={maxLength} placeholder={placeholder} readOnly={sending}
-        value={value} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown}
-        className="scrollbar-none max-h-28 min-h-12 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-card px-4 py-[0.6875rem] text-base leading-6 [field-sizing:content] placeholder:text-subtle" />
-      <button type="submit" aria-label="전송" disabled={sending || !value.trim()}
-        className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-subtle">
-        <ArrowUp aria-hidden className="size-5" />
-      </button>
+    <form className={cn("flex items-end gap-2", className)} onSubmit={e => { e.preventDefault(); if (!action) onSend(); }}>
+      {tools}
+      <textarea ref={inputRef} aria-label={label} rows={1} maxLength={maxLength} placeholder={placeholder} readOnly={sending} disabled={disabled}
+        value={value} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} onBlur={onBlur}
+        className="scrollbar-none max-h-28 min-h-12 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-card px-4 py-[0.6875rem] text-base leading-6 [field-sizing:content] placeholder:truncate placeholder:text-subtle disabled:cursor-not-allowed" />
+      {action ?? (
+        <button type="submit" aria-label={sendLabel} disabled={sending || disabled || !value.trim()} className={SEND_BUTTON}>
+          <ArrowUp aria-hidden className="size-5" />
+        </button>
+      )}
     </form>
   );
 }
+
+const SEND_BUTTON = "grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-subtle";

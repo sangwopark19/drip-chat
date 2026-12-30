@@ -40,7 +40,7 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending} onChange={() => setFailure("")}>
+    <form onSubmit={onSubmit} className="flex flex-col gap-3.5" aria-busy={pending} onChange={() => setFailure("")}>
       <div className="flex flex-col gap-2">
         <Label htmlFor="login-email">이메일</Label>
         <Input
@@ -60,7 +60,7 @@ export function LoginForm({ next }: { next: string }) {
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <Label htmlFor="login-password">비밀번호</Label>
-          <Link href="/forgot-password" className="text-xs text-muted-foreground hover:text-foreground hover:underline">
+          <Link href="/forgot-password" className="-my-3 inline-flex min-h-11 items-center text-xs text-muted-foreground hover:text-foreground hover:underline">
             비밀번호를 잊으셨나요?
           </Link>
         </div>
@@ -74,7 +74,7 @@ export function LoginForm({ next }: { next: string }) {
         />
       </div>
       {failure && <p role="alert" data-track-mask className="break-keep text-sm text-destructive">{failure}</p>}
-      <Button type="submit" disabled={pending} className="mt-1 h-11 text-sm font-semibold">
+      <Button type="submit" size="cta" disabled={pending}>
         {pending && <Loader2 className="size-4 animate-spin" />}
         {pending ? "로그인하는 중…" : "로그인"}
       </Button>

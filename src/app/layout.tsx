@@ -27,7 +27,10 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const TOAST_OFFSET = { bottom: "calc(max(var(--bottom-nav), 1rem) + 0.5rem)" };
+const TOAST_OFFSET = {
+  top: "calc(env(safe-area-inset-top) + 4.25rem)",
+  bottom: "calc(max(var(--bottom-nav), 1rem) + 0.5rem + var(--toast-lift, 0px))",
+};
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

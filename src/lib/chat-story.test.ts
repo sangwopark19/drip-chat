@@ -53,3 +53,37 @@ test("접은 장면은 첫 문단만 보인다", () => {
   assert.deepEqual(firstParagraph(read("한 문단.", "situation")), { text: "한 문단.", more: false });
   assert.deepEqual(firstParagraph([]), { text: "", more: false });
 });
+
+test("받는 중에 보인 글은 답변이 끝날 때까지 자리를 옮기지 않는다", () => {
+  const long = "창밖으로 비가 내린다. ".repeat(BEAT_MAX / 10);
+  const replies = [
+    '*펜을 내려놓고 턱을 괸다.*\n"왜 멈추지?" *고개를 기울인다.*',
+    `*${long}*\n\n@민재@ "왔네." *웃는다.* "앉아."\n\n*${long}*`,
+    '@서윤@ "가자." *민재가 끼어든다.* @민재@ "나도." *두 사람이 걷는다.* @서윤@ "그래."',
+    '그가 고개를 든다. "왔어?" 의자를 밀어 준다.\n\n"앉아."',
+    `${long}\n\n"왔어?"`,
+    '*웃는다.* 왔네? *다가온다.* 앉아.',
+    '그는 "안녕"이라고 적힌 쪽지를 내민다. "네 거야."',
+    '📅 D-30 | 💛 마음 0%\n*눈을 뜬다.* "왔어?"\n\n| 이름 | 값 |\n| --- | --- |\n| 마음 | 3 |\n\n*웃는다.*',
+    '"왔네." **"진짜로."** *손을 내민다.*',
+  ];
+  for (const reply of replies) {
+    const speakers = [{ name: "민재", aliases: [] }, { name: "서윤", aliases: [] }] as never;
+    const final = shape(storyPieces(read(reply))).map(piece => [piece].flat());
+    for (let end = 1; end <= reply.length; end++) {
+      const segments = segmentReply(reply.slice(0, end), { source: "assistant", speakers, streaming: true, steady: true }) ?? [];
+      const shown = shape(storyPieces(segments, undefined, true)).map(piece => [piece].flat());
+      shown.forEach((piece, i) => piece.forEach((part, j) => {
+        // 표는 다 받은 뒤 정해지는 블록이라 이 규칙에서 뺀다.
+        if (piece[0] === "block" || final[i]?.[0] === "block") return;
+        assert.ok(final[i]?.[j]?.startsWith(part.replace(/["”]$/, "")), `${JSON.stringify(reply.slice(0, end))} → ${JSON.stringify(shown)}`);
+      }));
+    }
+  }
+});
+
+test("받는 중에는 자리가 정해지지 않은 짧은 지문을 그리지 않고, 끝나면 모두 그린다", () => {
+  assert.deepEqual(storyPieces(read("*펜을 내려놓는다.*"), undefined, true), []);
+  assert.deepEqual(shape(storyPieces(read('"왔네." *웃는다.*'), undefined, true)), [["", 'line:"왔네."']]);
+  assert.deepEqual(shape(storyPieces(read(`*${"비".repeat(BEAT_MAX + 1)}*`), undefined, true)), [`prose:${"비".repeat(BEAT_MAX + 1)}`]);
+});

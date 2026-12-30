@@ -33,7 +33,7 @@ import { UserNotesPanel } from "./panels/user-notes-panel";
 import type { ChatCharacter, ChatModelInfo, ImageRating, PersonaOption, RoomState, RoomSummary, UserNoteItem } from "./types";
 
 /** 대화방 정보(room-info.tsx)에서 여는 패널·대화창 */
-export type MenuPanel = "resume" | "rooms" | "persona" | "note" | "memoryBook" | "memory" | "album" | "settings" | "rename" | "reset" | "delete";
+export type MenuPanel = "resume" | "newRoom" | "rooms" | "persona" | "note" | "memoryBook" | "memory" | "album" | "settings" | "rename" | "reset" | "delete";
 
 /*
  * 대화방 메뉴의 패널·대화창. 어느 것을 열지는 대화방 화면이 정한다(panel) —
@@ -90,7 +90,7 @@ export function ChatMenu(props: {
                 key={r.id}
                 href={`/chat/${r.id}`}
                 onClick={close}
-                className={cn("flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-accent", r.id === room.id && "bg-accent")}
+                className={cn("flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-accent", r.id === room.id && "bg-accent")}
               >
                 <span className="truncate font-medium">{r.title || `대화방 ${props.rooms.length - i}`}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
@@ -100,12 +100,25 @@ export function ChatMenu(props: {
             ))}
           </div>
           <DialogFooter>
-            <Button onClick={newRoom} disabled={pending || readOnly}>
+            <Button size="lg" onClick={() => props.onPanelChange("newRoom")} disabled={readOnly}>
               <MessageSquarePlus /> 새 대화 시작
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={panel === "newRoom"} onOpenChange={(o) => !o && close()}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>새 대화를 시작할까요?</AlertDialogTitle>
+            <AlertDialogDescription>지금 대화는 그대로 남아요. 채팅 목록에서 다시 열 수 있어요.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction disabled={pending} onClick={e => { e.preventDefault(); newRoom(); }}>새로 시작</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={panel === "persona"} onOpenChange={(o) => !o && close()}>
         <DialogContent>

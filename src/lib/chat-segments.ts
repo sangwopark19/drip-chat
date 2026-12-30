@@ -62,11 +62,19 @@ export type SegmentOptions = {
   source?: "assistant" | "situation" | "opening";
   /** 스트리밍 중이면 본문 끝에 막 연 빈 따옴표를 아직 그리지 않는다 (다음 글자가 오면 말풍선이 된다) */
   streaming?: boolean;
+  /**
+   * 스트리밍 중 이미 그린 조각의 종류가 뒤에 오는 글자로 바뀌지 않게 한다 (lib/chat-story.ts와 함께 쓴다).
+   * 아직 무엇이 될지 모르는 끝 글자는 다음 글자가 올 때까지 빼고, 표시 없이 시작한 글은 지문으로 본다.
+   */
+  steady?: boolean;
 };
 
 /** 목록 줄 (- 항목, + 항목, • 항목, 1. 항목, 1) 항목) */
 const LIST_LINE_RE = /^\s*(?:[-+•]|\d{1,3}[.)])\s+\S/;
 const WORD_EDGE_RE = /[\p{L}\p{N}]/u;
+/** 받는 중인 글 끝에서 아직 무엇이 될지 모르는 글자를 뺀다: 막 연 지문 표시(*), 문장 속 인용일 수 있는 따옴표(그는 "안녕) */
+const settledText = (text: string) =>
+  text.replace(/(^|\s)\*{1,2}$/, "$1").replace(/([\p{L}\p{N},][ \t]+)["“][^"”\n]*["”]?$/u, "$1");
 
 type Mode = "narration" | "dialogue";
 
@@ -75,7 +83,9 @@ export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegme
   const options = { images: opts.images };
   // 쓰는 중인 화자 표시(@민)는 아직 그리지 않는다.
   const roster = opts.speakers ?? null;
-  const text = roster && opts.streaming ? dropPartialSpeakerMarker(body) : body;
+  const steady = Boolean(opts.streaming && opts.steady);
+  const received = roster && opts.streaming ? dropPartialSpeakerMarker(body) : body;
+  const text = steady ? settledText(received) : received;
   // 본문을 나눠 읽어도 멀티 이미지 장수 제한은 답변 전체로 센다 (MessageBody와 같음).
   const state: ParseState = { images: 0 };
   // 화자 표시는 마크다운으로 나누기 전에 줄 전체로 정해 경계 글자로 고정한다 (글 노드 끝은 줄 끝이 아니다).
@@ -92,7 +102,10 @@ export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegme
   // 화자 표시가 있으면 지문·대사 표시가 없어도 나눈다 (말풍선 하나로 그리면 표시 글자가 그대로 보인다).
   const marked = Boolean(roster) && hasSpeakerMarker(text, roster);
   if (!hasDialogue && !hasNarration && !marked && !opts.source) return null;
-  const mode: Mode = hasDialogue ? "narration" : "dialogue";
+  // 받는 중에는 따옴표가 뒤에 올 수 있다. 첫 글이 지문 표시나 화자 표시가 아니면 소설식으로 보고 지문으로 둔다.
+  const first = paragraphs.flat().find((p) => p.kind !== "inline" || inlineText([p.node]).trim());
+  const undecided = steady && !marked && first?.kind === "inline" && !isNarrationNode(first.node);
+  const mode: Mode = hasDialogue || undecided ? "narration" : "dialogue";
 
   const out: ChatSegment[] = [];
   const line = roster ? new SpeakerLine() : null;

@@ -32,7 +32,7 @@ export function ConsentList({ consents, onChange, error, disabled }: {
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-1.5" aria-describedby={error ? `${prefix}-error` : undefined}>
       <legend className="sr-only">가입 동의</legend>
       <div className={cn("flex flex-col rounded-xl border bg-muted/40", error && "border-destructive/60")}>
-        <label htmlFor={`${prefix}-all`} className="flex cursor-pointer items-center gap-2.5 border-b p-3 text-sm font-semibold">
+        <label htmlFor={`${prefix}-all`} className="flex cursor-pointer items-center gap-2.5 border-b px-3 py-2.5 min-h-11 text-sm font-semibold">
           <Checkbox
             id={`${prefix}-all`}
             checked={requiredChecked}
@@ -40,7 +40,7 @@ export function ConsentList({ consents, onChange, error, disabled }: {
           />
           필수 항목 모두 동의
         </label>
-        <ul className="flex flex-col px-2 py-1">
+        <ul className="flex flex-col px-2">
           {CONSENT_ITEMS.map((item) => (
             <ConsentRow
               key={item.key}
@@ -92,7 +92,7 @@ function ConsentRow({
 }) {
   return (
     <li className={cn("flex items-center gap-2", indent && "pl-6")}>
-      <label htmlFor={id} className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg break-keep px-1 py-1 text-[13px]">
+      <label htmlFor={id} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg break-keep px-1 py-1 text-sub">
         <Checkbox id={id} aria-required={required} aria-invalid={invalid} checked={checked} onCheckedChange={(v) => onCheckedChange(v === true)} />
         <span className="min-w-0">
           <span className={cn("mr-1 font-medium", required ? "text-primary" : "text-muted-foreground")}>
@@ -106,7 +106,7 @@ function ConsentRow({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex min-h-9 min-w-10 shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-foreground"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-xs text-muted-foreground hover:text-foreground"
           aria-label={`${label} 전문 보기`}
         >
           보기

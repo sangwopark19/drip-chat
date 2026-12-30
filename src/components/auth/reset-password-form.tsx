@@ -51,7 +51,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
         title="비밀번호를 바꿨어요"
         body="보안을 위해 모든 기기에서 로그아웃했어요. 새 비밀번호로 다시 로그인해 주세요."
         action={
-          <Button asChild className="h-11 w-full text-sm font-semibold">
+          <Button asChild size="cta" className="w-full">
             <Link href="/login">로그인하기</Link>
           </Button>
         }
@@ -71,7 +71,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
             : authErrorMessage({ code: linkError })
         }
         action={
-          <Button asChild className="h-11 w-full text-sm font-semibold">
+          <Button asChild size="cta" className="w-full">
             <Link href="/forgot-password">재설정 메일 다시 받기</Link>
           </Button>
         }
@@ -82,7 +82,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight">새 비밀번호 설정</h1>
+        <h1 className="text-title">새 비밀번호 설정</h1>
         <p className="text-sm text-muted-foreground">앞으로 로그인할 때 쓸 비밀번호를 입력해 주세요.</p>
       </div>
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
@@ -112,7 +112,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
           />
           {submitted && confirmError && <p className="text-xs text-destructive">{confirmError}</p>}
         </div>
-        <Button type="submit" disabled={pending} className="mt-1 h-11 text-sm font-semibold">
+        <Button type="submit" size="cta" disabled={pending}>
           {pending && <Loader2 className="size-4 animate-spin" />}
           비밀번호 변경
         </Button>

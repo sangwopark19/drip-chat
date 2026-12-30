@@ -10,11 +10,11 @@ export function PasswordInput({ className, ...props }: Omit<ComponentProps<typeo
   const [show, setShow] = useState(false);
   return (
     <div className="relative">
-      <Input {...props} type={show ? "text" : "password"} className={cn("h-11 rounded-xl pl-3.5 pr-11", className)} />
+      <Input {...props} type={show ? "text" : "password"} className={cn("h-11 rounded-xl pl-3.5 pr-12", className)} />
       <button
         type="button"
         onClick={() => setShow((v) => !v)}
-        className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+        className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
         aria-label={show ? "비밀번호 숨기기" : "비밀번호 보기"}
       >
         {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}

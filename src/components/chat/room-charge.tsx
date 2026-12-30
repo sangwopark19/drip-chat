@@ -25,9 +25,9 @@ import type { ChatModelInfo } from "./types";
 
 const number = (value: number) => value.toLocaleString("ko-KR");
 const points = (value: number) => `${number(value)}${POINT_NAME}`;
-const actionClass = "min-h-10 cursor-pointer font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50";
+const actionClass = "min-h-11 cursor-pointer font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50";
 /** 왼쪽에 할 일, 오른쪽에 값과 받는 것을 적는 한 줄 버튼 */
-const splitClass = "h-auto min-h-12 w-full flex-wrap justify-between gap-x-3 gap-y-0 whitespace-normal break-keep rounded-xl px-4 py-2 text-left text-sm font-semibold tabular-nums";
+const splitClass = "h-auto min-h-12 w-full flex-wrap justify-between gap-x-3 gap-y-0 whitespace-normal break-keep rounded-card px-4 py-2 text-left text-sm font-semibold tabular-nums";
 
 /** 사용자 잔액과 이 방에서 실제로 쓸 수 있는 금액은 다를 수 있다. 응답 도중 선차감액으로 구매를 권하지 않는다. */
 export function useRoomBalance(
@@ -235,12 +235,12 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
 
   const baseTotal = cost.total - extra;
   return (
-    <section aria-label="이 방에서 이어가기" className="relative mx-auto flex w-full max-w-md flex-col gap-2 rounded-2xl border bg-card p-4 text-[13px] leading-relaxed">
+    <section aria-label="이 방에서 이어가기" className="relative mx-auto flex w-full max-w-md flex-col gap-2 rounded-card border bg-card p-4 text-sub leading-relaxed">
       <button type="button" aria-label="나중에" onClick={postpone}
-        className="absolute top-1.5 right-1.5 grid size-10 place-items-center rounded-full text-muted-foreground hover:bg-accent"><X className="size-4" aria-hidden /></button>
+        className="absolute top-1.5 right-1.5 grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-accent"><X className="size-4" aria-hidden /></button>
       {spent ? <NextFree wallet={wallet} /> : (
-        <div role="status" className="pr-8 break-keep">
-          <p className="text-base font-bold">{freeLeft > 0 ? `오늘 무료 ${freeLeft}회 남았어요` : left === null ? "잔액을 확인해 주세요" : left > 0 ? `약 ${left}회 남았어요` : "크라운이 모자라요"}</p>
+        <div role="status" className="pr-10 break-keep">
+          <p className="text-name">{freeLeft > 0 ? `오늘 무료 ${freeLeft}회 남았어요` : left === null ? "잔액을 확인해 주세요" : left > 0 ? `약 ${left}회 남았어요` : "크라운이 모자라요"}</p>
           <p className="text-xs text-muted-foreground">
             {points(wallet.spendable)}{wallet.attendByChat && ` + 출석 ${points(CHECKIN_REWARD)}`} · 1회 {points(cost.total)}
           </p>
@@ -250,7 +250,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
       {/* 이 화면의 계산으로는 보낼 수 있는데 서버가 거절했을 때만 이유를 보여 준다. */}
       {insufficient && left !== 0 && <p role="alert" className="text-destructive">{insufficient}</p>}
       {!chargeFirst && freeButton}
-      {waiting && <div aria-hidden className="h-12 rounded-xl bg-muted/40" />}
+      {waiting && <div aria-hidden className="h-12 rounded-card bg-muted/40" />}
       {available && offer && (
         <RoomProducts quiet={!chargeFirst && !!free && !spent} roomId={roomId} model={model} cost={cost} output={{ outputMultiplier, thinkingEffort }} wallet={wallet} offer={offer}
           expanded={expanded} toggle={() => setExpanded(!expanded)} firstProduct={firstProduct}
@@ -258,7 +258,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
       )}
       {available && expanded && onStore && <Link className={cn(actionClass, "inline-flex items-center self-center text-xs")} href="/store?from=chat" onNavigate={onStore}>상점 전체 보기</Link>}
       {chargeFirst && offer && freeButton}
-      {spent && (visit ? <ReturnAction roomId={roomId} pinned={resumePinned} visit={visit} /> : <div aria-hidden className="h-12 rounded-xl bg-muted/40" />)}
+      {spent && (visit ? <ReturnAction roomId={roomId} pinned={resumePinned} visit={visit} /> : <div aria-hidden className="h-12 rounded-card bg-muted/40" />)}
       {offer?.reviewStore && <Link href="/store" className={actionClass}>상점에서 토스 테스트 결제하기</Link>}
       {offer && canPay && !offer.reviewStore && !available && <p className="text-xs text-muted-foreground">지금은 충전할 수 없어요.</p>}
       {error && <button type="button" className={actionClass} onClick={refresh}>다시 불러오기</button>}
@@ -293,7 +293,7 @@ function FreeWay({ way, quiet, wallet, updating, onUse, onAttend }: {
   const free = wallet.freeReply;
   const variant = quiet ? "outline" : "default";
   const button = cn(splitClass, !quiet && "bg-primary text-primary-foreground hover:bg-primary/90");
-  const gain = "text-[13px] font-medium opacity-85";
+  const gain = "text-sub font-medium opacity-85";
   // 모델과 답변 길이가 바뀌는 버튼이므로 무엇으로 바뀌는지 값과 함께 적는다.
   if (way.kind === "use" && free) return (
     <Button type="button" variant={variant} className={button} onClick={onUse}>
@@ -355,7 +355,7 @@ export function RoomProducts({ roomId, model, cost, output, wallet, offer, expan
     ];
     const button = (
       <PurchaseButton key={product.id} provider={offer.provider} storeTest={store ? offer.test : undefined} emphasis={primary}
-        className={choice ? "min-w-26 shrink-0 text-[13px]" : splitClass} gift={choice}
+        className={choice ? "min-w-26 shrink-0 text-sub" : splitClass} gift={choice}
         item={{ kind: "charge", productId: product.id, price: product.price, title: `${points(choice ? product.amount : total)} 단건 충전`, details }}
         room={{
           request: { roomId, modelId: model.id, ...output, fixed: cost.total, spendable: wallet.spendable, revision: offer.revision },
@@ -371,7 +371,7 @@ export function RoomProducts({ roomId, model, cost, output, wallet, offer, expan
           test: offer.test, updating, onLeave, refresh,
         }}>
         {choice || store || !first ? <>{number(product.price)}원 {offer.test ? "테스트 " : ""}충전{!choice && <span>{counts(total)}</span>}</>
-          : <>충전하고 이어가기<span className="text-[13px] font-medium opacity-90">{offer.test && "테스트 "}{number(product.price)}원 · {counts(total)}</span></>}
+          : <>충전하고 이어가기<span className="text-sub font-medium opacity-90">{offer.test && "테스트 "}{number(product.price)}원 · {counts(total)}</span></>}
       </PurchaseButton>
     );
     return choice ? (
@@ -392,7 +392,7 @@ export function RoomProducts({ roomId, model, cost, output, wallet, offer, expan
       <div ref={firstProduct}>{productButton(offer.products[0], !quiet, true)}</div>
       {expanded && offer.products.slice(1).map(p => productButton(p, false))}
       {toggle && offer.products.length > 1 && <button type="button" aria-expanded={expanded} onClick={toggle}
-        className="inline-flex min-h-9 items-center gap-1 justify-self-center px-3 text-xs font-medium text-muted-foreground">
+        className="inline-flex min-h-11 items-center gap-1 justify-self-center px-3 text-xs font-medium text-muted-foreground">
         {expanded ? "접기" : "다른 금액"}<ChevronDown className={cn("size-3.5", expanded && "rotate-180")} aria-hidden />
       </button>}
     </div>

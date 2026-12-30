@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { ChatSkeleton } from "@/components/chat/chat-skeleton";
 import { ChatView } from "@/components/chat/chat-view";
-import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
 import { adsConfig } from "@/lib/ads/shared";
@@ -12,6 +12,7 @@ import { openingCast, resolveCastSpeaker } from "@/lib/cast-format";
 import { creatorCommands, roomCommands } from "@/lib/chat-commands";
 import { fillOpening, fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock, hidesChatContent } from "@/lib/chat/access";
+import { stageArt } from "@/lib/guest/stage";
 import { resolvePersona } from "@/lib/chat/context";
 import { activeGeneration, generationInfo } from "@/lib/chat/generation";
 import { memoryCount } from "@/lib/chat/memory";
@@ -171,6 +172,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
               commands: creatorCommands(character.chatSettings),
             }),
       }}
+      stage={hideContent ? null : stageArt(character)}
       // 화면에 보이는 시작 설정 글(날짜·장소·제작자 답변 고르기)은 이름 자리를 채워 보낸다.
       scenario={
         hideContent || !scenario
@@ -245,13 +247,4 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   );
 }
 
-function ChatSkeleton() {
-  return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8">
-      <Skeleton className="h-16 w-full rounded-xl" />
-      <Skeleton className="h-28 w-3/4 rounded-2xl" />
-      <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
-      <Skeleton className="h-24 w-2/3 rounded-2xl" />
-    </div>
-  );
-}
+/** 대화방의 틀. 표지·대화·입력창 자리를 미리 잡는다 */

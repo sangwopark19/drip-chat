@@ -2,9 +2,8 @@
 
 import dynamic from "next/dynamic";
 import type { authBrowser } from "@/components/auth/auth-entry";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ChevronLeft, X } from "lucide-react";
-import { CoverArt } from "@/components/character/cover-art";
 import { FaceImg } from "@/components/common/face-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { Button } from "@/components/ui/button";
@@ -24,7 +23,8 @@ import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { guestEntry } from "./guest-entry";
 import { GuestRequestError, requestGuest, submitGuestTurn } from "./guest-request";
 import { Face, type ResolveSpeaker, type SpeakerInfo } from "./reply-segments";
-import { STORY_LINK, STORY_TEXT, StoryComposer, StoryMine, StoryReplies, StoryReply, StoryScene, StoryWaiting, type StoryChoice } from "./story";
+import { STORY_TEXT, StoryComposer, StoryMine, StoryReplies, StoryReply, StoryScene, StoryWaiting, type StoryChoice } from "./story";
+import { BAR_BUTTON, BESIDE_ART, COLUMNS, COLUMNS_FIRST, pointAt, QUIET_LINE, QUIET_LINK, REPLIES_FIT, SCROLL, STORY_BAR, StoryCover, StoryOpening, TALK } from "./story-layout";
 
 // 첫 화면에서는 인증 모듈을 내려받지 않는다.
 const SocialAuth = dynamic(() => import("@/components/auth/social-auth").then(m => m.SocialAuth));
@@ -49,67 +49,6 @@ function Answer({ text, main, resolve }: { text: string; main: SpeakerInfo; reso
 
 /** 가입 권유는 남은 횟수가 이만큼일 때 한 번만 끼워 넣는다. 답장하거나 닫으면 사라진다. */
 const NUDGE_LEFT = 2;
-
-/** 1024px부터 왼쪽 표지(300px) 옆에 대화를 두고, 그보다 좁으면 대화 폭만 쓴다 */
-const COLUMNS = "mx-auto w-full max-w-chat lg:max-w-[73rem] lg:px-[var(--catalog-gutter)]";
-const BESIDE_ART = "lg:max-w-chat lg:ml-[calc(300px+var(--catalog-gutter))]";
-/** 12px 안내 줄 속 링크. 줄 높이는 32px이고 누름 자리는 위아래로 넓혀 44px이다 */
-const QUIET_LINK = "relative inline-flex min-h-8 items-center underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-1.5";
-
-/**
- * 첫 화면의 그림과 첫 대사. 그림이 남는 높이를 채우고 상황과 첫 대사가 아랫단에 겹친다.
- * 높이가 모자라면 상황 글부터 접고 그림과 첫 대사를 남긴다. 1024px부터는 표지가 왼쪽에 따로 있어 글만 둔다.
- */
-function Opening({ art, scene, line, onRead, onPoint, short }: {
-  art: string | null;
-  /** 상황 글 */
-  scene: string;
-  /** 첫 대사 말풍선 */
-  line: ReactNode;
-  /** 장면 전체를 펼친다. 더 읽을 것이 없으면 넘기지 않는다 */
-  onRead?: () => void;
-  /** 그림이나 대사를 눌렀을 때 */
-  onPoint: () => void;
-  short?: boolean;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const [clipped, setClipped] = useState(false);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => setClipped(el.scrollHeight - el.clientHeight > 4);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div onClick={onPoint} className="relative flex h-full min-h-40 flex-col justify-end overflow-hidden [container-type:size] lg:h-auto lg:min-h-0 lg:overflow-visible lg:[container-type:normal]">
-      <div className="lg:hidden">
-        <CoverArt src={art} priority mobileOnly className={short ? "object-[50%_15%]" : "object-[50%_8%]"} />
-      </div>
-      <div className={cn("relative flex max-h-full min-h-0 flex-col gap-3.5 px-[var(--catalog-gutter)] pt-[max(7.375rem,36cqh)] pb-3.5",
-        "bg-[linear-gradient(to_bottom,transparent,color-mix(in_srgb,var(--background)_88%,transparent)_max(6.5rem,32cqh),var(--background)_max(11rem,48cqh))]",
-        "[@container(height<380px)]:gap-2 [@container(height<380px)]:pt-[max(4rem,30cqh)] [@container(height<380px)]:bg-[linear-gradient(to_bottom,transparent,color-mix(in_srgb,var(--background)_88%,transparent)_max(3.25rem,26cqh),var(--background)_max(6.875rem,46cqh))]",
-        "lg:max-h-none lg:bg-none! lg:px-0 lg:pt-7!")}>
-        {scene && (short
-          ? <p className="shrink-0 font-semibold break-keep [@container(height<200px)]:hidden">{scene}</p>
-          : <p className={cn(STORY_TEXT, "line-clamp-2 shrink-0 leading-[1.7] text-foreground/85 lg:text-muted-foreground", onRead && "-mb-3.5 [@container(height<380px)]:hidden")}>{scene}</p>)}
-        <div className="relative flex min-h-0 flex-col">
-          {(onRead && (scene || clipped)) && (
-            <button type="button" onClick={e => { e.stopPropagation(); onRead(); }}
-              className={cn(STORY_LINK, "shrink-0 self-start",
-                // 상황 글을 접은 낮은 화면에서는 이름표 오른쪽에 남긴다.
-                "[@container(height<380px)]:absolute [@container(height<380px)]:-top-2 [@container(height<380px)]:right-0 [@container(height<380px)]:z-10 [@container(height<380px)]:pl-3")}>
-              장면 읽기
-            </button>
-          )}
-          <div ref={box} className={cn("min-h-0 overflow-hidden", clipped && "[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)] [@container(height<220px)]:[mask-image:linear-gradient(to_bottom,black_calc(100%-0.75rem),transparent)]")}>{line}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function GuestChat({ kakao, scene, stage, initial, left: available, start, signupBonus }: Props) {
   const { id: work, name, cover, main, speaks } = stage;
@@ -292,13 +231,6 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   });
   useEffect(() => { queueMicrotask(() => sendPicked()); }, []);
 
-  /** 첫 화면의 그림이나 대사를 누르면 다음에 할 일(추천 답장, 없으면 입력창)을 눈에 띄게 한다. 움직임은 쓰지 않는다. */
-  function point() {
-    const targets = [...choices.current?.querySelectorAll("button") ?? []];
-    if (!targets.length) return input.current?.focus();
-    targets.forEach((el, i) => el.animate([{ offset: 0.35, boxShadow: "0 0 0 3px color-mix(in srgb, var(--primary) 55%, transparent)", borderColor: "var(--primary)" }], { duration: 800, delay: i * 110 }));
-  }
-
   const openingSpeaker: ResolveSpeaker = value => stage.opening?.faces.find(face => face.name === value) ?? null;
   const opening = stage.opening;
   // 광고의 마지막 대사는 표시 없는 글이라 통째로 대사 하나다. 글자를 더하거나 빼지 않는다.
@@ -310,19 +242,17 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
     <div className="fixed inset-0 z-40 bg-background lg:left-[var(--sidebar-width)]" data-track-mask>
       <HideAppHeader desktop />
       <section ref={frame} aria-label={name + " 무료 대화"} className="fixed inset-x-0 top-0 flex h-dvh flex-col bg-background [container-type:size] lg:left-[var(--sidebar-width)]">
-        <header className="flex h-14 shrink-0 items-center gap-2.5 border-b px-1.5 box-content pt-[env(safe-area-inset-top)] sm:px-3 [@container(height<26rem)]:h-11">
-          <a href={"/character/" + work + (ad ? "" : "?scene=" + encodeURIComponent(scene))} aria-label="작품 상세 보기" className="-mr-1 grid size-11 shrink-0 place-items-center rounded-full hover:bg-muted"><ChevronLeft aria-hidden /></a>
+        <header className={STORY_BAR}>
+          <a href={"/character/" + work + (ad ? "" : "?scene=" + encodeURIComponent(scene))} aria-label="작품 상세 보기" className={cn(BAR_BUTTON, "-mr-1")}><ChevronLeft aria-hidden /></a>
           <FaceImg src={main.imageUrl} face={main.imageFace} name={name} className="size-[2.125rem]" />
           <h1 className="min-w-0 flex-1 truncate pr-3 text-base font-bold">{name}</h1>
         </header>
-        <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className={cn(COLUMNS, "lg:flex lg:gap-[var(--catalog-gutter)]", first && "h-full lg:h-auto")}>
-            <aside aria-hidden className="relative mt-7 hidden aspect-[3/4] w-[300px] shrink-0 self-start overflow-hidden rounded-card lg:sticky lg:top-7 lg:block">
-              <CoverArt src={cover} />
-            </aside>
+        <div ref={scroll} className={cn("min-h-0 flex-1", SCROLL)}>
+          <div className={cn(first ? COLUMNS_FIRST : COLUMNS, "lg:flex lg:gap-[var(--catalog-gutter)]")}>
+            <StoryCover src={cover} />
             {first ? (
               <div className="h-full min-w-0 lg:h-auto lg:max-w-chat lg:flex-1">
-                <Opening art={stage.art} scene={ad ? ad.situation : situation} short={short} onPoint={point}
+                <StoryOpening art={stage.art} scene={ad ? ad.situation : situation} short={short} onPoint={() => pointAt(choices.current, input.current)}
                   onRead={more ? () => setReading(true) : undefined}
                   line={<div ref={el => { firstLine.current = el; }}>
                     {ad ? <StoryReply source="opening" segments={firstMessage} character={main} />
@@ -330,7 +260,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                   </div>} />
               </div>
             ) : (
-              <div className="flex min-w-0 flex-col gap-5 px-[var(--catalog-gutter)] pt-5 pb-6 break-words lg:max-w-chat lg:flex-1 lg:px-0 lg:pt-7">
+              <div className={TALK}>
                 {ad ? <>
                   <p className={cn(STORY_TEXT, "break-keep text-muted-foreground")}>{ad.situation}</p>
                   <div ref={el => { firstLine.current = el; }}><StoryReply source="opening" segments={firstMessage} character={main} faceComponent={Face} /></div>
@@ -375,7 +305,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
             )}
           </div>
         </div>
-        <div className="max-h-[calc(100%-5rem)] shrink-0 overflow-y-auto overscroll-contain border-t pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className={cn("max-h-[calc(100%-5rem)] shrink-0 border-t pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]", SCROLL)}>
           <div className={COLUMNS}>
             <div className={cn("px-[var(--catalog-gutter)] lg:px-0", BESIDE_ART)}>
               {gated ? (
@@ -433,7 +363,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                           : <Button variant="outline" size="lg" onClick={() => { setError(null); input.current?.focus(); }}>답장 수정</Button>}
                     </div>
                   )}
-                  <div className="flex min-h-5 items-center justify-between gap-3 pb-1.5 text-label text-subtle">
+                  <div className={QUIET_LINE}>
                     {showChoices && suggestions.length ? <p>답장을 고르면 바로 전송돼요</p>
                       // 저장 권유 버튼이 떠 있으면 같은 링크를 겹쳐 보여 주지 않는다.
                       : !nudge && (count || error) ? <a className={QUIET_LINK} href={signup} onClick={() => trackEvent("guest_early_entry")}>가입하고 저장하기</a> : null}
@@ -441,7 +371,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                   </div>
                   {showChoices && !!suggestions.length && (
                     <StoryReplies ref={choices} items={suggestions} short={short} onPick={({ text }) => void send(text, true)}
-                      className="mb-2 [@container(height<38rem)]:mb-1.5 [@container(height<38rem)]:gap-1 [@container(height<38rem)]:[&_button]:py-1.5" />
+                      className={REPLIES_FIT} />
                   )}
                   <StoryComposer value={draft} onChange={value => { setDraft(value); setError(null); }} onSend={() => void send(draft)} sending={Boolean(sending)}
                     inputRef={input} maxLength={GUEST_TEXT_MAX} placeholder={speaks ? name + "에게 답장하기" : "답장 쓰기"} />

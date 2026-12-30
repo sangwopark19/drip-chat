@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Award, Bell, Crown, FileText, Globe, Heart, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, Settings2, Shield, Sparkles, Ticket, UserPlus, Gift } from "lucide-react";
+import { GuestGate } from "@/components/chats/guest-gate";
 import { GuestTrial } from "@/components/chats/guest-trial";
 import { ResumeRow } from "@/components/home/home-sections";
 import { companyEmail } from "@/components/legal/company";
@@ -46,6 +47,8 @@ async function MeContent() {
   if (!(await getCurrentUser())) {
     const trial = await guestResume((await cookies()).get(GUEST_COOKIE)?.value);
     if (trial) return <GuestTrial trial={trial} />;
+    // 탈퇴 대기 중인 계정은 틀의 WithdrawalGate가 대기 화면으로 보낸다.
+    return <GuestGate reason="로그인하면 크라운과 관심 캐릭터를 여기서 볼 수 있어요." next="/me" />;
   }
   const me = await requireUser("/me");
   const [wallet, work, resumes, liked, personas, saju, fortune] = await Promise.all([
