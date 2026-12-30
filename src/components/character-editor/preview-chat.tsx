@@ -7,7 +7,6 @@ import { CAST_REASON_LABELS, type CastTrace } from "@/lib/ai/cast";
 import type { LorebookTrace } from "@/lib/ai/prompt";
 import { ArrowUp, Asterisk, Loader2, MapPin, MessageCircle, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { CHIP_BOX, ChipPill } from "@/components/ui/chip";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { CommandDocument } from "@/components/chat/command-document";
@@ -29,6 +28,7 @@ import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
 import { draftStatusWindow } from "@/lib/game";
 import { canPreview, scenarioStart, type CharacterDraft, type DraftProblem } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import type { MissingItem } from "./editor-frame";
 import { PreviewChecks } from "./preview-checks";
 import { previewPersona, previewTarget, type PreviewOptions } from "./scene-plan";
@@ -53,7 +53,7 @@ function CastTraceNote({ trace, scene }: { trace: CastTrace[]; scene?: string[] 
         {loaded.length ? loaded.map((t) => `${t.name}(${t.reason ? CAST_REASON_LABELS[t.reason] : "선택됨"})`).join(", ") : "없음"}
       </p>
       {dropped.length > 0 && (
-        <p className="text-amber-500">
+        <p className="text-amber-700 dark:text-amber-400">
           예산 때문에 빠진 인물:{" "}
           {dropped.map((t) => `${t.name}(${CAST_DROP_LABELS[t.dropped as keyof typeof CAST_DROP_LABELS]})`).join(", ")}
         </p>
@@ -374,7 +374,7 @@ export function PreviewChat({
         <span
           className={cn(
             "self-center rounded-full px-3 py-1 text-xs font-medium",
-            dateLabel ? "bg-foreground text-background" : "bg-foreground/80 text-background/80",
+            dateLabel ? "bg-foreground text-background" : "bg-secondary text-muted-foreground",
           )}
         >
           {dateLabel || "첫 대화 날짜"}
@@ -485,7 +485,7 @@ export function PreviewChat({
                 )}
                 {m.metadata?.lorebook && (
                   <details className="text-xs text-muted-foreground">
-                    <summary className="cursor-pointer py-1">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
+                    <summary className="min-h-11 cursor-pointer py-3">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
                     {m.metadata.lorebook.length === 0 ? <p>최근 메시지에 일치한 키워드가 없어요.</p> : (
                       <ul className="grid gap-1 py-1">
                         {m.metadata.lorebook.map((entry, i) => (
@@ -539,10 +539,10 @@ export function PreviewChat({
                 key={i}
                 type="button"
                 onClick={() => applySuggestion(s)}
-                className="flex items-start gap-2 rounded-xl px-2 py-1.5 text-left text-xs leading-relaxed text-foreground/90 transition-colors hover:bg-primary/10"
+                className="flex min-h-11 items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs leading-relaxed text-foreground/90 transition-colors hover:bg-primary/10"
                 aria-label={`추천답변 ${i + 1} 입력칸에 넣기`}
               >
-                <Pencil className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                <Pencil className="size-3.5 shrink-0 text-primary" />
                 <span className="min-w-0 whitespace-pre-wrap">{s}</span>
               </button>
             ))}
@@ -591,10 +591,10 @@ export function PreviewChat({
           disabled={!ready || limitReached}
           placeholder={placeholder}
           rows={1}
-          className="field-sizing-content max-h-32 min-h-10 w-full resize-none rounded-lg bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+          className="field-sizing-content max-h-32 min-h-11 w-full resize-none rounded-lg bg-transparent px-2 py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           aria-label="테스트 메시지"
         />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="ghost"

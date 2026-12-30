@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { EditorTab } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 
 export type EditorStep = { tab: EditorTab; label: string; problems: number };
 type Mode = "simple" | "advanced";

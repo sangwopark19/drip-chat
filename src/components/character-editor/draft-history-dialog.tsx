@@ -5,10 +5,10 @@ import { Check, FileClock, Loader2, Megaphone } from "lucide-react";
 import { toast } from "sonner";
 import { deleteDraftSnapshot, getDraftSnapshot, listDraftSnapshots, type DraftSnapshotItem } from "@/app/(main)/character/actions";
 import { AreunMark } from "@/components/brand/logo";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { formatStamp } from "./restore-dialogs";
 

@@ -14,9 +14,9 @@ import { WorkTags } from "@/components/character/work-tags";
 import { cardLine } from "@/lib/character-intro";
 import { pairingBadges } from "@/lib/pairing";
 import { CoverCardContent } from "@/components/home/home-sections";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { Button } from "./button";
 import { CoverChoices, type CoverSelection } from "./cover-choices";
 import { publicPreviewData, type PreviewMeta } from "./public-preview-data";
 

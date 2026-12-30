@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
-import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { Button } from "./button";
 import { EMOTION_CHIPS } from "./emotion-presets";
 import { CharCount } from "./field";
+import { TAP } from "./tap";
 
 /**
  * 투킷 감정 서랍 「감정이나 상황을 설정해보세요」: 칩 27개 + 직접 입력, 한 개만 고른다.
@@ -28,7 +29,7 @@ export function EmotionDrawer({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[88dvh] gap-0 rounded-t-2xl sm:mx-auto sm:max-w-lg">
+      <SheetContent side="bottom" data-track-mask className="max-h-[88dvh] gap-0 rounded-t-2xl sm:mx-auto sm:max-w-lg">
         <SheetHeader className="pb-2">
           <SheetTitle>감정이나 상황을 설정해보세요</SheetTitle>
           <SheetDescription className="sr-only">에셋 이미지에 붙일 감정이나 상황을 하나 고르세요.</SheetDescription>
@@ -79,9 +80,10 @@ function EmotionPicker({ value, used, onDone }: { value: string; used: string[];
         onClick={() => setSelected(label)}
         aria-pressed={active}
         className={cn(
-          "relative inline-flex h-8 items-center rounded-full border px-3 text-xs font-medium transition-colors",
+          TAP,
+          "inline-flex h-9 items-center rounded-full border px-3 text-[13px] font-medium transition-colors",
           active
-            ? "border-primary bg-primary text-primary-foreground"
+            ? "border-primary bg-primary/10 text-primary"
             : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
         )}
       >
@@ -96,7 +98,7 @@ function EmotionPicker({ value, used, onDone }: { value: string; used: string[];
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-2">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-x-1.5 gap-y-2.5 pt-1">
           {[...EMOTION_CHIPS, ...customs].map(chip)}
         </div>
         <div className="flex flex-col gap-1.5">
@@ -107,13 +109,13 @@ function EmotionPicker({ value, used, onDone }: { value: string; used: string[];
                 maxLength={DRAFT_LIMITS.emotion}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={onKey}
-                placeholder="원하는 항목이 없으면 직접 입력해주세요"
+                placeholder="없으면 직접 입력해 주세요"
                 aria-label="감정·상황 직접 입력"
-                className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
+                className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
               />
               <CharCount count={text.length} max={DRAFT_LIMITS.emotion} />
             </div>
-            <Button type="button" variant="secondary" onClick={add} disabled={!text.trim()} className="h-10 px-4">
+            <Button type="button" variant="outline" onClick={add} disabled={!text.trim()} className="h-11 px-4">
               추가
             </Button>
           </div>
@@ -124,7 +126,7 @@ function EmotionPicker({ value, used, onDone }: { value: string; used: string[];
           type="button"
           onClick={() => onDone(selected)}
           disabled={!selected}
-          className="bg-primary h-11 w-full font-semibold text-primary-foreground hover:bg-primary/90"
+          className="h-11 w-full font-semibold"
         >
           완료
         </Button>

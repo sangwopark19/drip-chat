@@ -2,13 +2,13 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { AlignCenter, Bold, FoldVertical, Italic, Square, Underline } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { designClass } from "@/components/character/design-view";
 import type { ImageAsset } from "@/lib/chat-markdown";
 import { designHtml } from "@/lib/design-html";
 import { INTRO_HTML_MAX } from "@/lib/intro-design";
 import type { StatusTemplateNode } from "@/lib/status-template";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { InputBox } from "./field";
 
 export function escapedText(text: string) {
@@ -141,15 +141,15 @@ export function RichIntro({ assets, source, change, invalid, insertRef }: {
     <div className="flex min-w-0 flex-col gap-2" data-track-mask>
       <div role="group" aria-label="바로 꾸미기" className="flex flex-wrap items-center gap-1">
         {marks.map(({ name, tag, style, icon: Icon }) => (
-          <Button key={name} type="button" variant="ghost" size="icon-sm" title={name} aria-label={name}
+          <Button key={name} type="button" variant="ghost" size="icon-lg" className="[&_svg]:size-4" title={name} aria-label={name}
             onMouseDown={e => e.preventDefault()} onClick={() => wrap(tag, style)}><Icon /></Button>
         ))}
         <label className="flex items-center gap-1 px-1 text-xs">글자색
-          <input type="color" value={color} className="size-7" onChange={e => setColor(e.target.value)} />
+          <input type="color" value={color} className="size-11 cursor-pointer bg-transparent" onChange={e => setColor(e.target.value)} />
         </label>
         <Button size="sm" type="button" variant="outline" onClick={() => wrap("span", "color:" + color)}>글자색 적용</Button>
         <label className="flex items-center gap-1 px-1 text-xs">배경색
-          <input type="color" value={background} className="size-7" onChange={e => setBackground(e.target.value)} />
+          <input type="color" value={background} className="size-11 cursor-pointer bg-transparent" onChange={e => setBackground(e.target.value)} />
         </label>
         <Button size="sm" type="button" variant="outline" onClick={() => wrap("span", "background-color:" + background)}>배경 적용</Button>
       </div>

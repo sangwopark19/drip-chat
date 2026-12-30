@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
 import { storedCast, storedScenarios } from "@/app/(main)/character/stored-draft";
 import { ReplyContent } from "@/components/chat/reply-content";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { castKey } from "@/lib/cast-format";
 import { openingSplit, suggestedBoundary } from "@/lib/opening-input";
 import { publicScene } from "@/lib/opening-scene";
 import { DRAFT_LIMITS, type CharacterDraft, type DraftScenario } from "@/lib/validation/character";
+import { Button } from "./button";
 import { CharCount } from "./field";
 
 export type OpeningFields = Pick<DraftScenario, "situation" | "firstMessage" | "castIds" | "firstSpeakerId">;
@@ -67,12 +67,12 @@ export function OpeningDialog({ draft, scenario, onClose, onApply, reply: ReplyS
           placeholder={'늦은 밤 서점.\n@수현@ “기다렸어?”\n“나도 방금 왔어.”'}
           onChange={e => { setSource(e.target.value); setAt(suggestedBoundary(e.target.value)); }} />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => choose(field.current?.selectionStart ?? null)}>커서부터 첫 대사로</Button>
-          {at !== null && <button type="button" className="text-xs text-primary underline" onClick={() => choose(at)}>경계 보기 · {at + 1}번째 글자</button>}
+          <Button type="button" variant="outline" className="h-11" onClick={() => choose(field.current?.selectionStart ?? null)}>커서부터 첫 대사로</Button>
+          {at !== null && <button type="button" className="min-h-11 px-1 text-[13px] text-primary underline underline-offset-4" onClick={() => choose(at)}>경계 보기 · {at + 1}번째 글자</button>}
         </div>
         <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
           마지막 말풍선 화자
-          <select className="max-w-full rounded-lg border bg-background px-3 py-2" value={selected}
+          <select className="h-11 max-w-full rounded-lg border bg-background px-3" value={selected}
             onChange={e => {
               const id = e.target.value;
               setSpeaker(id);
@@ -87,7 +87,7 @@ export function OpeningDialog({ draft, scenario, onClose, onApply, reply: ReplyS
         </label>
         <p className="text-xs leading-relaxed text-muted-foreground">고른 인물은 시작 장면에도 추가돼요. 첫 대사 앞에 @이름@이 있으면 화자를 바꿀 때 그 표시도 바뀌어요.</p>
         <details className="text-sm">
-          <summary className="cursor-pointer">적용 전 두 칸 보기</summary>
+          <summary className="min-h-11 cursor-pointer py-3">적용 전 두 칸 보기</summary>
           <Part label="첫 상황" value={scenario.situation} max={DRAFT_LIMITS.situation} />
           <Part label="첫 대사" value={scenario.firstMessage} max={DRAFT_LIMITS.firstMessage} />
         </details>
@@ -103,8 +103,8 @@ export function OpeningDialog({ draft, scenario, onClose, onApply, reply: ReplyS
           ) : <p className="text-sm text-muted-foreground">첫 상황과 첫 대사가 모두 필요해요. 두 칸의 길이에 맞게 경계를 골라 주세요.</p>}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>취소</Button>
-          <Button type="button" disabled={!valid} onClick={() => onApply(patch)}>두 칸에 적용</Button>
+          <Button type="button" variant="outline" className="h-11" onClick={onClose}>취소</Button>
+          <Button type="button" className="h-11" disabled={!valid} onClick={() => onApply(patch)}>두 칸에 적용</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

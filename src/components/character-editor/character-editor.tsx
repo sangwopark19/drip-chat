@@ -1,6 +1,7 @@
 "use client";
 
 import { ReplySegments } from "@/components/chat/reply-segments";
+import { Button } from "./button";
 import { webEditorRequest } from "./web-editor-request";
 import { GenerationGuard } from "./ai-generate-button";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -13,7 +14,6 @@ import { toast } from "sonner";
 import { discardRevision, saveCharacter } from "@/app/(main)/character/actions";
 import { releaseEditorUploads } from "@/lib/actions/uploads";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
-import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -53,8 +53,8 @@ import { GameSettings } from "./game-settings";
 import { SimpleEditor } from "./simple-editor";
 import { DetailsTab } from "./details-tab";
 import { DraftHistoryDialog } from "./draft-history-dialog";
-import { hasHiddenSettings, previewMissing, withRecommendedModel } from "./editor-frame";
-import { problemTarget } from "./problem-target";
+import { draftKey, hasHiddenSettings, previewMissing, withRecommendedModel } from "./editor-frame";
+import { problemTarget, reveal } from "./problem-target";
 import { EditorTabBar } from "./editor-tab-bar";
 import type { GuideHandle } from "./guide";
 import { KeywordTab } from "./keyword-tab";
@@ -257,7 +257,7 @@ export function CharacterEditor({
   const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
   // 같은 프레임의 연속 클릭으로 캐릭터가 두 번 만들어지지 않게 막는다.
   const savingRef = useRef(false);
-  const [savedJson, setSavedJson] = useState(() => JSON.stringify(savedDraft ?? initialDraft));
+  const [savedJson, setSavedJson] = useState(() => draftKey(savedDraft ?? initialDraft, models));
   const [scenarioIndex, setScenarioIndex] = useState(0);
   const [previewSettings, setPreviewSettings] = useState<PreviewOptions & { sceneId?: string }>({});
   /** 「완료」를 한 번 눌렀는지 (그 뒤로는 필수 항목을 입력하는 대로 다시 계산해 표시한다) */
@@ -279,6 +279,8 @@ export function CharacterEditor({
   const moreButton = useRef<HTMLButtonElement>(null);
   /** 창·시트를 연 버튼. 닫으면 초점을 돌려준다 */
   const opener = useRef<HTMLElement | null>(null);
+  /** 편집 화면 제목. 연 버튼 없이 뜬 창(정책 동의)을 닫으면 초점을 여기로 보낸다 */
+  const title = useRef<HTMLHeadingElement>(null);
   /** 창·시트가 다 닫힌 뒤 할 일. 닫히는 동안에는 창이 초점을 붙잡고 있어 칸으로 옮길 수 없다 */
   const afterClose = useRef<(() => void) | null>(null);
   /** 예전 소개를 두 용도로 나눈 작품을 처음 열었을 때, 소개 칸 바로 위에 보이는 안내 */
@@ -341,7 +343,7 @@ export function CharacterEditor({
     return () => cancelAnimationFrame(frame);
   }, [draft.introMigrated, migrationId, revisionPrompt, introShown]);
 
-  const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
+  const draftJson = useMemo(() => draftKey(draft, models), [draft, models]);
   const dirty = importDirty || draftJson !== savedJson;
   const published = status === "published";
   const previewIndex = Math.min(scenarioIndex, Math.max(draft.scenarios.length - 1, 0));
@@ -369,8 +371,12 @@ export function CharacterEditor({
   // 간편 모드는 빈 채로 넘어갈 수 있어, 이 단계에 남은 필수 항목 수를 단계 줄에 늘 보여 준다.
   const requiredLeft = simple ? requiredProblems(draft).filter(p => simpleSection(p) === tab) : [];
   const changes = useMemo(
-    () => (updateOpen ? changedFields(normalized(baseline), normalized(draft)) : []),
-    [updateOpen, baseline, draft],
+    () => {
+      if (!updateOpen) return [];
+      const comparable = (d: CharacterDraft) => normalized(withRecommendedModel(d, models));
+      return changedFields(comparable(baseline), comparable(draft));
+    },
+    [updateOpen, baseline, draft, models],
   );
 
   const update = useCallback((u: DraftUpdate) => {
@@ -479,8 +485,7 @@ export function CharacterEditor({
         return;
       }
       const field = id && form.current?.querySelector<HTMLElement>("#" + CSS.escape(id));
-      const container = field && field.closest("details");
-      if (container) container.open = true;
+      if (field) reveal(field);
       const visible = field && field.getClientRects().length ? field : form.current?.querySelector<HTMLElement>("[data-issues]");
       const target = id === "character-visibility" ? visible?.querySelector("button") : visible;
       target?.focus({ preventScroll: true });
@@ -496,21 +501,27 @@ export function CharacterEditor({
 
   async function save(publish: boolean, opts: { update?: UpdateNote; leaving?: boolean } = {}): Promise<boolean> {
     if (savingRef.current) return false;
-    const checked = checkDraft(draft, { publish });
+    // 창이 열려 있는 동안은 칸으로 옮길 수 없어, 닫힌 뒤에 간다.
+    const showProblems = (list: DraftProblem[]) => {
+      if (opts.update || opts.leaving) afterClose.current = () => goToFirstProblem(list);
+      else goToFirstProblem(list);
+    };
+    // 권장 모델은 필수다. 등록 탭을 열지 않고 저장해도 그 탭이 채우는 기본 모델이 함께 들어간다.
+    const sent = withRecommendedModel(draft, models);
+    const checked = checkDraft(sent, { publish });
     if (!checked.ok) {
       if (!simple && !isGame) toast.error(checked.message);
       if (publish) {
         setAttempted(true);
-        goToFirstProblem(liveProblems(draft));
+        showProblems(liveProblems(sent));
       } else {
         pinProblems(checked.problems);
-        goToFirstProblem(checked.problems);
+        showProblems(checked.problems);
       }
       return false;
     }
     savingRef.current = true;
     setSaving(publish ? "publish" : "draft");
-    const sent = draft;
     const sentJson = draftJson;
     try {
       const res = await saveCharacter(sent, {
@@ -524,7 +535,7 @@ export function CharacterEditor({
         toast.error(res.error || (publish ? "캐릭터를 등록하지 못했어요" : "임시 저장에 실패했어요. 잠시 후 다시 시도해 주세요"));
         if (serverProblems.length) {
           pinProblems(serverProblems);
-          goToFirstProblem(serverProblems);
+          showProblems(serverProblems);
         }
         return false;
       }
@@ -572,6 +583,10 @@ export function CharacterEditor({
     } finally {
       savingRef.current = false;
       setSaving(null);
+      // 저장하는 동안 누른 버튼이 잠겨 초점이 빠진다. 다른 곳으로 옮기지 않았으면 돌려준다.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) opener.current?.focus({ preventScroll: true });
+      });
     }
   }
 
@@ -589,8 +604,9 @@ export function CharacterEditor({
   }
 
   /** 하단 「완료」·「수정 완료」: 필수 항목 검사 → (처음 공개 등록이면 심사 안내 / 공개 중이면 업데이트 버전 확인) → 등록 */
-  function complete() {
+  function complete(button: HTMLElement) {
     if (saving) return;
+    opener.current = button;
     // 수정 화면에서는 등록 탭을 열지 않고도 누를 수 있어, 그 탭이 열릴 때 하던 기본 모델 채우기를 여기서도 한다.
     const ready = withRecommendedModel(draft, models);
     if (ready !== draft) update({ recommendedModel: ready.recommendedModel });
@@ -639,7 +655,7 @@ export function CharacterEditor({
     if (!revision) return;
     selection.reset();
     setDraft(revision.draft);
-    setSavedJson(JSON.stringify(revision.draft));
+    setSavedJson(draftKey(revision.draft, models));
     setRevisionPrompt(false);
   }
 
@@ -669,7 +685,7 @@ export function CharacterEditor({
     const next = afterClose.current;
     afterClose.current = null;
     if (next) next();
-    else opener.current?.focus({ preventScroll: true });
+    else (opener.current ?? title.current)?.focus({ preventScroll: true });
   }
 
   const preview = (onClose?: () => void) => (
@@ -697,7 +713,7 @@ export function CharacterEditor({
   const commandGuide = (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-3.5 py-2.5">
       <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-muted-foreground">
-        특정 단어가 나오면 설정을 불러오려면 로어북, 독자가 /일기처럼 직접 실행하려면 단축어를 쓰세요.
+        대화에 나온 단어로 불러오면 로어북, 독자가 <span className="whitespace-nowrap">/일기처럼</span> 실행하면 단축어예요.
       </p>
       <Button type="button" size="sm" variant="outline" onPointerDown={rememberSelection} onClick={jumpToCommand}>단축어 만들기</Button>
     </div>
@@ -735,7 +751,7 @@ export function CharacterEditor({
         <HideAppHeader zeroHeight />
         <div className="sticky top-[var(--header-height)] z-20 -mx-3 mb-6 flex h-[3.25rem] items-center gap-1 border-b bg-background sm:mx-0">
           <Button type="button" variant="ghost" size="icon-lg" aria-label="뒤로 가기" onClick={() => importDirty ? setLeaveOpen(true) : leave()}><ArrowLeft /></Button>
-          <h1 className="mr-auto truncate text-base font-bold sm:text-xl">{CREATION_LABELS.transfer}</h1>
+          <h1 ref={title} tabIndex={-1} className="mr-auto truncate text-base font-bold outline-none sm:text-xl">{CREATION_LABELS.transfer}</h1>
           <CreationGuide kind="transfer" form={form} mobileOffset={GUIDE_OFFSET} />
         </div>
         <div ref={form} className="[&_[data-guide-target]]:ring-2 [&_[data-guide-target]]:ring-primary">
@@ -749,7 +765,7 @@ export function CharacterEditor({
         </div>
         <ConfirmDialog open={leaveOpen} onOpenChange={setLeaveOpen} title="이식을 그만할까요?"
           description="아직 적용하지 않은 원문과 변환 결과는 저장되지 않아요." confirmLabel="나가기" onConfirm={leave} />
-        <PolicyDialog />
+        <PolicyDialog onCloseAutoFocus={focusOpener} />
       </div>
     );
   }
@@ -774,7 +790,7 @@ export function CharacterEditor({
             <ArrowLeft />
           </Button>
           <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2.5">
-            <h1 className="max-w-full truncate text-[15px] font-bold leading-tight tracking-tight min-[380px]:text-base sm:text-xl lg:text-[22px]">
+            <h1 ref={title} tabIndex={-1} className="max-w-full truncate text-[15px] font-bold leading-tight outline-none tracking-tight min-[380px]:text-base sm:text-xl lg:text-[22px]">
               {published ? "작품 수정" : CREATION_LABELS[isGame ? "game" : "character"]}
             </h1>
             {(statusBadge || dirty || saving) && (
@@ -827,7 +843,11 @@ export function CharacterEditor({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button type="button" variant="outline" size="sm" onClick={() => void save(false)} disabled={saving !== null} className="h-10 lg:h-11">
+            <Button type="button" variant="outline" size="sm" disabled={saving !== null} className="h-10 lg:h-11"
+              onClick={e => {
+                opener.current = e.currentTarget;
+                void save(false);
+              }}>
               {saving === "draft" && <Loader2 className="animate-spin" />}
               임시 저장
             </Button>
@@ -882,7 +902,7 @@ export function CharacterEditor({
                   {visibleProblems.map((problem, i) => (
                     <li key={i}>
                       <button type="button" onClick={() => goToFirstProblem([problem])}
-                        className="min-h-10 py-1 text-left underline underline-offset-4 hover:text-primary">
+                        className="min-h-11 py-1 text-left underline underline-offset-4 hover:text-primary">
                         {problem.index !== undefined && (problem.index + 1) + "번 · "}{problem.message}
                       </button>
                     </li>
@@ -977,7 +997,7 @@ export function CharacterEditor({
                   다음 · {simple ? "등록 설정" : tabLabel(nextTab)}
                 </Button>
               ) : (
-                <Button type="button" size="lg" onClick={complete} disabled={saving !== null} className={MAIN_BUTTON}>
+                <Button type="button" size="lg" onClick={e => complete(e.currentTarget)} disabled={saving !== null} className={MAIN_BUTTON}>
                   {saving === "publish" && <Loader2 className="animate-spin" />}
                   {published ? "수정 완료" : "완료"}
                 </Button>
@@ -1070,18 +1090,20 @@ export function CharacterEditor({
           leave();
         }}
       />
-      <RegisterReviewDialog open={registerOpen} onOpenChange={setRegisterOpen} onConfirm={() => void save(true)} />
+      <RegisterReviewDialog open={registerOpen} onOpenChange={setRegisterOpen} onCloseAutoFocus={focusOpener} onConfirm={() => void save(true)} />
       <ConfirmDialog
         open={confirmRepublish}
         onOpenChange={setConfirmRepublish}
         title="심사 중인 캐릭터를 다시 등록할까요?"
         description="수정한 내용으로 처음부터 다시 심사해요. 심사가 끝날 때까지 다른 사람에게는 보이지 않아요."
         confirmLabel="다시 등록"
-        onConfirm={() => setUpdateOpen(true)}
+        onCloseAutoFocus={focusOpener}
+        onConfirm={() => { afterClose.current = () => setUpdateOpen(true); }}
       />
       <UpdateVersionDialog
         open={updateOpen}
         onOpenChange={setUpdateOpen}
+        onCloseAutoFocus={focusOpener}
         changes={changes}
         saving={saving === "publish"}
         onComplete={(note) => void submitUpdate(note)}
@@ -1106,7 +1128,7 @@ export function CharacterEditor({
         />
       )}
 
-      <PolicyDialog />
+      <PolicyDialog onCloseAutoFocus={focusOpener} />
     </Tabs>
     </GenerationGuard>
   );

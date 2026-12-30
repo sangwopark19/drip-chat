@@ -4,11 +4,11 @@ import { useEffect, useState, useTransition } from "react";
 import { Check, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { getMyCharacterDraft, listMyCharacterOptions, type MyCharacterOption } from "@/app/(main)/character/actions";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 
 /** 열릴 때 내 캐릭터 목록을 한 번 불러온다 */

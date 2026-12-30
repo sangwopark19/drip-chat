@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import type { IdeaDraft } from "@/lib/ai/transfer";
 import { AI_IDEA_LIMIT } from "@/lib/creation";
+import { Button } from "./button";
 import { useEditorRequest } from "./editor-request";
 import { ideaChanges } from "./simple-draft";
 import type { TabProps } from "./types";

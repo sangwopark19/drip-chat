@@ -1,8 +1,8 @@
 "use client";
 
 import { ImageIcon, Megaphone, Smartphone } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "./button";
 
 /**
  * 「업로드」를 누르면 여는 가져올 곳 선택 창 (투킷 「에셋 업로드」: 기기에서 가져오기 / AI 라이브러리에서 가져오기).

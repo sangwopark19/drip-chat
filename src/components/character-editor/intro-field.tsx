@@ -3,12 +3,12 @@
 import { useMemo, useRef, useState } from "react";
 import { Bold, Heading2, ImagePlus, List, Minus, Quote, Table2 } from "lucide-react";
 import { IntroBody } from "@/components/character/intro-body";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { INTRO_IMAGES_MAX, introAssets, introHtml, introLimit, introMarkdown, type IntroFormat } from "@/lib/intro-design";
 import { designHtml } from "@/lib/design-html";
+import { Button } from "./button";
 import { RichIntro, escapedText } from "./rich-intro";
-import { BoxedTextarea, InputBox } from "./field";
+import { BoxedTextarea, InfoTip, InputBox } from "./field";
 import { hasProblem, type TabProps } from "./types";
 
 const tools = [
@@ -109,7 +109,7 @@ export function IntroField({ draft, problems, update }: TabProps) {
         <>
           <div role="group" aria-label="작품 소개 서식" className="flex flex-wrap items-center gap-0.5">
             {format === "markdown" && tools.map(({ title, Icon, wrap, insert }) => (
-              <Button key={title} type="button" size="icon-sm" variant="ghost" aria-label={title} title={title}
+              <Button key={title} type="button" size="icon-lg" variant="ghost" className="[&_svg]:size-4" aria-label={title} title={title}
                 onMouseDown={e => e.preventDefault()} onClick={() => apply(wrap, title !== "굵게", insert)}>
                 <Icon />
               </Button>
@@ -118,7 +118,7 @@ export function IntroField({ draft, problems, update }: TabProps) {
               <ImagePlus /> 공개 에셋 {imageCount}/{INTRO_IMAGES_MAX}
             </Button>
           </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">글을 선택해 꾸미고 ‘공개 미리보기’에서 확인하세요. 비공개·삭제된 에셋과 외부 이미지는 보이지 않아요.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">비공개·삭제된 에셋과 외부 이미지는 보이지 않아요.</p>
           {counts.missing > 0 && <p className="text-xs text-muted-foreground" role="status">표시할 수 없는 이미지가 {counts.missing}장 있어요. 에셋의 공개 여부와 코드를 확인하세요.</p>}
           {counts.overflow > 0 && <p className="text-xs text-destructive">이미지 {counts.overflow}장이 한도를 넘었어요. 앞에서부터 {INTRO_IMAGES_MAX}장만 보여요.</p>}
           <Dialog open={pick} onOpenChange={setPick}>
@@ -153,8 +153,10 @@ export function IntroField({ draft, problems, update }: TabProps) {
       </InputBox>}
       {html && (
         <div className="flex min-w-0 flex-col gap-2 text-xs leading-relaxed text-muted-foreground" data-track-mask>
-          <p>HTML 포함 30,000자까지 쓸 수 있어요. 그림은 img:[코드] 자리에 공개 에셋으로 표시돼요.</p>
-          {!rich && <p>구획·색·테두리·정렬·접기·flex 배치를 지원해요. 외부 이미지·링크·스크립트는 제외해요.</p>}
+          <p className="flex items-center gap-1">
+            그림은 img:[코드] 자리에 공개 에셋으로 표시돼요.
+            {!rich && <InfoTip label="HTML에서 쓸 수 있는 것">구획·색·테두리·정렬·접기·flex 배치를 지원해요. 외부 이미지·링크·스크립트는 제외해요.</InfoTip>}
+          </p>
           {html.error && <p role="alert" className="text-destructive">{html.error}</p>}
           {html.issues.length > 0 && <ul className="list-disc pl-4" aria-label="제외되는 서식">{html.issues.slice(0, 8).map(i => <li key={i}>{i}</li>)}</ul>}
           <div className="flex flex-wrap gap-2">

@@ -1,16 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronDown, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
-import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SCENARIOS_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { DEFAULT_SCENARIO_TITLE, DRAFT_LIMITS, emptyScenario, type DraftScenario } from "@/lib/validation/character";
+import { Button } from "./button";
 import { AiGenerateButton } from "./ai-generate-button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InputBox } from "./field";
+import { Fold } from "./fold";
 import type { ReplyContent } from "@/components/chat/reply-content";
 import { OpeningDialog, type OpeningFields } from "./opening-dialog";
 import { SceneAssetButton, SceneAssetNotice } from "./scene-asset";
@@ -47,9 +47,6 @@ export function StartTab({
   const [pasting, setPasting] = useState(false);
   const [undo, setUndo] = useState<{ id: string; before: OpeningFields; after: OpeningFields } | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(() =>
-    draft.scenarios.some((s) => s.playGuide.trim() || s.replySuggestions.some((r) => r.trim())),
-  );
   const index = Math.min(Math.max(active, 0), Math.max(draft.scenarios.length - 1, 0));
   const scenario = draft.scenarios[index];
   const canAdd = draft.scenarios.length < SCENARIOS_MAX;
@@ -90,6 +87,7 @@ export function StartTab({
 
   const scenarioId = scenario.id;
   const recommendations = scenario.recommendedPersonas ?? [];
+  const replies = scenario.replySuggestions.map((r) => r.trim()).filter(Boolean);
   const titleInvalid = hasProblem(problems, "scenarioTitle", index);
   const situationInvalid = scenario.situation.length > DRAFT_LIMITS.situation || hasProblem(problems, "situation", index);
   const firstMessageInvalid = scenario.firstMessage.length > DRAFT_LIMITS.firstMessage || hasProblem(problems, "firstMessage", index);
@@ -104,7 +102,7 @@ export function StartTab({
             <div
               key={s.id}
               className={cn(
-                "flex h-9 max-w-full items-center rounded-full border text-sm transition-colors",
+                "flex h-11 max-w-full items-center rounded-full border text-sm transition-colors",
                 selected
                   ? "border-primary bg-primary/15 font-semibold text-foreground"
                   : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -115,10 +113,10 @@ export function StartTab({
                 type="button"
                 aria-pressed={selected}
                 onClick={() => onActiveChange(i)}
-                className={cn("flex h-full min-w-0 items-center gap-1.5 rounded-full pl-3.5", i === 0 ? "pr-3.5" : "pr-1")}
+                className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-full pl-3.5", i === 0 ? "pr-3.5" : "pr-1")}
               >
                 {i === 0 && (
-                  <span className="shrink-0 rounded-md bg-primary px-1.5 py-px text-xs font-bold text-primary-foreground">기본</span>
+                  <span className="shrink-0 rounded-md bg-background/70 px-1.5 py-px text-xs font-bold text-primary">기본</span>
                 )}
                 <span className="max-w-40 truncate">{chipLabel(s, i)}</span>
               </button>
@@ -127,7 +125,7 @@ export function StartTab({
                   type="button"
                   onClick={() => setDeleteIndex(i)}
                   aria-label={`추가 설정 ${i} 삭제`}
-                  className="mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -139,7 +137,7 @@ export function StartTab({
           <button
             type="button"
             onClick={addScenario}
-            className="flex h-9 items-center gap-1 rounded-full border border-dashed border-border px-3.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="flex h-11 items-center gap-1 rounded-full border border-dashed border-border px-3.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             설정 추가 <Plus className="size-3.5" />
           </button>
@@ -159,8 +157,6 @@ export function StartTab({
           />
         </InputBox>
       </Field>
-
-      <ScenarioStartFields scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
 
       <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
         <div className="flex flex-wrap gap-2">
@@ -183,8 +179,7 @@ export function StartTab({
             onChange={situation => patchScenario(scenarioId, { situation })} />}
           htmlFor="scenario-situation"
           required
-          description={'대사는 @이름@ "어서 와."처럼 적으면 상세와 대화방에 화자가 표시돼요.'}
-          hint="배경과 장면을 적어 주세요. 마지막 말풍선은 첫 대사에 적어요."
+          description="대사 앞에 @이름@을 붙이면 말한 사람이 표시돼요."
         >
           <InputBox count={scenario.situation.length} max={DRAFT_LIMITS.situation} invalid={situationInvalid}>
             <BoxedTextarea
@@ -205,7 +200,7 @@ export function StartTab({
             onChange={firstMessage => patchScenario(scenarioId, { firstMessage })} />}
           htmlFor="scenario-first-message"
           required
-          description="첫 대사 화자가 말해요. 다른 인물이 말할 때는 그 대사 앞에 @이름@을 붙여 주세요."
+          description="다른 인물이 말할 때는 그 대사 앞에 @이름@을 붙여 주세요."
         >
           <InputBox count={scenario.firstMessage.length} max={DRAFT_LIMITS.firstMessage} invalid={firstMessageInvalid}>
             <BoxedTextarea
@@ -240,83 +235,79 @@ export function StartTab({
 
       <ScenarioCastField draft={draft} scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
 
-      <section className="space-y-3 rounded-2xl border bg-card p-4" data-track-mask>
-        <div className="flex items-center justify-between gap-2">
-          <h3 id="scenario-personas" tabIndex={-1} className="text-sm font-semibold">추천 페르소나 · {recommendations.length}/{DRAFT_LIMITS.recommendedPersonas}</h3>
-          <Button type="button" size="sm" variant="outline" disabled={recommendations.length >= DRAFT_LIMITS.recommendedPersonas}
+      <ScenarioStartFields key={"start-" + scenarioId} scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
+
+      <Fold key={"personas-" + scenarioId} title={`추천 페르소나 · ${recommendations.length}/${DRAFT_LIMITS.recommendedPersonas}`}
+        open={hasProblem(problems, "recommendedPersonas", index)}
+        summary={recommendations.map((p) => p.name.trim() || "이름 없음").join(" · ")} hint="독자가 골라 쓸 이름과 설정이에요.">
+        <div id="scenario-personas" tabIndex={-1} className="space-y-3 outline-none" data-track-mask>
+          <p className="text-xs leading-relaxed text-muted-foreground">선택 사항이에요. 이름과 설정은 작품 상세에 공개되며 심사에 포함돼요. 독자가 복사하거나 수정해 새 대화를 시작할 수 있어요.</p>
+          {recommendations.map((p, i) => {
+            const change = (value: Partial<typeof p>) => patchScenario(scenarioId, { recommendedPersonas: recommendations.map((row, n) => i === n ? { ...row, ...value } : row) });
+            return (
+              <div className="space-y-2 border-t pt-3" key={i}>
+                <div className="flex items-center gap-2">
+                  <input aria-label={`추천 페르소나 ${i + 1} 이름`} className="h-11 min-w-0 flex-1 rounded-lg border bg-transparent px-3 text-base md:text-sm" value={p.name}
+                    maxLength={PERSONA_NAME_MAX} placeholder="이름 (카드 제목)" onChange={e => change({ name: e.target.value })} />
+                  <Button size="icon-lg" type="button" variant="ghost" aria-label={`추천 페르소나 ${i + 1} 삭제`}
+                    onClick={() => patchScenario(scenarioId, { recommendedPersonas: recommendations.filter((_, n) => i !== n) })}><X /></Button>
+                </div>
+                <InputBox count={p.description.length} max={PERSONA_DESCRIPTION_MAX} invalid={hasProblem(problems, "recommendedPersonas", index) && (!p.name.trim() || !p.description.trim())}>
+                  <BoxedTextarea aria-label={`추천 페르소나 ${i + 1} 설정`} maxLength={PERSONA_DESCRIPTION_MAX} value={p.description}
+                    placeholder="독자가 맡을 역할이나 관계를 적어 주세요" onChange={e => change({ description: e.target.value })} />
+                </InputBox>
+              </div>
+            );
+          })}
+          <Button type="button" variant="outline" className="h-11 w-full" disabled={recommendations.length >= DRAFT_LIMITS.recommendedPersonas}
             onClick={() => patchScenario(scenarioId, { recommendedPersonas: [...recommendations, { name: "", description: "" }] })}>
-            <Plus /> 추가
+            <Plus /> 추천 페르소나 추가
           </Button>
         </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">선택 사항이에요. 이름과 설정은 작품 상세에 공개되며 심사에 포함돼요. 독자가 복사하거나 수정해 새 대화를 시작할 수 있어요.</p>
-        {recommendations.map((p, i) => {
-          const change = (value: Partial<typeof p>) => patchScenario(scenarioId, { recommendedPersonas: recommendations.map((row, n) => i === n ? { ...row, ...value } : row) });
-          return (
-            <div className="space-y-2 border-t pt-3" key={i}>
-              <div className="flex items-center gap-2">
-                <input aria-label={`추천 페르소나 ${i + 1} 이름`} className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm" value={p.name}
-                  maxLength={PERSONA_NAME_MAX} placeholder="이름 (카드 제목)" onChange={e => change({ name: e.target.value })} />
-                <Button size="icon" type="button" variant="ghost" aria-label={`추천 페르소나 ${i + 1} 삭제`}
-                  onClick={() => patchScenario(scenarioId, { recommendedPersonas: recommendations.filter((_, n) => i !== n) })}><X /></Button>
-              </div>
-              <InputBox count={p.description.length} max={PERSONA_DESCRIPTION_MAX} invalid={hasProblem(problems, "recommendedPersonas", index) && (!p.name.trim() || !p.description.trim())}>
-                <BoxedTextarea aria-label={`추천 페르소나 ${i + 1} 설정`} maxLength={PERSONA_DESCRIPTION_MAX} value={p.description}
-                  placeholder="독자가 맡을 역할이나 관계를 적어 주세요" onChange={e => change({ description: e.target.value })} />
-              </InputBox>
-            </div>
-          );
-        })}
-      </section>
+      </Fold>
 
-      <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="rounded-2xl border border-border bg-card/60">
-        <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left">
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[15px] font-semibold">독자의 역할과 첫 선택</span>
-            <span className="text-xs text-muted-foreground">플레이 가이드와 첫 답변을 적고 선택에 맞는 후속 장면을 연결하세요.</span>
-          </span>
-          <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", advancedOpen && "rotate-180")} />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-5 border-t border-border p-4">
-          <Field
-            label="플레이 가이드"
-            htmlFor="scenario-guide"
-            description="AI 답변에 영향을 주지 않는 안내 문구로 유저에게 플레이 방법을 알려주세요"
-          >
-            <InputBox count={scenario.playGuide.length} max={DRAFT_LIMITS.playGuide}>
-              <BoxedTextarea
-                id="scenario-guide"
-                value={scenario.playGuide}
-                maxLength={DRAFT_LIMITS.playGuide}
-                onChange={(e) => patchScenario(scenarioId, { playGuide: e.target.value })}
-                placeholder={PLAY_GUIDE_PLACEHOLDER}
-                className="max-h-60 min-h-20"
-              />
-            </InputBox>
-          </Field>
-          <Field label="추천 답변" description="서로 다른 결과를 낳는 첫마디를 최대 3개까지 적어 주세요. 다른 행동이나 거절도 가능하게 두세요.">
-            <div className="flex flex-col gap-2">
-              {Array.from({ length: DRAFT_LIMITS.replySuggestions }, (_, slot) => {
-                const value = scenario.replySuggestions[slot] ?? "";
-                return (
-                  <div key={slot}>
-                    <InputBox count={value.length} max={DRAFT_LIMITS.replySuggestion}>
-                      <input
-                        value={value}
-                        maxLength={DRAFT_LIMITS.replySuggestion}
-                        onChange={(e) => setSuggestion(slot, e.target.value)}
-                        placeholder="추천 답변을 입력해 주세요"
-                        aria-label={`추천 답변 ${slot + 1}`}
-                        className={boxedInputClass()}
-                      />
-                    </InputBox>
-                    {value.trim() && <FollowUp key={scenario.id} draft={draft} update={update} scenario={scenario} index={slot} />}
-                  </div>
-                );
-              })}
-            </div>
-          </Field>
-        </CollapsibleContent>
-      </Collapsible>
+      <Fold key={"first-choice-" + scenarioId} title="독자의 역할과 첫 선택"
+        summary={[scenario.playGuide.trim() && "플레이 가이드", replies.length > 0 && `추천 답변 ${replies.length}개: ${replies.join(" / ")}`].filter(Boolean).join(" · ")}
+        hint="플레이 가이드와 추천 답변, 후속 장면을 적어요.">
+        <Field
+          label="플레이 가이드"
+          htmlFor="scenario-guide"
+          description="독자에게만 보이는 안내예요. AI 답변에 영향을 주지 않아요."
+        >
+          <InputBox count={scenario.playGuide.length} max={DRAFT_LIMITS.playGuide}>
+            <BoxedTextarea
+              id="scenario-guide"
+              value={scenario.playGuide}
+              maxLength={DRAFT_LIMITS.playGuide}
+              onChange={(e) => patchScenario(scenarioId, { playGuide: e.target.value })}
+              placeholder={PLAY_GUIDE_PLACEHOLDER}
+              className="max-h-60 min-h-20"
+            />
+          </InputBox>
+        </Field>
+        <Field label="추천 답변" description="독자가 고를 첫마디예요. 서로 다른 결과를 낳게 적어 보세요.">
+          <div id="scenario-replies" className="flex flex-col gap-2 rounded-xl">
+            {Array.from({ length: DRAFT_LIMITS.replySuggestions }, (_, slot) => {
+              const value = scenario.replySuggestions[slot] ?? "";
+              return (
+                <div key={slot}>
+                  <InputBox count={value.length} max={DRAFT_LIMITS.replySuggestion}>
+                    <input
+                      value={value}
+                      maxLength={DRAFT_LIMITS.replySuggestion}
+                      onChange={(e) => setSuggestion(slot, e.target.value)}
+                      placeholder="추천 답변을 입력해 주세요"
+                      aria-label={`추천 답변 ${slot + 1}`}
+                      className={boxedInputClass()}
+                    />
+                  </InputBox>
+                  {value.trim() && <FollowUp key={scenario.id} draft={draft} update={update} scenario={scenario} index={slot} />}
+                </div>
+              );
+            })}
+          </div>
+        </Field>
+      </Fold>
 
       <ConfirmDialog
         open={deleteIndex !== null}

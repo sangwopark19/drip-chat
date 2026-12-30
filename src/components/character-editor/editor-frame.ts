@@ -30,6 +30,14 @@ export function withRecommendedModel(draft: CharacterDraft, models: EditorModel[
   return { ...draft, recommendedModel: fallback.id };
 }
 
+/**
+ * 고친 것이 있는지 비교할 때 쓰는 초안. 편집기가 스스로 채운 기본 모델은 저장된 쪽에도 똑같이 넣어 '바뀐 것'으로 세지 않는다.
+ * 비교에만 쓴다. 저장할 때는 withRecommendedModel로 채운 초안을 보낸다.
+ */
+export function draftKey(draft: CharacterDraft, models: EditorModel[]) {
+  return JSON.stringify(withRecommendedModel(draft, models));
+}
+
 /** 간편 모드에 보이지 않지만 함께 저장되는 값이 있는지. 기본값과 쓰다 만 빈 항목은 세지 않는다. */
 export function hasHiddenSettings(d: CharacterDraft): boolean {
   const s = d.chatSettings;

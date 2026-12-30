@@ -2,11 +2,12 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { type CreationType } from "@/lib/creation";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { creationSteps, type GuideStep } from "./creation-steps";
+import { reveal } from "./problem-target";
 
 const guides = {
   character: creationSteps("character"),
@@ -69,9 +70,12 @@ export function Guide({ kind, form, onStep, handle, mobileOffset = 236, choices 
   useEffect(() => {
     if (!open || !form) return;
     let field: HTMLElement | null = null;
+    let opened: HTMLDetailsElement[] = [];
     const frame = requestAnimationFrame(() => {
       field = step.target ? form.current?.querySelector<HTMLElement>("#" + step.target) ?? null : null;
       field?.setAttribute("data-guide-target", "");
+      // 접어 둔 선택 항목 안의 칸이면 이 단계를 보는 동안만 펼친다.
+      if (field) opened = reveal(field);
       const offset = window.innerWidth >= 1024 ? 300 : mobileOffset;
       const top = field ? window.scrollY + field.getBoundingClientRect().top - offset : 0;
       window.scrollTo({ top, behavior: "instant" });
@@ -79,6 +83,7 @@ export function Guide({ kind, form, onStep, handle, mobileOffset = 236, choices 
     return () => {
       cancelAnimationFrame(frame);
       field?.removeAttribute("data-guide-target");
+      for (const box of opened) box.open = false;
     };
   }, [open, form, index, step.target, mobileOffset]);
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CHARACTER_AI_SUMMARY_MAX, CHARACTER_DESCRIPTION_MAX } from "@/lib/config";
 import { canPreview, DEFAULT_MODEL_CONFIG, DRAFT_LIMITS, emptyCastMember, emptyDraft, emptyKeywordBook, emptyScenario, type CharacterDraft } from "@/lib/validation/character";
 import { emptyGame } from "@/lib/validation/game";
-import { hasHiddenSettings, previewMissing, withRecommendedModel } from "./editor-frame";
+import { draftKey, hasHiddenSettings, previewMissing, withRecommendedModel } from "./editor-frame";
 import { patchAffinity } from "./simple-draft";
 import type { EditorModel } from "./types";
 
@@ -104,4 +104,19 @@ test("권장 모델이 비었거나 지금 없는 모델이면 기본 모델을 
   const chosen = { ...draft, recommendedModel: "a" };
   assert.equal(withRecommendedModel(chosen, models), chosen);
   assert.equal(withRecommendedModel(draft, []), draft);
+});
+
+test("편집기가 채운 기본 모델만으로는 고친 것으로 보지 않는다", () => {
+  const model = (id: string, isDefault = false) => ({ id, isDefault }) as EditorModel;
+  const models = [model("a"), model("b", true)];
+  for (const saved of ["", "closed"]) {
+    const before = { ...readyDraft(), recommendedModel: saved };
+    const filled = withRecommendedModel(before, models);
+    assert.equal(filled.recommendedModel, "b");
+    assert.equal(draftKey(filled, models), draftKey(before, models), saved);
+    assert.notEqual(draftKey({ ...filled, name: "다른 이름" }, models), draftKey(before, models));
+    assert.notEqual(draftKey({ ...filled, recommendedModel: "a" }, models), draftKey(before, models), "직접 고른 다른 모델은 바뀐 것");
+  }
+  const chosen = { ...readyDraft(), recommendedModel: "a" };
+  assert.notEqual(draftKey({ ...chosen, recommendedModel: "b" }, models), draftKey(chosen, models));
 });

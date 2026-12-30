@@ -1,8 +1,8 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "./button";
 
 /** 바뀐 내용이 있을 때 뒤로 가기: 「캐릭터 제작 나가기」 (투킷 CreateHeader.back) */
 export function LeaveDialog({

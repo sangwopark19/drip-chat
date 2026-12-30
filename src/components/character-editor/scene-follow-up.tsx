@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { DRAFT_LIMITS, emptyKeywordBook, type DraftScenario } from "@/lib/validation/character";
+import { Button } from "./button";
+import { InfoTip } from "./field";
 import { followUpProblem } from "./scene-plan";
 import type { TabProps } from "./types";
 
@@ -25,15 +26,17 @@ export function FollowUp({ draft, update, scenario, index }: Pick<TabProps, "dra
   }
   return (
     <details className="text-xs text-muted-foreground" data-track-mask>
-      <summary className="flex min-h-9 cursor-pointer items-center font-semibold text-primary">+ 선택 {index + 1}의 후속 장면 만들기</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-primary">+ 선택 {index + 1}의 후속 장면 만들기</summary>
       <div className="mb-3 grid gap-2 rounded-lg border p-3 leading-relaxed">
-        <p>이 답변의 낱말과 다음 장면을 로어북에 추가해요. 모든 시작 설정에서 최근 대화에 이 낱말이 나오면 적용 후보가 돼요. 이 답변을 고른 경우에만 일어날 일을 조건과 함께 적어 주세요.</p>
+        <p className="flex items-center gap-1">이 답변의 낱말과 다음 장면을 로어북에 추가해요.
+          <InfoTip label="후속 장면이 적용되는 때">모든 시작 설정에서 최근 대화에 이 낱말이 나오면 적용 후보가 돼요. 이 답변을 고른 경우에만 일어날 일을 조건과 함께 적어 주세요.</InfoTip>
+        </p>
         <input aria-label={`선택 ${index + 1}의 낱말`} value={keyword} onChange={e => setKeyword(e.target.value)}
-          maxLength={DRAFT_LIMITS.lorebookKeyword} className="min-h-10 min-w-0 rounded-md border px-3 text-sm text-foreground" placeholder="예) 시간표" />
+          maxLength={DRAFT_LIMITS.lorebookKeyword} className="min-h-11 min-w-0 rounded-md border px-3 text-sm text-foreground" placeholder="예) 시간표" />
         <textarea aria-label={`선택 ${index + 1}의 후속 장면`} value={content} onChange={e => setContent(e.target.value)}
           maxLength={DRAFT_LIMITS.lorebookContent} className="min-h-20 resize-y rounded-md border p-3 text-sm text-foreground"
           placeholder="예) 상대가 시간표를 물으면 막차가 끊긴 이유를 알려 준다. 동행을 거절해도 길을 안내한다." />
-        <Button type="button" variant="outline" size="sm" className="justify-self-end" disabled={!keyword.trim() || !content.trim()} onClick={add}>로어북에 추가</Button>
+        <Button type="button" variant="outline" className="h-11 justify-self-end" disabled={!keyword.trim() || !content.trim()} onClick={add}>로어북에 추가</Button>
       </div>
     </details>
   );

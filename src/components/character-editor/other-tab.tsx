@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Crown, X } from "lucide-react";
 import { VisibilityField, CategoryField, ModelField, VISIBILITY_OPTIONS } from "./registration-fields";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { pairingBadges, pairingFromTaxonomy, PAIRING_OPTIONS, tagsForPairing } from "@/lib/pairing";
@@ -19,10 +18,11 @@ import { Field } from "./field";
 import { OptionButton } from "./form-parts";
 import { HashtagDialog } from "./hashtag-dialog";
 import { OutputConfig } from "./output-config";
+import { TAP } from "./tap";
 import { hasProblem, type EditorCategory, type EditorModel, type EditorViewer, type TabProps } from "./types";
 
 /*
- * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량 → 단축어(아른 추가).
+ * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6). 위는 등록 항목(공개 여부·이용 대상·카테고리·관계 장르·해시태그·온리), 아래는 대화 설정(권장 모델·출력량·단축어)이다.
  * 투킷에 없는 드립챗 항목(음성·소설 모드·답변 길이·비상업·제작자 코멘트·캐릭터 삭제)은 이 화면에서 뺐다.
  */
 
@@ -128,26 +128,7 @@ export function OtherTab({
         </dl>
       </section>
 
-      <Field
-        label={
-          <>
-            <Crown className="size-3.5 text-amber-400" />
-            아른 온리
-          </>
-        }
-        htmlFor="character-exclusive"
-        required
-        info={`아른 온리 캐릭터는 전용 배지가 표시되며,\n제작자에게 더 높은 비율로 ${STAR_NAME}이 정산됩니다 (배분율 +${bonusPercent}%p, 전체 공개 후 30일은 +5%p 더)`}
-        description="캐릭터를 아른에서만 독점으로 공개하도록 설정합니다"
-        action={<Switch id="character-exclusive" checked={draft.isExclusive} onCheckedChange={changeExclusive} />}
-      >
-        {exclusive && draft.isExclusive && (
-          <p className="text-xs text-foreground/80">
-            시작일 {formatDate(exclusive.since)}
-            {exclusive.locked ? ` · ${formatDate(exclusive.unlockAt)}부터 해제할 수 있어요` : " · 지금 해제할 수 있어요"}
-          </p>
-        )}
-      </Field>
+      <h2 className="-mb-3 text-lg font-bold tracking-tight">등록 항목</h2>
 
       <VisibilityField draft={draft} update={update} invalid={visibilityInvalid} />
 
@@ -187,7 +168,7 @@ export function OtherTab({
 
       <CategoryField draft={draft} invalid={categoryInvalid} categories={categories} choose={chooseCategory} />
 
-      <Field label="관계 장르" description="선택하면 아래 BL·HL·GL 태그만 바뀌어요. 관계를 정하지 않은 작품은 미지정으로 두세요.">
+      <Field label="관계 장르" description="고르면 아래 해시태그의 BL·HL·GL만 바뀌어요.">
         <div role="group" aria-label="관계 장르" className="flex flex-wrap gap-2">
           {PAIRING_OPTIONS.map(option => {
             const next = tagsForPairing(draft.categoryId, draft.tags, option.value);
@@ -215,52 +196,72 @@ export function OtherTab({
         </div>
       </Field>
 
-      <div className="flex flex-col gap-8">
-        <Field label="해시태그" required description={`최대 ${CHARACTER_TAGS_MAX}개, 최소 1개 이상의 태그를 선택해 주세요`}>
-          <button
-            type="button"
-            id="character-tags"
-            aria-describedby={tagsInvalid ? "character-issues" : undefined}
-            onClick={() => setHashtagOpen(true)}
+      <Field label="해시태그" required description={`최대 ${CHARACTER_TAGS_MAX}개, 최소 1개 이상의 태그를 선택해 주세요`}>
+        <button
+          type="button"
+          id="character-tags"
+          aria-describedby={tagsInvalid ? "character-issues" : undefined}
+          onClick={() => setHashtagOpen(true)}
+          className={cn(
+            "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-input px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-input/50 dark:bg-input/30",
+            tagsInvalid && "border-destructive ring-3 ring-destructive/20 dark:border-destructive/50 dark:ring-destructive/40",
+          )}
+        >
+          해시태그를 등록해 주세요
+          <ChevronRight className="size-4 shrink-0" />
+        </button>
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap gap-x-1.5 gap-y-2.5">
+            {draft.tags.map((tag) => (
+              <span
+                key={tag}
+                className="flex h-9 max-w-full items-center gap-0.5 rounded-full bg-secondary pl-3 pr-0.5 text-[13px] font-medium"
+              >
+                <span className="truncate">#{tag}</span>
+                <button
+                  type="button"
+                  onClick={() => update((d) => ({ tags: d.tags.filter((t) => t !== tag) }))}
+                  aria-label={`${tag} 삭제`}
+                  className={cn(TAP, "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground")}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <span
             className={cn(
-              "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-input px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-input/50 dark:bg-input/30",
-              tagsInvalid && "border-destructive ring-3 ring-destructive/20 dark:border-destructive/50 dark:ring-destructive/40",
+              "shrink-0 pt-2.5 text-xs tabular-nums text-muted-foreground",
+              draft.tags.length >= CHARACTER_TAGS_MAX && "text-primary",
             )}
           >
-            해시태그를 등록해 주세요
-            <ChevronRight className="size-4 shrink-0" />
-          </button>
-          <div className="flex items-start gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-              {draft.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary pl-2.5 pr-1 text-xs font-medium"
-                >
-                  <span className="truncate">#{tag}</span>
-                  <button
-                    type="button"
-                    onClick={() => update((d) => ({ tags: d.tags.filter((t) => t !== tag) }))}
-                    aria-label={`${tag} 삭제`}
-                    className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
-            <span
-              className={cn(
-                "shrink-0 pt-1 text-xs tabular-nums text-muted-foreground",
-                draft.tags.length >= CHARACTER_TAGS_MAX && "text-primary",
-              )}
-            >
-              {draft.tags.length}/{CHARACTER_TAGS_MAX}
-            </span>
-          </div>
-        </Field>
-        <Separator />
-      </div>
+            {draft.tags.length}/{CHARACTER_TAGS_MAX}
+          </span>
+        </div>
+      </Field>
+
+      <Field
+        label={
+          <>
+            <Crown className="size-3.5 text-amber-400" />
+            아른 온리
+          </>
+        }
+        htmlFor="character-exclusive"
+        required
+        info={`아른 온리 캐릭터는 전용 배지가 표시되며,\n제작자에게 더 높은 비율로 ${STAR_NAME}이 정산됩니다 (배분율 +${bonusPercent}%p, 전체 공개 후 30일은 +5%p 더)`}
+        description="캐릭터를 아른에서만 독점으로 공개하도록 설정합니다"
+        action={<Switch id="character-exclusive" className={TAP} checked={draft.isExclusive} onCheckedChange={changeExclusive} />}
+      >
+        {exclusive && draft.isExclusive && (
+          <p className="text-xs text-foreground/80">
+            시작일 {formatDate(exclusive.since)}
+            {exclusive.locked ? ` · ${formatDate(exclusive.unlockAt)}부터 해제할 수 있어요` : " · 지금 해제할 수 있어요"}
+          </p>
+        )}
+      </Field>
+
+      <h2 className="-mb-3 border-t pt-7 text-lg font-bold tracking-tight">대화 설정</h2>
 
       <ModelField draft={draft} update={update} invalid={modelInvalid} models={models} extra={m => <>
         {m.id === defaultModel?.id ? " (기본)" : ""}

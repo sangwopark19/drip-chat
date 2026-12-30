@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { Check, ChevronRight, Search } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { CHARACTER_TAGS_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, normalizeTag } from "@/lib/validation/character";
+import { Button } from "./button";
 import { InfoTip } from "./field";
 import { TagRequestDialog } from "./tag-request-dialog";
+import { TAP } from "./tap";
 
 /*
  * 해시태그 등록 창 (투킷 hashtag_drawer). 대표 해시태그를 누르면 바로 반영되고,
@@ -90,7 +91,7 @@ export function HashtagDialog({
               maxLength={DRAFT_LIMITS.tag + 2}
               placeholder="해시태그를 검색해보세요"
               aria-label="해시태그 검색"
-              className="h-10 pl-9"
+              className="h-11 pl-9"
             />
           </div>
 
@@ -100,7 +101,7 @@ export function HashtagDialog({
                 {"해시태그가 존재하지 않아요.\n'Enter'를 입력해 커스텀태그를 등록하세요."}
               </p>
             ) : (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-2 gap-y-2.5 py-1">
                 {customTags.map((tag) => (
                   <TagChip key={`custom-${tag}`} tag={tag} selected custom onClick={() => toggle(tag)} />
                 ))}
@@ -123,7 +124,7 @@ export function HashtagDialog({
           </button>
 
           <DialogFooter>
-            <Button type="button" onClick={() => close(false)} className="w-full sm:w-auto">
+            <Button type="button" onClick={() => close(false)} className="h-11 w-full sm:w-auto">
               완료
               <span className="tabular-nums opacity-80">
                 {value.length}/{CHARACTER_TAGS_MAX}
@@ -149,7 +150,8 @@ function TagChip({ tag, selected, custom, onClick }: { tag: string; selected: bo
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "inline-flex h-8 max-w-full items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors",
+        TAP,
+        "inline-flex h-9 max-w-full items-center gap-1 rounded-full border px-3 text-[13px] font-medium transition-colors",
         custom
           ? "border-foreground/80 bg-foreground text-background"
           : selected

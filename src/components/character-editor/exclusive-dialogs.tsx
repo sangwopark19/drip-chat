@@ -67,8 +67,8 @@ export function ExclusiveNoticeDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>취소</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>동의하고 설정</AlertDialogAction>
+          <AlertDialogCancel className="h-11">취소</AlertDialogCancel>
+          <AlertDialogAction className="h-11" onClick={onConfirm}>동의하고 설정</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -97,7 +97,7 @@ export function ExclusiveReleaseDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction>확인</AlertDialogAction>
+          <AlertDialogAction className="h-11">확인</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

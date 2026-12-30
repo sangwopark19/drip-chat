@@ -2,9 +2,9 @@
 
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Sparkles } from "lucide-react";
+import { Button } from "./button";
 import { EditorTransport, useEditorRequest, type EditorRequest } from "./editor-request";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { storedIntroduction } from "@/lib/intro-design";
 import type { CharacterDraft, DraftDetails } from "@/lib/validation/character";
@@ -111,7 +111,7 @@ export function AiGenerateButton({
     <>
       <Button
         type="button"
-        variant="secondary"
+        variant="outline"
         size="sm"
         disabled={pending}
         onClick={() => {

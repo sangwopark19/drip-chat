@@ -5,6 +5,7 @@ import { CAST_MAX, CAST_CARD_MAX_CHARS, CAST_TURN_MAX_CARDS, CAST_TURN_MAX_CHARS
 import { WORLD_PROMPT_MAX } from "@/lib/worlds/shared";
 import { introLimit } from "@/lib/intro-design";
 import { isEmptyCastMember, castProblems } from "@/lib/validation/cast";
+import { reveal } from "./problem-target";
 import { DRAFT_LIMITS, isEmptyCommand, isEmptyKeywordBook, isEmptyScenario, type CharacterDraft, type EditorTab } from "@/lib/validation/character";
 
 type Step = { tab: EditorTab; label: string; hint: string; done: boolean; target: string; activate?: boolean };
@@ -65,16 +66,22 @@ export function TransferGuide({ draft, characterId, onTab }: {
     onTab(step.tab);
     requestAnimationFrame(() => {
       const field = document.getElementById(step.target);
-      field?.focus({ preventScroll: true });
-      field?.scrollIntoView({ block: "center", behavior: "instant" });
-      if (step.activate) field?.click();
+      if (!field) return;
+      reveal(field);
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: "center", behavior: "instant" });
+      if (!step.activate) return;
+      // 로어북 「가져오기」 메뉴는 이 표시를 보고 메뉴 대신 일괄 가져오기 창을 바로 연다.
+      field.dataset.transfer = "";
+      field.click();
+      delete field.dataset.transfer;
     });
   }
 
   return (
     <details id="transfer-guide" ref={panel} className="group/guide mb-4 text-sm"
       onToggle={e => { if (characterId) rememberTransfer(characterId, e.currentTarget.open); }}>
-      <summary className="flex min-h-10 cursor-pointer items-center gap-2 font-semibold">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
         <ChevronRight className="size-4 transition-transform group-open/guide:rotate-90" />
         다른 작품 옮기기
         <span className="ml-auto hidden text-xs text-primary group-open/guide:inline">입력 완료 {list.filter(s => s.done).length} / {list.length}</span>

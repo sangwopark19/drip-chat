@@ -1,12 +1,15 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { IMPORT_FILE_BYTES, reviewLorebooks } from "@/lib/lorebook-import";
 import type { ImportedLorebook } from "@/lib/validation/character";
+import { cn } from "@/lib/utils";
+import { Button } from "./button";
+import { TAP } from "./tap";
 
 export function LorebookImportDialog({ remaining, existing, onImport, onClose }: {
   existing: readonly { title: string }[];
@@ -46,10 +49,10 @@ export function LorebookImportDialog({ remaining, existing, onImport, onClose }:
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>로어북 일괄 가져오기</DialogTitle>
-          <DialogDescription>제목, 키워드, 본문 순서로 표를 붙여넣거나 UTF-8 CSV·TSV 또는 아른 JSON 파일을 여세요. 여러 키워드는 | 로 구분해요.</DialogDescription>
+          <DialogDescription>제목·키워드·본문 순서의 표나 CSV·TSV(UTF-8)·아른 JSON을 넣어 주세요. 키워드가 여럿이면 | 로 나눠요.</DialogDescription>
         </DialogHeader>
         <input type="file" aria-label="로어북 파일 선택" accept=".csv,.tsv,.json,text/csv,text/tab-separated-values,application/json"
-          className="w-full min-w-0 text-sm file:mr-2 file:rounded-md file:border file:border-input file:px-3 file:py-1.5"
+          className="h-11 w-full min-w-0 cursor-pointer text-sm file:mr-2 file:h-11 file:cursor-pointer file:rounded-lg file:border file:border-input file:px-3"
           onChange={e => { const file = e.target.files?.[0]; if (file) void read(file); e.target.value = ""; }} />
         <div className="grid gap-1.5">
           <Label htmlFor={id}>표 또는 JSON 붙여넣기</Label>
@@ -64,9 +67,9 @@ export function LorebookImportDialog({ remaining, existing, onImport, onClose }:
             <p className="text-xs text-muted-foreground">같은 제목은 중복으로 표시해요. 직접 고르면 기존 글을 유지하고 새 항목으로 추가해요.</p>
             <ol className="max-h-52 divide-y overflow-y-auto" data-track-mask>
               {preview.rows.map((row, i) => <li key={i}>
-                <label className="flex items-start gap-2 py-2">
-                  <input type="checkbox" className="mt-1" checked={selected(i)} disabled={!row.book}
-                    onChange={e => setChoices({ ...choices, [i]: e.target.checked })} />
+                <label className="flex min-h-11 items-start gap-3 px-3 py-2.5">
+                  <Checkbox className={cn(TAP, "mt-0.5")} checked={selected(i)} disabled={!row.book}
+                    onCheckedChange={v => setChoices({ ...choices, [i]: v === true })} />
                   <span className="min-w-0 break-words">
                     {i + 1}. {row.title} · <strong>{row.status}</strong>
                     <span className="block text-xs text-muted-foreground">
@@ -80,8 +83,8 @@ export function LorebookImportDialog({ remaining, existing, onImport, onClose }:
           </div>
         )}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>취소</Button>
-          <Button type="button" disabled={reading || !picked.length || picked.length > remaining || errors.length > 0}
+          <Button type="button" variant="outline" className="h-11" onClick={onClose}>취소</Button>
+          <Button type="button" className="h-11" disabled={reading || !picked.length || picked.length > remaining || errors.length > 0}
             onClick={() => onImport(picked)}>{picked.length}개 추가</Button>
         </DialogFooter>
       </DialogContent>
