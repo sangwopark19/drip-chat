@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "@/db";
 import { reviewDecisions, versionAssets, workVersions, type WorkSource } from "@/db/mobile-access";
-import { deliveries, follows, pushFollows, characters, characterTags, tags, user, worlds } from "@/db/schema";
+import { appSettings, deliveries, follows, pushFollows, characters, characterTags, tags, user, worlds } from "@/db/schema";
 import type { Executor } from "@/lib/points";
 import { queueStorageDeletion } from "@/lib/storage-cleanup";
 import { notBlockedWork } from "./blocks";
+import { artKey, type ReviewedArt } from "./reviewed-art";
 
 export const MOBILE_POLICY = "general-v1";
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -146,8 +147,8 @@ export async function submitWork(db: Database, creatorId: string, workId: string
 
 type Verdict = "approved" | "limited" | "rejected";
 
-/** 운영자/검사기용. 웹 승인 결과를 덮어쓰지 않으며, 텍스트 승인으로 미디어 접근권을 주지 않는다. */
-export async function reviewWork(db: Database, versionId: string, verdict: Verdict, reason = "review", actor?: string) {
+/** 운영자/검사기용. 웹 승인 결과를 덮어쓰지 않으며, 그림은 관리자가 고른 art만 이 판에 붙인다. */
+export async function reviewWork(db: Database, versionId: string, verdict: Verdict, reason = "review", actor?: string, art: ReviewedArt = []) {
   return db.transaction(async (tx) => {
     const [ref] = await tx
       .select({ workId: workVersions.workId })
@@ -173,6 +174,11 @@ export async function reviewWork(db: Database, versionId: string, verdict: Verdi
       .update(workVersions)
       .set({ state: verdict, active: verdict === "approved" })
       .where(eq(workVersions.id, versionId));
+    if (verdict === "approved" && art.length)
+      await tx
+        .insert(appSettings)
+        .values({ key: artKey(versionId), value: art })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value: art } });
     if (verdict === "approved" && version.number === 1 && process.env.MOBILE_CONFIG) {
       const [publicWork] = await tx
         .select({ id: characters.id })

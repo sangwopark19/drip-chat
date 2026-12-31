@@ -1,11 +1,12 @@
 import { AdminSubmit } from "@/components/admin/navigation";
 import Image from "next/image";
-import { coverId } from "@/lib/access/covers";
+import { coverId, webArt } from "@/lib/access/covers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { MobileArtApproval } from "@/components/admin/mobile-art-approval";
 import { MobileSourceReview } from "@/components/admin/mobile-source-review";
 import { GameReview } from "@/components/admin/game-review";
 import { ActionButton } from "@/components/admin/action-button";
@@ -81,7 +82,7 @@ async function ReviewList() {
     <>
       <AdminHeader
         title="앱 작품 검토"
-        description="일반 작품의 내용과 등록한 표지를 검토해요. 심사 중에는 이전 승인본만 보이고, 공개 제한은 앱에만 적용돼요."
+        description="일반 작품의 내용과 그림을 검토해요. 심사 중에는 이전 승인본만 보이고, 공개 제한은 앱에만 적용돼요."
       />
       <section className="grid gap-2 rounded-xl border p-4 text-sm">
         <strong>기존 자료 확인</strong>
@@ -138,13 +139,10 @@ async function ReviewList() {
               </Link>
             )}
             {!v.active && v.review === "approved" && (
-              <ActionButton
-                action={decideVersion.bind(null, v.id, "approved")}
-                success="앱 공개를 승인했어요."
-                confirm={{ title: "이 제출본을 앱에서 공개할까요?", confirmLabel: "승인" }}
-              >
-                앱 공개 승인
-              </ActionButton>
+              <MobileArtApproval
+                art={webArt(v.source).map(({ id, url, emotion }) => ({ id, url, emotion }))}
+                approve={decideVersion.bind(null, v.id, "approved")}
+              />
             )}
             {(v.active || v.review === "approved") && (
               <ActionButton

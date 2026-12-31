@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { Database } from "@/db";
 import { publicGallery } from "@/lib/public-character";
 import { storage } from "@/lib/storage";
-import { approvedFile, artJoin, hashArt } from "./reviewed-art";
+import { approvedFile, artJoin, hashArt, ownArtKey, type ReviewedArt } from "./reviewed-art";
+import type { WorkSource } from "@/db/mobile-access";
 import { appSettings, characters, mobileCovers, user, workVersions } from "@/db/schema";
 import { creatorAccess } from "@/lib/identity/policy";
 import { aiPolicy } from "@/lib/mobile/ai-policy";
@@ -96,6 +97,29 @@ export async function uploadCover(req: Request, db: Database, p: Principal, user
     await tx.insert(mobileCovers).values({ id, userId, policy: MOBILE_POLICY, sealed });
     return response(200, { coverId: id });
   });
+}
+
+/** 웹에서 올린 공개 갤러리 그림. 관리자가 앱 승인 화면에서 보고 고르는 목록이다. */
+export function webArt(source: WorkSource) {
+  return publicGallery(source).galleryImages.filter((img) => ownArtKey(img.url, source.creatorId));
+}
+
+/** 관리자가 고른 그림의 지문을 만든다. 앱이 내보낼 수 없는 파일(동영상·움직이는 그림·깨진 파일)은 이름을 돌려준다. */
+export async function stampArt(source: WorkSource, ids: string[]) {
+  const picked = webArt(source).filter((img) => ids.includes(img.id));
+  const files: ReviewedArt = [];
+  const failed: string[] = [];
+  for (let i = 0; i < picked.length; i += 4) {
+    await Promise.all(
+      picked.slice(i, i + 4).map(async ({ url, emotion }, n) => {
+        const saved = await storage().get(ownArtKey(url, source.creatorId)!);
+        const bytes = saved && (await normalizeCover(Buffer.from(saved.bytes), 8 * 1024 * 1024).catch(() => null));
+        if (saved && bytes) files[i + n] = { id: randomUUID(), urlHash: hashArt(url), sha256: hashArt(saved.bytes) };
+        else failed.push(emotion || `${i + n + 1}번째 그림`);
+      }),
+    );
+  }
+  return { files: files.filter(Boolean), failed };
 }
 
 const missing = () => new Response(null, { status: 404, headers: { "cache-control": "private, no-store" } });
