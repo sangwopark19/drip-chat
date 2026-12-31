@@ -47,6 +47,8 @@ type Props = {
   start: (w: Work, key: string, fresh?: boolean) => Promise<boolean | void>;
   community: (w: Work) => void;
   login: () => void;
+  /** 머리의 종 버튼이 여는 네이티브 알림함. 종 버튼을 아는 앱의 회원에게만 온다. */
+  inbox?: () => void;
   /** nested: 검색이나 태그처럼 뒤로 가기로 홈에 돌아올 화면 */
   state: (detail: boolean, ranking: boolean, nested: boolean) => void;
   registerBack: (fn: () => void) => void;

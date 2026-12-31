@@ -211,6 +211,8 @@
         panel(nested);
       },
       login: () => post("LOGIN"),
+      // 알림함은 네이티브 화면이다. 종 버튼을 아는 앱(data-shell)의 회원에게만 준다.
+      inbox: document.documentElement.dataset.shell === "2" && !bound.guest ? () => post("INBOX") : undefined,
       async start(w, sceneKey, fresh) {
         notice.textContent = "";
         try {

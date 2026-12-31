@@ -160,6 +160,8 @@ const bridge = z.discriminatedUnion("type", [
   z.strictObject({ id, epoch, nonce, v, type: z.literal("SHADE"), payload: z.strictObject({ top: z.boolean(), bottom: z.boolean() }) }),
   // 대화 글자 크기를 바꿨다. 웹 화면은 저장 공간이 없어 앱이 기억했다가 다음 INIT의 size로 돌려준다.
   z.strictObject({ id, epoch, nonce, v, type: z.literal("TEXT_SIZE"), payload: z.strictObject({ size: z.enum(["sm", "md", "lg"]) }) }),
+  // 탐색 머리의 종 버튼. 알림함은 네이티브 화면이라 앱이 연다. 이전 앱은 모르는 메시지로 버리고, 웹 화면도 그 앱에는 버튼을 그리지 않는다.
+  z.strictObject({ id, epoch, nonce, v, type: z.literal("INBOX"), payload: z.strictObject({}) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("OPEN_ROOM"), payload: z.strictObject({ roomId: z.uuid() }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("NAV_BACK"), payload: z.strictObject({}) }),
   z.strictObject({
