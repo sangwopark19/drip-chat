@@ -31,7 +31,7 @@ const config: ExpoConfig = {
     package: id,
     allowBackup: false,
     versionCode: Number(build),
-    version: "1.0.1",
+    version: "1.0.2",
     ...(release ? {
       intentFilters: [{ action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"],
         data: [{ scheme: "https", host: "m.areun.ai", path: "/return" }] }],
