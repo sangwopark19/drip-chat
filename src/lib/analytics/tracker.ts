@@ -63,7 +63,7 @@ const FLUSH_DELAY_MS = 5000;
 // 인앱 브라우저를 닫거나 인증·결제로 이동하면 pagehide 자체가 없을 수 있다.
 // 독자가 계속 읽을 수 있게 전송 응답은 기다리지 않는다.
 const READER_SIGNALS = new Set([
-  "reader_interaction", "guest_input_visible", "guest_opening_visible", "guest_choices_visible", "guest_first_send", "guest_next_visible", "guest_next_send", "guest_reply_visible", "guest_prompt_visible", "guest_submit_error", "guest_adult_gate",
+  "reader_interaction", "guest_input_visible", "guest_opening_visible", "guest_choices_visible", "guest_first_send", "guest_next_visible", "guest_next_send", "guest_reply_visible", "guest_reply_recovered", "guest_prompt_visible", "guest_submit_error", "guest_adult_gate",
   "reader_first_text", "reader_answer_visible", "room_insufficient", "room_offer_visible",
   "room_product_select", "room_checkout_return", "room_attendance", "room_free_visible", "room_free_select",
   "room_checkout_close", "store_checkout_close", "room_offer_later", "room_defer_reason", "room_low", "room_coupon_visible", "room_coupon_attempt", "room_coupon_error", "room_coupon_registered",

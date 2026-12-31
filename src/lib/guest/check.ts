@@ -1,5 +1,5 @@
 import { utilityModel } from "@/lib/ai/provider";
-import { classify } from "@/lib/mobile/safety";
+import { classify, denyReason } from "@/lib/mobile/safety";
 
 /**
  * 체험의 단어 검사. 앱과 같은 목록을 쓰되 "노골적"은 "노골적인 위협"처럼 일상에서도 흔히 쓰므로, 바로 막지 않고 모델이 확인하게(hold) 넘긴다.
@@ -9,6 +9,9 @@ export function guestClassify(text: string) {
   const verdict = classify(text);
   return verdict === "deny" && classify(text.replaceAll("노골적", "")) !== "deny" ? "hold" : verdict;
 }
+
+/** 단어 검사가 이용자의 말을 막은 까닭. contact는 사이트 주소·전화번호·메신저 주소, words는 그 밖의 금지 표현이다. 화면에 한 줄로 알릴 때 쓴다. */
+export const guestDenied = (text: string) => denyReason(text) === "external" ? "contact" as const : "words" as const;
 
 // 글자 사이를 띄우거나 점을 찍어도 찾는다.
 const adultWords = new RegExp(

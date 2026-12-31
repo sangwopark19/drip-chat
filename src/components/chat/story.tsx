@@ -197,19 +197,45 @@ export function StoryMine({ text, plain, children, className }: { text: string; 
   );
 }
 
-/** 답변을 기다리는 동안. 8초가 지나면 다시 보내지 않게 알린다. busy는 화면을 못 보는 사람에게 읽어 줄 말이다 */
-export function StoryWaiting({ character, busy }: { character: SpeakerInfo; busy: string }) {
-  const [late, setLate] = useState(false);
+/** 기다리는 동안의 진행. chars는 서버가 지금까지 쓴 글자 수다. 쓴 글은 받지 않는다. */
+export type WaitStep = { stage: "write" | "rewrite" | "check" | "wait"; chars: number };
+/** 자리 표시로 그릴 칸 수의 상한. 상태창처럼 화면에 나오지 않는 글이 길어도 답변보다 크게 자라지 않게 한다. */
+const WAIT_CELLS = 200;
+/** 한글 한 칸에 드는 글자 수. 띄어쓰기와 문장 부호는 한 칸보다 좁다. */
+const CHARS_PER_CELL = 1.25;
+/** 진행이 이만큼 멈추면 늦어진다고 알린다. */
+const WAIT_LATE = 8000;
+
+/**
+ * 답변을 기다리는 동안의 이름표와 입력 중 표시. step을 주면 서버가 알려 준 글자 수만큼 글 모양의 자리 표시가 자란다.
+ * 자리 표시는 답변과 같은 글꼴로 줄을 바꿔서, 답변이 오면 거의 같은 높이로 바뀐다. busy는 화면을 못 보는 사람에게 읽어 줄 말이다.
+ */
+export function StoryWaiting({ character, busy, step }: { character: SpeakerInfo; busy: string; step?: WaitStep | null }) {
+  // 마지막 진행에서 WAIT_LATE가 지나면 늦어진다고 알린다. 진행이 이어지는 동안에는 알리지 않는다.
+  const mark = step ? step.stage + step.chars : "";
+  const [lateAt, setLateAt] = useState<string | null>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setLate(true), 8000);
+    const timer = setTimeout(() => setLateAt(mark), WAIT_LATE);
     return () => clearTimeout(timer);
-  }, []);
+  }, [mark]);
+  const late = lateAt === mark || step?.stage === "wait";
+  const cells = Math.min(Math.round((step?.chars ?? 0) / CHARS_PER_CELL), WAIT_CELLS);
   return (
     <div className="flex flex-col items-start gap-1.5">
       <SpeakerTag name={character.name} url={character.imageUrl} face={character.imageFace} />
-      <div className={cn(BUBBLE, "flex items-center py-3.5")}><AnswerTyping /></div>
-      <p role="status" className={cn("text-sub text-muted-foreground", !late && "sr-only")}>
-        {late ? "답장이 조금 늦어지고 있어요. 다시 보내지 않아도 돼요." : busy}
+      <div className={cn(BUBBLE, "flex flex-col items-start gap-1 py-3.5")}>
+        {cells > 0 && (
+          // 글자색을 없앤 한글을 채워 답변과 같은 폭에서 줄이 바뀌게 한다. 읽어 주거나 번역하지 않는다.
+          <p aria-hidden translate="no" data-wait-cells={cells} className={cn(STORY_TEXT, "max-w-full break-all select-none")}>
+            <span className="rounded-[3px] bg-muted-foreground/15 text-transparent [box-decoration-break:clone] [-webkit-box-decoration-break:clone]">
+              {"가".repeat(cells)}
+            </span>
+          </p>
+        )}
+        <AnswerTyping />
+      </div>
+      <p role="status" className={cn("text-sub text-muted-foreground", !late && step?.stage !== "rewrite" && "sr-only")}>
+        {late ? "답장이 조금 늦어지고 있어요. 다시 보내지 않아도 돼요." : step?.stage === "rewrite" ? "다시 쓰고 있어요" : busy}
       </p>
     </div>
   );

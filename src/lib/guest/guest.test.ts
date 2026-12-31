@@ -84,7 +84,7 @@ test("전체 이용가 공개 작품만 고른 장면으로 체험을 연다", (
 test("무료 답변 5회는 작품을 옮겨도 이어서 세고, 답변은 한 번에 하나만 만든다", async () => {
   const [a, b] = [await publish("가"), await publish("나")];
   const first = await talk(a.id, 3);
-  assert.deepEqual(await store.guestState(token, b.id), { view: null, left: 2 });
+  assert.deepEqual(await store.guestState(token, b.id), { view: null, left: 2, busy: false });
   const second = await store.createGuest(token, b.id, scene.id);
   assert.equal(second.left, 2);
   const send = (id: string, work: string, expected: number) => store.reserveTurn(token, { id, work, scene: scene.id }, expected);
@@ -114,7 +114,7 @@ test("만료된 대화는 횟수에서 빠지고 같은 작품을 다시 시작�
   const a = await publish("가");
   const old = await talk(a.id, 5);
   await db.update(guestChats).set({ expiresAt: new Date(0) });
-  assert.deepEqual(await store.guestState(token, a.id), { view: null, left: 5 });
+  assert.deepEqual(await store.guestState(token, a.id), { view: null, left: 5, busy: false });
   const again = await store.createGuest(token, a.id, "scene-b");
   assert.notEqual(again.id, old);
   assert.deepEqual([again.left, again.scene, again.turns], [5, "scene-b", []]);
@@ -196,6 +196,32 @@ test("성인 인증을 안내한 답변은 새로고침하거나 가입한 뒤�
   assert.deepEqual([entered.roomId, other.roomId].map(room => rooms.find(r => r.roomId === room)?.adultSeen), [true, false]);
   const moved = await db.select().from(messages).where(eq(messages.roomId, entered.roomId)).orderBy(asc(messages.createdAt));
   assert.deepEqual(moved.map(m => m.content), ["질문 0", saved!.turns[0].answer.replace(/[\uE000\uE001]/g, "@"), "질문 1", "답변 1"]);
+});
+
+test("같은 말을 다시 보내도 한 회차의 답변은 하나만 저장하고 무료 횟수는 한 번만 준다", async () => {
+  const [a, b] = [await publish("가"), await publish("나")];
+  const id = await talk(a.id, 1);
+  const send = (expected: number) => store.reserveTurn(token, { id, work: a.id, scene: scene.id }, expected);
+  const state = () => store.guestState(token, a.id);
+  // 답변을 쓰는 동안 다시 보낸 말은 받지 않는다. 조회는 쓰는 중이라고만 알리고 횟수는 그대로다.
+  const hold = await send(1);
+  assert.equal((await send(1)).error, "busy");
+  assert.deepEqual([(await state()).busy, (await state()).left, (await state()).view?.turns.length], [true, 4, 1]);
+  // 쓰는 중이라는 표시는 그 작품에만 낸다.
+  assert.equal((await store.guestState(token, b.id)).busy, false);
+  // 답변을 저장한 뒤에 같은 회차로 다시 보내면 받지 않는다. 화면은 저장된 답변을 조회해서 보여 준다.
+  assert.equal((await store.finishTurn(id, hold.pending!, answer(1)))?.left, 3);
+  assert.equal((await send(1)).error, "changed");
+  assert.deepEqual([(await state()).busy, (await state()).left, (await state()).view?.turns.length], [false, 3, 2]);
+  // 답변을 만들지 못해 예약만 풀면 횟수를 쓰지 않고, 같은 말을 다시 보낼 수 있다.
+  const failed = await send(2);
+  assert.equal(await store.finishTurn(id, failed.pending!).then(view => view?.left), 3);
+  const again = await send(2);
+  assert.ok(again.pending);
+  // 먼저 풀린 요청의 늦은 답변은 저장하지 않는다.
+  assert.equal(await store.finishTurn(id, failed.pending!, answer(2)), null);
+  assert.equal((await store.finishTurn(id, again.pending!, answer(2)))?.left, 2);
+  assert.equal((await state()).view?.turns.length, 3);
 });
 
 test("고를 답장은 마지막 답변에 한 번만 적고 무료 횟수를 쓰지 않는다", async () => {
@@ -317,7 +343,7 @@ test("표 없이 여는 주소에는 이어가기 번호나 쿼리를 전달하�
   assert.equal(browserEntryPath("login", path), "/login?next=" + encodeURIComponent(path));
   assert.equal(browserEntryPath("signup", path + "&code=private"), "/signup");
   assert.match(store.recoveryCode(row.id, "test"), /^\d{8}$/);
-  assert.deepEqual(await store.guestState("other", AD_WORK), { view: null, left: 5 });
+  assert.deepEqual(await store.guestState("other", AD_WORK), { view: null, left: 5, busy: false });
   assert.equal(await store.ownsGuest("other", row.id), false);
   assert.equal(await store.ownsGuest(token, row.id), true);
   assert.deepEqual(await store.enterTrialRoom("reader", { id: row.id, token: "other" }), { error: "code" });

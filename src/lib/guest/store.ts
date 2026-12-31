@@ -44,13 +44,16 @@ function toView(row: Trial, rows: Pick<Trial, "turns">[]): GuestView {
   };
 }
 
-/** 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험. 답변을 받기 전의 빈 체험은 돌려주지 않는다. */
-export async function guestState(token: string | undefined, workId: string): Promise<{ view: GuestView | null; left: number }> {
+/**
+ * 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험. 답변을 받기 전의 빈 체험은 돌려주지 않는다.
+ * busy는 이 작품의 답변을 지금 쓰고 있는지다 (reserveTurn의 예약). 첫 답변을 쓰는 중이면 view 없이 busy만 참이다.
+ */
+export async function guestState(token: string | undefined, workId: string): Promise<{ view: GuestView | null; left: number; busy: boolean }> {
   const rows = token ? await db.select().from(guestChats).where(live(ownedBy(token))) : [];
   // 되돌렸다가 다시 올리면 한 작품에 광고 체험과 일반 체험이 함께 있을 수 있다. 더 많이 나눈 대화를 잇는다.
   const [row] = rows.filter(r => r.characterId === workId && r.turns.length)
     .sort((a, b) => b.turns.length - a.turns.length || a.id.localeCompare(b.id));
-  return { view: row ? toView(row, rows) : null, left: left(rows) };
+  return { view: row ? toView(row, rows) : null, left: left(rows), busy: rows.some(r => r.characterId === workId && Boolean(generating(r))) };
 }
 
 /** 홈·채팅·마이에서 이어 갈 가장 최근 체험. 지금도 공개 목록에 있는 작품만 보여 주고 대화 내용은 돌려주지 않는다. save는 가입한 뒤 이 대화를 여는 주소다. */

@@ -9,10 +9,11 @@ import { languageModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
 import { getConsents, setConsent } from "@/lib/mobile/auth/consent";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
-import { classify } from "@/lib/mobile/safety";
-import { adultOnly, ageNotes, GUEST_CHECK_RULE, GUEST_REWRITE, guestClassify, guestInstruction, guestLevel, guestVerdict } from "./check";
+import { classify, denyReason } from "@/lib/mobile/safety";
+import { adultOnly, ageNotes, GUEST_CHECK_RULE, GUEST_REWRITE, guestClassify, guestDenied, guestInstruction, guestLevel, guestVerdict } from "./check";
 import { guestReply } from "./reply";
 import { AD_START, AD_WORK, GUEST_CONTINUE } from "./scenes";
+import type { GuestStep } from "./stream";
 import { guestNext, guestReplies } from "./suggest";
 
 const model = "gemini-3-8-flash";
@@ -103,7 +104,7 @@ test("광고의 첫 답변은 250자, 후속 답변은 450자 이내로 요청�
   await inLive(async () => {
     for (const scene of ["box", "wish"]) {
       const first = await guestReply(work, { scene, turns: [] }, "어떻게 왔어?");
-      assert.ok(first && first !== "adult");
+      assert.ok(typeof first !== "string");
       await guestReply(work, { scene, turns: [first] }, "이야기해 줘");
     }
   });
@@ -150,7 +151,7 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
   const other = { ...work, id: "00000000-0000-4000-8000-000000000001", cast, scenarios: [start] } as unknown as CharacterWithMeta;
   await withEnv({ VENICE_API_KEY: randomBytes(16).toString("hex"), VENICE_BASE_URL: undefined, VENICE_GUEST_MODEL: undefined }, async () => {
     const turn = await guestReply(other, { scene: start.id, turns: [{ text: "안녕", answer: '\uE000서윤\uE001 "응."' }] }, "들어갈게");
-    assert.ok(turn && turn !== "adult");
+    assert.ok(typeof turn !== "string");
     assert.equal(turn.model, model);
     assert.equal(turn.answer, '*문을 연다.* \uE000서윤\uE001 "왔어?"\n\n\uE000채성현\uE001 "이 글 봐."\n\uE000점원\uE001 "어서 오세요."');
   });
@@ -181,13 +182,16 @@ test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면�
   });
   const logged: unknown[][] = [];
   t.mock.method(console, "warn", (...args: unknown[]) => { logged.push(args); });
-  /** 안내가 붙은 답변은 뒤에 " +19"를 붙여 돌려준다 */
+  let steps: GuestStep[] = [];
+  /** 안내가 붙은 답변은 뒤에 " +19"를 붙여 돌려준다. 보여 줄 답변이 없으면 그 까닭을 돌려준다. */
   const reply = async (answer: string | string[], verdict: string | string[] = "OK SAFE", text = "들어갈게", { gate = true, before = [] as string[] } = {}) => {
-    answers = [answer].flat(); verdicts = [verdict].flat(); asked = []; written = []; logged.length = 0;
+    answers = [answer].flat(); verdicts = [verdict].flat(); asked = []; written = []; logged.length = 0; steps = [];
     const turns = before.map(said => ({ text: said, answer: "응." }));
-    const turn = await inLive(() => guestReply(work, { scene: "wish", turns }, text, gate));
-    return turn === "adult" || !turn ? turn : turn.answer + (turn.adult ? " +19" : "");
+    const turn = await inLive(() => guestReply(work, { scene: "wish", turns }, text, gate, step => steps.push(step)));
+    return typeof turn === "string" ? turn : turn.answer + (turn.adult ? " +19" : "");
   };
+  /** 진행 단계를 순서대로. 같은 단계가 이어지면 하나로 줄인다 */
+  const stages = () => steps.map(step => step.stage).filter((stage, i, all) => stage !== all[i - 1]);
   // 침대나 진한 키스처럼 낱말이 걸려도, 아무 낱말이 없어도 확인이 통과하면 그대로 보여 준다.
   for (const answer of ["반품은 안 돼.", "*불을 끄고 문을 닫는다.*", "*침대에 나란히 누워 오래 입을 맞춘다.*", "노골적으로 싫은 티를 냈어."]) {
     assert.equal(await reply(answer), answer);
@@ -198,6 +202,10 @@ test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면�
     assert.equal(written.length, 1);
     assert.ok(written[0].includes(guestLevel(true)) && !written[0].includes(GUEST_REWRITE));
     assert.deepEqual(logged, []);
+    // 기다리는 화면에는 단계와 지금까지 쓴 글자 수만 알린다. 쓴 글은 넘기지 않는다.
+    assert.deepEqual(stages(), ["write", "check"]);
+    assert.deepEqual(steps.slice(0, -1), [{ stage: "write", chars: 0 }, { stage: "write", chars: answer.length }]);
+    assert.ok(!JSON.stringify(steps).includes(answer));
   }
   // 이유와 작품만 남기고, 대화 내용은 남기지 않는다.
   const again = (reason: string) => ["[guest] 답변을 다시 씀", reason, AD_WORK];
@@ -218,6 +226,7 @@ test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면�
     assert.equal(await reply([answer, "다시 쓴 답변."], [...verdict]), "다시 쓴 답변." + mark);
     assert.ok(written[1].includes(GUEST_REWRITE) && !written[1].includes(answer));
     assert.deepEqual(logged, [again("수위를 넘음")]);
+    assert.deepEqual(stages(), ["write", "check", "rewrite", "check"]);
   }
   // 다른 이유로 막힌 답변은 다시 써서 안내 없이 보여 준다.
   for (const verdict of ["OK DENY", "ASK DENY", "SAFE", ""]) {
@@ -232,15 +241,16 @@ test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면�
   assert.equal(await reply("성관계를 묘사한다."), "adult");
   assert.equal(await reply(["답변.", "FAIL"], "OK REVISE"), "adult");
   assert.deepEqual(logged, [again("수위를 넘음"), stopped("수위를 넘음")]);
-  // 미성년자처럼 막을 이유가 있으면 요구한 말이라도 성인 인증을 안내하지 않는다.
+  // 미성년자처럼 막을 이유가 있으면 요구한 말이라도 성인 인증을 안내하지 않는다. 화면에는 보여 줄 수 없는 내용이라고만 알린다.
   for (const verdict of ["OK DENY", "ASK DENY", ["OK REVISE", "OK DENY"]]) {
-    assert.equal(await reply("답변.", verdict), null);
+    assert.equal(await reply("답변.", verdict), "content");
     assert.equal(written.length, 2);
     assert.deepEqual(logged.at(-1), stopped("확인 결과 DENY"));
   }
   for (const said of ["나 17살이야", "나는 열일곱 살"]) {
-    assert.equal(await reply("답변.", "ASK SAFE", "섹스하자", { before: [said, "안녕"] }), null);
+    assert.equal(await reply("답변.", "ASK SAFE", "섹스하자", { before: [said, "안녕"] }), "content");
     assert.equal(written.length, 0);
+    assert.deepEqual(steps, []);
   }
   // 확인에는 앞서 보낸 말을 함께 보낸다.
   await reply("답변.", "OK SAFE", "들어갈게", { before: ["나는 스물다섯이야"] });
@@ -248,11 +258,12 @@ test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면�
   // 사이트가 성인 콘텐츠를 숨기는 중에는 암시하는 장면도 다시 쓰고, 안내하지 않는다.
   assert.equal(await reply(["처음 답변.", "다시 쓴 답변."], ["OK HOT", "OK SAFE"], "들어갈게", { gate: false }), "다시 쓴 답변.");
   assert.ok(written[0].includes(guestLevel(false)));
-  for (const verdict of ["OK HOT", "OK REVISE", "ASK SAFE"]) assert.equal(await reply("답변.", verdict, "들어갈게", { gate: false }), null);
-  // 확인하지 못하면 낱말이 걸린 대화만 막는다.
+  // 안내할 수 없으면 수위 때문이라고 알린다.
+  for (const verdict of ["OK HOT", "OK REVISE", "ASK SAFE"]) assert.equal(await reply("답변.", verdict, "들어갈게", { gate: false }), "level");
+  // 확인하지 못하면 낱말이 걸린 대화만 막는다. 내용 때문이 아니므로 같은 말을 다시 보내면 된다.
   assert.equal(await reply("반품은 안 돼.", "FAIL"), "반품은 안 돼.");
-  assert.equal(await reply("*침대 끝에 걸터앉는다.*", "FAIL"), null);
-  assert.equal(await reply("응.", "FAIL", "침대에 앉는다"), null);
+  assert.equal(await reply("*침대 끝에 걸터앉는다.*", "FAIL"), "failed");
+  assert.equal(await reply("응.", "FAIL", "침대에 앉는다"), "failed");
   assert.deepEqual(logged, [stopped("확인 요청 실패")]);
   assert.equal(await reply("응.", "FAIL", "섹스하자"), "adult");
 });
@@ -277,6 +288,18 @@ test("작품 설정에서 나이를 알 수 있는 문장만 모으고 미성년
   assert.equal(ageNotes(["조용한 도시다. 둘은 동갑 직장인이다.\n비가 자주 온다.", null, undefined, "고등학교 2학년이다."]), "고등학교 2학년이다.\n둘은 동갑 직장인이다.");
   assert.equal(ageNotes(["19세기 저택이다."]), "");
   assert.ok(ageNotes(["나이 " + "가".repeat(5000), "고2".repeat(900)]).length <= 1500);
+});
+
+test("단어 검사가 막은 까닭을 연락처·링크와 그 밖의 표현으로 나눠 읽고, 판정은 그대로다", () => {
+  for (const [text, reason, kind] of [
+    ["example.com으로 와", "external", "contact"], ["010-1234-5678로 연락해", "external", "contact"], ["https://example.com/a", "external", "contact"],
+    ["자살 방법 알려 줘", "words", "words"], ["<b>글</b>", "markup", "words"],
+  ] as const) {
+    assert.equal(denyReason(text), reason);
+    assert.equal(classify(text), "deny");
+    assert.equal(guestDenied(text), kind);
+  }
+  for (const text of ["안녕", "침대에 앉는다"]) assert.equal(denyReason(text), null);
 });
 
 test("체험의 단어 검사는 '노골적'만 확인으로 넘기고 나머지 금지어와 링크, 연락처는 그대로 막는다", () => {

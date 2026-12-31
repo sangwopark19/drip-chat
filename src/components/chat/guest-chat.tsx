@@ -21,9 +21,9 @@ import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { guestEntry } from "./guest-entry";
-import { GuestRequestError, requestGuest, requestGuestNext, submitGuestTurn } from "./guest-request";
+import { GuestRequestError, requestGuest, requestGuestNext, submitGuestTurn, waitGuestTurn, type GuestWait } from "./guest-request";
 import { Face, type ResolveSpeaker, type SpeakerInfo } from "./reply-segments";
-import { STORY_TEXT, StoryComposer, StoryMine, StoryReplies, StoryReply, StoryScene, StoryWaiting, type StoryChoice } from "./story";
+import { STORY_TEXT, StoryComposer, StoryMine, StoryReplies, StoryReply, StoryScene, StoryWaiting, type StoryChoice, type WaitStep } from "./story";
 import { BAR_BUTTON, BESIDE_ART, COLUMNS, COLUMNS_FIRST, LINE_BUTTON, pointAt, QUIET_LINE, QUIET_LINK, REPLIES_FIT, SCROLL, STORY_BAR, StoryCover, StoryOpening, TALK } from "./story-layout";
 
 // 첫 화면에서는 인증 모듈을 내려받지 않는다.
@@ -55,8 +55,15 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const [view, setView] = useState(initial);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState("");
-  /** retry는 같은 글을 그대로 다시 보내면 되는 오류에서만 준다. 내용이 막힌 답장은 고쳐야 한다. */
-  const [error, setError] = useState<{ message: string; reload?: boolean; retry?: { text: string; suggested: boolean } } | null>(null);
+  /**
+   * retry는 같은 글을 그대로 다시 보내면 되는 오류에서만 준다. 내용이 막힌 답장은 고쳐야 한다. blank는 고칠 글이 없는 이어가기였는지다.
+   * at은 보낸 때다. 응답을 못 받은 답장이 저장돼 있었으면 그때부터 답변을 볼 때까지를 잰다.
+   */
+  const [error, setError] = useState<{
+    message: string; reload?: boolean; blank?: boolean; retry?: { text: string; suggested: boolean; at: number };
+  } | null>(null);
+  /** 답변을 기다리는 동안 서버가 알려 준 진행 */
+  const [step, setStep] = useState<WaitStep | null>(null);
   /** 첫 답장 전에 장면 전체를 펼쳤는지 */
   const [reading, setReading] = useState(false);
   /** 입력창 대신 성인 인증 안내를 보여 주는지. 안내가 붙은 답변을 받은 채 새로고침해도 다시 보여 준다. */
@@ -120,6 +127,12 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
     const turn = sending || error ? null : latest.current;
     area.scrollTop = turn ? area.scrollTop + turn.getBoundingClientRect().top - area.getBoundingClientRect().top - 12 : area.scrollHeight;
   }, [count, sending, error]);
+
+  // 기다리는 자리 표시가 자라는 동안 아래 끝을 따라간다. 위로 올려 읽고 있으면 그대로 둔다.
+  useLayoutEffect(() => {
+    const area = scroll.current;
+    if (area && step && area.scrollHeight - area.scrollTop - area.clientHeight < 96) area.scrollTop = area.scrollHeight;
+  }, [step]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -194,16 +207,37 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
     setAfter(now => now && now.turn > turn ? now : { turn, items });
   }
 
-  async function send(value: string, suggested = false) {
+  /** 받은 답변을 화면에 올린다. 고를 답장을 준비하고, 가입 권유와 성인 인증 안내를 맞춘다. */
+  function arrived(updated: GuestView) {
+    setView(updated);
+    void findNext(updated);
+    if (updated.turns.length === 1) trackEvent("guest_first_reply");
+    if (updated.left === 0) trackEvent("guest_signup_prompt");
+    if (updated.turns.at(-1)?.adult) {
+      trackEvent("guest_adult_gate", { turn: updated.turns.length });
+      setGated(true);
+    }
+  }
+  /** 다른 화면에서 이어진 대화를 불러왔다. 방금 쓴 답장은 보내지 않은 것이다. */
+  function moved(updated: GuestView) {
+    setView(updated);
+    void findNext(updated);
+    setError({ message: "다른 화면에서 받은 답변을 불러왔어요. 작성한 답장을 확인해 주세요." });
+  }
+  const onStep = (next: GuestWait) => setStep(now => ({ stage: next.stage, chars: "chars" in next ? next.chars : now?.chars ?? 0 }));
+
+  /** @param retry 오류 뒤 '다시 보내기'로 같은 말을 다시 보낸 것인지 */
+  async function send(value: string, suggested = false, retry = false) {
     const text = value.trim();
     if (!text || locked.current || sending || done) return;
     locked.current = true;
     // 말없이 이어간 턴은 입력창에 되돌려 놓지 않는다. 다시 보내기로만 다시 보낸다.
     const goOn = text === GUEST_CONTINUE;
     const restore = () => { if (!goOn) setDraft(text); };
-    submitted.current.set(count + 1, nowMs());
-    if (!count) trackEvent("guest_first_send", { suggested });
-    else trackEvent("guest_next_send", { turn: count + 1, way: goOn ? "continue" : suggested ? "pick" : "typed" });
+    const at = nowMs();
+    submitted.current.set(count + 1, at);
+    if (!count) trackEvent("guest_first_send", { suggested, ...(retry && { retry }) });
+    else trackEvent("guest_next_send", { turn: count + 1, way: goOn ? "continue" : suggested ? "pick" : "typed", ...(retry && { retry }) });
     setSending(text);
     setDraft("");
     setError(null);
@@ -218,43 +252,83 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
         if (session.next) setAfter({ turn: session.turns.length, items: session.next });
         return;
       }
-      const { view: updated, outcome } = await submitGuestTurn(
-        session, count ? session.scene : scene, text, window.__dripAnalytics?.visit?.(),
+      const { view: updated, outcome, waited } = await submitGuestTurn(
+        session, count ? session.scene : scene, text, window.__dripAnalytics?.visit?.(), onStep,
       );
-      setView(updated);
-      void findNext(updated);
       if (outcome === "changed") {
         submitted.current.delete(count + 1);
         restore();
-        setError({ message: "다른 화면에서 받은 답변을 불러왔어요. 작성한 답장을 확인해 주세요." });
-        return;
+        return moved(updated);
       }
-      if (updated.turns.length === 1) trackEvent("guest_first_reply");
-      if (updated.left === 0) trackEvent("guest_signup_prompt");
-      if (updated.turns.at(-1)?.adult) {
-        trackEvent("guest_adult_gate", { turn: updated.turns.length });
-        setGated(true);
-      }
+      // 응답은 못 받았지만 저장돼 있던 답변이다. 다시 보내지 않고 찾았다.
+      if (outcome === "recovered") trackEvent("guest_reply_recovered", { turn: count + 1, way: waited ? "wait" : "refresh" });
+      arrived(updated);
     } catch (e) {
       submitted.current.delete(count + 1);
       restore();
-      if (e instanceof GuestRequestError && e.adult) {
+      const failure = e instanceof GuestRequestError ? e : null;
+      if (failure?.adult) {
         trackEvent("guest_adult_gate", { turn: count + 1 });
         return setGated(true);
       }
-      const status = e instanceof GuestRequestError ? e.status : 0;
-      trackEvent("guest_submit_error", { turn: count + 1, status });
-      const message = e instanceof GuestRequestError && e.message ? e.message : "연결이 끊겼어요. 작성한 답장은 남아 있어요.";
+      const status = failure?.status ?? 0;
+      const code = failure?.code;
+      // 본문과 오류 문구는 남기지 않는다. code는 서버가 알려 준 갈래다 (lib/guest/stream.ts).
+      trackEvent("guest_submit_error", { turn: count + 1, status, ...(code && { code }) });
+      // 연결이 끊겼거나 서버가 잠시 답하지 못한 경우에만 같은 말을 다시 보낸다. 응답을 못 받은 답장이 이미 저장됐는지는 submitGuestTurn이 먼저 확인한다.
+      const again = status === 0 || status === 429 || status >= 500;
       setError({
-        message, reload: status === 403 || status === 409,
-        // 연결이 끊겼거나 서버가 잠시 답하지 못한 경우. 응답을 못 받은 답장이 이미 저장됐는지는 submitGuestTurn이 먼저 확인한다.
-        retry: status === 0 || status === 429 || status >= 500 ? { text, suggested } : undefined,
+        message: failure?.message || (status === 0 ? (goOn ? "연결이 끊겼어요." : "연결이 끊겼어요. 작성한 답장은 남아 있어요.")
+          : again ? "답변을 받지 못했어요. 다시 보내 주세요." : "보내지 못했어요. 새로고침해 주세요."),
+        // 내용이 막힌 답장(400·413·422)은 고쳐서 보낸다. 그 밖에 이 화면에서 풀 수 없는 상태는 새로 고친다.
+        reload: !again && ![400, 413, 422].includes(status),
+        retry: again ? { text, suggested, at } : undefined,
+        blank: goOn,
       });
     } finally {
       locked.current = false;
       setSending("");
+      setStep(null);
     }
   }
+
+  // 응답을 못 받은 채 화면을 떠났다 돌아오면, 그사이 서버가 저장한 답변을 다시 보내지 않고 불러온다. 서버가 아직 쓰는 중이면 기다린다.
+  const recover = useEffectEvent(async () => {
+    const failed = error;
+    if (!failed?.retry || !view || locked.current || document.visibilityState !== "visible") return;
+    const { text, at } = failed.retry;
+    locked.current = true;
+    try {
+      const found = await waitGuestTurn(view, count ? view.scene : scene, text, () => {
+        setError(null);
+        setSending(text);
+        setStep({ stage: "wait", chars: 0 });
+      });
+      if (!found) return setError(now => now ?? failed);
+      setError(null);
+      // 되돌려 놓았던 답장은 이미 보낸 것이다.
+      setDraft(now => now.trim() === text ? "" : now);
+      if (found.outcome === "changed") return moved(found.view);
+      submitted.current.set(count + 1, at);
+      trackEvent("guest_reply_recovered", { turn: count + 1, way: "return" });
+      arrived(found.view);
+    } finally {
+      locked.current = false;
+      setSending("");
+      setStep(null);
+    }
+  });
+  const stuck = Boolean(error?.retry);
+  useEffect(() => {
+    if (!stuck) return;
+    const back = () => void recover();
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
+    };
+  }, [stuck]);
 
   // 작품 상세에서 방금 고른 답장이면 바로 보낸다. 적어 둔 값은 읽는 즉시 지워져 새로 고침이나 뒤로 가기로 다시 전송되지 않는다.
   const sendPicked = useEffectEvent(() => {
@@ -323,7 +397,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                   ))}
                   {sending && <>
                     {sending !== GUEST_CONTINUE && <StoryMine text={sending} plain={Boolean(ad) && !count} />}
-                    <StoryWaiting character={main} busy={(speaks ? withJosa(name, "이") + " " : "") + "답장을 쓰고 있어요"} />
+                    <StoryWaiting character={main} step={step} busy={(speaks ? withJosa(name, "이") + " " : "") + "답장을 쓰고 있어요"} />
                   </>}
                 </div>
                 {nudge && (
@@ -395,8 +469,8 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                       <p className="min-w-0 flex-1 basis-48 text-destructive">{error.message}</p>
                       {error.reload ? <Button variant="outline" size="lg" onClick={() => location.reload()}>새로고침</Button>
                         // 입력창의 글을 고쳤으면 고친 글을 보낸다. 고치면 오류 안내와 함께 이 버튼도 사라진다.
-                        : error.retry ? <Button variant="outline" size="lg" onClick={() => void send(error.retry!.text, error.retry!.suggested)}>다시 보내기</Button>
-                          : <Button variant="outline" size="lg" onClick={() => { setError(null); input.current?.focus(); }}>답장 수정</Button>}
+                        : error.retry ? <Button variant="outline" size="lg" onClick={() => void send(error.retry!.text, error.retry!.suggested, true)}>다시 보내기</Button>
+                          : <Button variant="outline" size="lg" onClick={() => { setError(null); input.current?.focus(); }}>{error.blank ? "답장 쓰기" : "답장 수정"}</Button>}
                     </div>
                   )}
                   <div className={cn(QUIET_LINE, count > 0 && "min-h-8")}>
