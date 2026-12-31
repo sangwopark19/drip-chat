@@ -14,7 +14,7 @@ import { CreatorInvitation } from "./creator-invitation";
 export const metadata = { title: "클로즈베타 제작자 지원금", robots: { index: false } };
 
 /*
- * 클로즈베타 제작자 지원금 수령 페이지. 선정 메일·알림·상점 리워드 탭에서 들어온다.
+ * 클로즈베타 제작자 지원금 수령 페이지. 선정 메일·알림·제작자 클럽에서 들어온다.
  * 모집 상태 → 혜택(3만 크라운 → 배분율 +3%p → 유지 조건 없음·배지) → 수령 순서로 보여 준다.
  * 선정 여부는 회원 화면에 드러내지 않는다(lib/beta-creator-crowns.ts).
  */

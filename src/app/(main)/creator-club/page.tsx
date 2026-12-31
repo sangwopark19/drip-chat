@@ -36,6 +36,7 @@ import {
   nextGrade,
   refreshCreatorGrade,
 } from "@/lib/creator";
+import { hasBetaCreatorGrant } from "@/lib/beta-creator-crowns";
 import { CLOSED_BETA_COHORT, hasFoundingRateBonus } from "@/lib/creator-rates";
 import { FOUNDING_ACTIVITY_DAYS, FOUNDING_LABEL, FOUNDING_REST_AFTER } from "@/lib/founding";
 import { compactNumber } from "@/lib/format";
@@ -113,8 +114,20 @@ async function ClubTab({ viewerId }: { viewerId: string | null }) {
             오리지널 제작자는 운영팀이 따로 선정해요. 배분율을 낮추는 변경은 60일 전에 알리고 6개월 동안 미뤄 적용해요.
           </span>
         </p>
+        {viewerId && <BetaGrantLink userId={viewerId} />}
       </div>
     </div>
+  );
+}
+
+/** 클로즈베타 제작자 지원금 수령으로 가는 길. 이미 받은 계정에는 보이지 않는다(선정 여부는 회원 화면에 드러내지 않는다) */
+async function BetaGrantLink({ userId }: { userId: string }) {
+  if (await hasBetaCreatorGrant(userId)) return null;
+  return (
+    <Link href="/beta/creator" className={cn("flex min-h-12 items-center gap-2 rounded-card px-4 text-body", CARD)}>
+      <span className="min-w-0 flex-1">클로즈베타 제작자 30,000크라운 받기</span>
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }
 
