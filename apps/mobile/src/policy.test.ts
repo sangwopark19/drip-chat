@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AppLock, needsUnlock, sceneAfterLogin, SessionQueue, uuid7 } from "./policy";
+import { AppLock, coveredByTerms, needsUnlock, sceneAfterLogin, SessionQueue, uuid7 } from "./policy";
 
 test("장면 선택은 같은 설치의 일반 로그인에서만 이어지고 심사 영역 전환과 탈퇴 대기 시 폐기된다", () => {
   const pending = "guest-selection";
@@ -118,4 +118,14 @@ test("Android sourceOrigin은 허용 문서를 다 읽고 탐색이 멈춘 동�
   assert.equal(bridgeDocument("ios", origin, doc, origin), null);
   assert.equal(bridgeDocument("android", origin, null, origin), null);
   assert.equal(bridgeDocument("android", origin, origin + "/m", origin), null);
+});
+
+test("약관 동의로 아직 고르지 않은 AI 기능만 켠다", () => {
+  const options = [
+    { topic: "chat_memory", action: null }, { topic: "image", action: "revoke" }, { topic: "voice", action: null },
+    { topic: "ad", action: null }, { topic: "night", action: null },
+  ];
+  assert.deepEqual(coveredByTerms(options).map((o) => o.topic), ["chat_memory", "voice"]);
+  // Android는 서버가 이미 허용으로 내려준다.
+  assert.deepEqual(coveredByTerms(options.map((o) => ({ ...o, action: "allow" }))), []);
 });

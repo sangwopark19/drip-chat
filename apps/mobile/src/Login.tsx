@@ -1,16 +1,18 @@
-import { useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, type TextInput, View } from "react-native";
-import { call, login, production } from "./client";
+import { useEffect, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, type TextInput, View } from "react-native";
+import { call, login } from "./client";
 import { SocialLogin, useAuthChoices, usePasswordReset } from "./Account";
+import { Terms } from "./Terms";
 import { Button, c, Field, Heading, Icon, Note, Tabs } from "./ui";
 
 const NAME_MAX = 20;
-const consentItems = [
-  ["age", "만 14세 이상이에요"],
-  ["terms", "이용약관 동의", "https://areun.ai/policy/terms"],
-  ["privacy", "개인정보 처리 안내 확인", "https://areun.ai/policy/privacy"],
-] as const;
-type Consent = (typeof consentItems)[number][0];
+type Draft = { mode: "회원가입" | "로그인"; byEmail: boolean; name: string; email: string; agreed: boolean };
+const blank: Draft = { mode: "로그인", byEmail: false, name: "", email: "", agreed: false };
+// 약관을 보러 브라우저에 다녀오면 화면이 새로 그려진다. 앱이 켜져 있는 동안만 비밀번호를 뺀 입력을 기억한다.
+let draft = blank;
+export function forgetDraft() {
+  draft = blank;
+}
 
 function message(error: unknown, signup: boolean) {
   const code = error instanceof Error ? error.message : "";
@@ -26,19 +28,21 @@ export function Login({ intent, busy, run, signedIn }: {
   run: (work: () => Promise<unknown>) => void;
   signedIn: (auth: Awaited<ReturnType<typeof login>>) => Promise<void>;
 }) {
-  const [mode, setMode] = useState<"회원가입" | "로그인">("로그인");
-  const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [name, setName] = useState("");
-  const [agreed, setAgreed] = useState<Consent[]>([]);
-  const [byEmail, openEmail] = useState(false);
+  const [mode, setMode] = useState(draft.mode);
+  const [email, setEmail] = useState(draft.email), [password, setPassword] = useState(""), [name, setName] = useState(draft.name);
+  const [agreed, setAgreed] = useState(draft.agreed);
+  const [byEmail, openEmail] = useState(draft.byEmail);
+  useEffect(() => {
+    draft = { mode, byEmail, name, email, agreed };
+  }, [mode, byEmail, name, email, agreed]);
   const mail = useRef<TextInput>(null), secret = useRef<TextInput>(null);
   const [failure, fail] = useState<{ at: "form" | "consent"; text: string }>();
   const choices = useAuthChoices(call);
   const reset = usePasswordReset(call, email);
   const signup = mode === "회원가입";
-  const ready = agreed.length === consentItems.length;
   const needConsent = () => {
-    if (!signup || ready) return false;
-    fail({ at: "consent", text: "필수 항목에 동의해 주세요." });
+    if (!signup || agreed) return false;
+    fail({ at: "consent", text: "동의해야 가입할 수 있어요." });
     return true;
   };
   function submit() {
@@ -61,20 +65,13 @@ export function Login({ intent, busy, run, signedIn }: {
   }
   const consent = signup && (
     <View style={s.stack}>
-      <View style={[s.consents, failure?.at === "consent" && s.missing]}>
-        <Check label="필수 항목 모두 동의" on={ready} strong press={() => { fail(undefined); setAgreed(ready ? [] : consentItems.map(([key]) => key)); }} />
-        <View style={s.rule} />
-        {consentItems.map(([key, label, url]) => (
-          <View key={key} style={s.consent}>
-            <Check label={label} required on={agreed.includes(key)}
-              press={() => { fail(undefined); setAgreed(agreed.includes(key) ? agreed.filter((x) => x !== key) : [...agreed, key]); }} />
-            {url && production && (
-              <Pressable accessibilityRole="link" accessibilityLabel={label + " 전문 보기"} style={s.view} onPress={() => run(() => Linking.openURL(url))}>
-                <Text style={s.small}>보기</Text><Icon name="right" size={12} />
-              </Pressable>
-            )}
-          </View>
-        ))}
+      <View style={[s.consent, failure?.at === "consent" && s.missing]}>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} accessibilityLabel="필수 약관에 동의해 주세요" style={s.check}
+          onPress={() => { fail(undefined); setAgreed(!agreed); }}>
+          <View style={[s.box, agreed && s.boxOn]}>{agreed && <Icon name="check" size={13} color="#fff" />}</View>
+          <Text style={s.bold}>필수 약관에 동의해 주세요</Text>
+        </Pressable>
+        <View style={s.terms}><Terms lead="만 14세 이상 · " /></View>
       </View>
       {failure?.at === "consent" && <Note tone="danger">{failure.text}</Note>}
     </View>
@@ -88,6 +85,7 @@ export function Login({ intent, busy, run, signedIn }: {
         {intent && <Note>{signup ? "가입하면" : "로그인하면"} 고른 장면에서 바로 시작해요.</Note>}
       </View>
       {consent}
+      {!signup && Platform.OS === "ios" && <Terms lead="로그인하면 " tail="에 동의하게 돼요." />}
       {!(signup && byEmail) && (
         <SocialLogin call={call} choices={choices} signup={signup} blocked={needConsent}
           onSession={(data) => run(async () => signedIn(await login(data, "/auth/exchange")))} />
@@ -128,28 +126,15 @@ export function Login({ intent, busy, run, signedIn }: {
   );
 }
 
-function Check({ label, on, press, strong, required }: { label: string; on: boolean; press: () => void; strong?: boolean; required?: boolean }) {
-  return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={(required ? "필수, " : "") + label} style={s.check} onPress={press}>
-      <View style={[s.box, on && s.boxOn]}>{on && <Icon name="check" size={13} color="#fff" />}</View>
-      <Text style={[s.checkText, strong && s.bold]}>{required && <Text style={s.required}>[필수] </Text>}{label}</Text>
-    </Pressable>
-  );
-}
-
 const s = StyleSheet.create({
   page: { gap: 18 }, stack: { gap: 8 }, head: { gap: 6, marginTop: 4 }, form: { gap: 16 },
   brand: { backgroundColor: "#a62a69" },
-  consents: { borderWidth: 1, borderColor: c.line, borderRadius: 12, backgroundColor: "#f9f6f5", paddingHorizontal: 12, paddingBottom: 4 },
+  consent: { borderWidth: 1, borderColor: c.line, borderRadius: 12, backgroundColor: "#f9f6f5", paddingHorizontal: 12, paddingBottom: 10 },
   missing: { borderColor: c.danger },
-  rule: { height: 1, backgroundColor: c.line, marginHorizontal: -12, marginBottom: 4 },
-  consent: { flexDirection: "row", alignItems: "center" },
-  check: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
+  check: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1, borderColor: c.field, backgroundColor: c.card, alignItems: "center", justifyContent: "center" },
   boxOn: { backgroundColor: c.brand, borderColor: c.brand },
-  checkText: { flex: 1, fontSize: 14, color: c.ink },
-  required: { color: c.brand, fontWeight: "500" },
-  view: { minHeight: 44, paddingLeft: 10, flexDirection: "row", alignItems: "center", gap: 2 },
+  terms: { paddingLeft: 30 },
   small: { fontSize: 13, color: c.sub }, bold: { fontSize: 14, fontWeight: "600", color: c.ink },
   link: { fontSize: 13, fontWeight: "600", color: c.brand, textDecorationLine: "underline" },
   or: { flexDirection: "row", alignItems: "center", gap: 12 }, orLine: { flex: 1, height: 1, backgroundColor: c.line },
