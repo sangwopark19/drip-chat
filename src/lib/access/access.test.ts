@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import type { Database } from "@/db";
-import { roomClassifications } from "@/db/mobile-access";
+import { roomClassifications, workVersions } from "@/db/mobile-access";
 import { characters, chatGenerations, chatRooms, messages, storageDeletions, user, worlds } from "@/db/schema";
 import {
   approveMemory,
@@ -1230,5 +1230,45 @@ test("웹 공개 그림은 앱에서 판·소유자·바이트가 일치하는 �
     assert.equal((await read()).status,404);
   } finally {
     await files.remove([key]);
+  }
+});
+
+test("앱 승인은 관리자가 고른 웹 그림의 지문만 그 판에 붙인다", async () => {
+  const { catalog } = await import("./catalog");
+  const { artKey } = await import("./reviewed-art");
+  const { appCover, stampArt, webArt } = await import("./covers");
+  const { appSettings } = await import("@/db/schema");
+  const { storage } = await import("@/lib/storage");
+  const sharp = (await import("sharp")).default;
+  const files = storage();
+  const picture = await sharp({ create: { width: 192, height: 200, channels: 3, background: "white" } }).png().toBuffer();
+  const keys = ["u/C/", "u/C/", "u/C/", "u/C/", "u/B/"].map((dir) => dir + randomUUID() + ".png");
+  const urls: string[] = [];
+  for (const [i, key] of keys.entries()) urls.push((await files.put(key, i === 3 ? Buffer.from("broken") : picture, "image/png")).url);
+  try {
+    const [work] = await db.insert(characters).values({
+      creatorId: "C", status: "published", name: "겨울밤", description: "편지", systemPrompt: "대외비", scenarios: [scenario],
+      images: ["표지", "뺀 그림", "숨긴 그림", "깨진 그림", "남의 그림"].map((emotion, i) => ({
+        id: "art" + i, url: urls[i], emotion, code: "c" + i, ...(i === 2 && { hidden: true }),
+      })),
+    }).returning();
+    const v = await submitWork(db, "C", work.id);
+    const [{ source }] = await db.select({ source: workVersions.source }).from(workVersions).where(eq(workVersions.id, v.id));
+    assert.deepEqual(webArt(source).map((img) => img.id), ["art0", "art1", "art3"]);
+    assert.deepEqual((await stampArt(source, ["art0", "art3"])).failed, ["깨진 그림"]);
+    const { files: art, failed } = await stampArt(source, ["art0", "art2", "art4"]);
+    assert.deepEqual([art.length, failed.length], [1, 0]);
+    assert.ok(await reviewWork(db, v.id, "approved", "확인", undefined, art));
+    const [card] = await catalog(db, undefined, work.id);
+    assert.deepEqual(card.gallery, [art[0].id]);
+    assert.equal((await appCover(db, art[0].id, undefined, work.id)).status, 200);
+
+    // 원본이 바뀌어 적용되지 않은 승인은 그림도 남기지 않는다.
+    const next = await submitWork(db, "C", work.id);
+    await db.update(characters).set({ description: "바뀐 편지" }).where(eq(characters.id, work.id));
+    assert.equal(await reviewWork(db, next.id, "approved", "확인", undefined, art), false);
+    assert.equal((await db.select().from(appSettings).where(eq(appSettings.key, artKey(next.id)))).length, 0);
+  } finally {
+    await files.remove(keys);
   }
 });
