@@ -122,7 +122,7 @@ export function FeedbackComposer({ mode, threadId }: { mode: FeedbackMode; threa
       {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><LockKeyhole aria-hidden className="size-3.5" />작성자와 운영팀만 볼 수 있어요</span>
-        <Button type="submit" size="lg" disabled={pending || (!body.trim() && !files.length)} className="h-11 grow rounded-xl px-5 font-semibold text-background sm:grow-0">
+        <Button type="submit" size="lg" disabled={pending || (!body.trim() && !files.length)} className="h-11 grow px-5 font-semibold text-background sm:grow-0">
           {pending ? <LoaderCircle aria-hidden className="animate-spin" /> : <Send aria-hidden />}
           {pending ? "보내는 중…" : isNew ? "피드백 보내기" : isStaff ? "답변 보내기" : "추가 의견 보내기"}
         </Button>

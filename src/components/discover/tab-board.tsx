@@ -1,102 +1,49 @@
 import type { ReactNode } from "react";
-import { CoverCard } from "@/components/home/home-sections";
+import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
+import { ChipRow } from "@/components/ui/chip";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { cn } from "@/lib/utils";
 
-/** 탭 머리: 제목·설명, 오른쪽 위 보조 버튼(랭킹 기준 등), 아래 필터 묶음 */
-export function TabHeader({
-  title,
-  description,
-  aside,
-  children,
-}: {
-  title: string;
-  description?: ReactNode;
-  aside?: ReactNode;
-  /** 필터 묶음 (FilterChips variant="segmented") */
-  children?: ReactNode;
-}) {
+/**
+ * 탭 바로 아래 고르기 한 줄. 넘치면 옆으로 넘긴다.
+ * 탭 이름과 다른 화면(카테고리·태그 하나)만 title을 보이고, 나머지는 화면 읽기용으로만 둔다.
+ * note는 순위 기준처럼 목록을 읽는 데 꼭 필요한 한 줄이다.
+ */
+export function FilterRow({ title, showTitle, note, children }: { title: string; showTitle?: boolean; note?: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 lg:gap-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl font-bold tracking-tight lg:text-[26px]">{title}</h1>
-          {description && <p className="text-xs leading-relaxed text-muted-foreground lg:text-sm">{description}</p>}
-        </div>
-        {aside && <div className="shrink-0">{aside}</div>}
-      </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    <div className="flex flex-col lg:flex-row lg:items-center lg:gap-3">
+      {!showTitle && <h1 className="sr-only">{title}</h1>}
+      <ChipRow label="작품 고르기" className="items-center lg:min-w-0 lg:shrink">
+        {showTitle && <h1 className="mr-1 max-w-[45vw] shrink-0 truncate text-title font-bold">{title}</h1>}
+        {children}
+      </ChipRow>
+      {note && <p className="pt-0.5 text-sub whitespace-nowrap text-subtle lg:shrink-0 lg:pt-0">{note}</p>}
     </div>
   );
 }
 
-/** 서버의 기간·정렬 결과를 순서 그대로 표시한다. */
-export function RankBoard({ items, metric = "chats" }: { items: CharacterCardData[]; metric?: "likes" | "chats" }) {
+/** 표지 격자. ranked는 서버가 정한 순서대로 순위를, liked는 표지 위 관심 토글을 붙인다 */
+export function CoverGrid({ items, liked, ranked }: { items: CharacterCardData[]; liked?: boolean; ranked?: boolean }) {
   return (
     <div className="poster-grid">
       {items.map((c, i) => (
-        <CoverCard key={c.id} c={c} rank={i + 1} likes={metric === "likes" ? c.likeCount : undefined} priority={i < 2} />
+        <CharacterCard key={c.id} c={c} liked={liked} rank={ranked ? i + 1 : undefined} priority={i < 2} />
       ))}
     </div>
   );
 }
 
-/**
- * 순위 없는 목록: 표지 격자. 넓은 화면은 한 줄에 여섯 장 (홈 표지 줄과 같은 크기).
- * 제작자 프로필은 showCreator를 끄고, 관심 캐릭터 화면은 liked로 표지 위 좋아요 토글을 띄운다.
- */
-export function CoverGrid({ items, showCreator, liked }: { items: CharacterCardData[]; showCreator?: boolean; liked?: boolean }) {
+/** 표지 격자 자리. row는 고르기 한 줄까지 함께 잡는다 */
+export function CoverGridSkeleton({ row = false, count = 12 }: { row?: boolean; count?: number }) {
   return (
-    <div className="poster-grid">
-      {items.map((c) => (
-        <CoverCard key={c.id} c={c} showCreator={showCreator} liked={liked} />
-      ))}
-    </div>
-  );
-}
-
-// ── 불러오는 동안 ───────────────────────────────────────────────────────
-
-const PULSE = "animate-pulse rounded bg-muted";
-
-function HeaderSkeleton({ filters = 2 }: { filters?: number }) {
-  return (
-    <div className="flex flex-col gap-3 lg:gap-4">
-      <div className="flex flex-col gap-2">
-        <div className={cn(PULSE, "h-6 w-28 lg:h-8")} />
-        <div className={cn(PULSE, "h-3.5 w-64 max-w-full")} />
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {Array.from({ length: filters }, (_, i) => (
-          <div key={i} className={cn(PULSE, "h-9 rounded-full", i === 1 ? "w-64" : "w-52")} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function RankBoardSkeleton({ header = true }: { header?: boolean }) {
-  return (
-    <div className="flex flex-col gap-6 lg:gap-8">
-      {header && <HeaderSkeleton />}
-      <CoverGridSkeleton />
-    </div>
-  );
-}
-
-/** 표지 격자 자리 */
-export function CoverGridSkeleton({ header = false, count = 12 }: { header?: boolean; count?: number }) {
-  return (
-    <div className="flex flex-col gap-6 lg:gap-8">
-      {header && <HeaderSkeleton filters={1} />}
+    <div className="flex flex-col gap-2">
+      {row && (
+        <div className="flex h-11 items-center gap-2">
+          {["w-22", "w-24", "w-26"].map(width => <div key={width} className={cn("h-9 animate-pulse rounded-full bg-muted", width)} />)}
+        </div>
+      )}
       <div className="poster-grid">
-        {Array.from({ length: count }, (_, i) => (
-          <div key={i} className="flex flex-col gap-2.5">
-            <div className={cn(PULSE, "aspect-[3/4] rounded-[var(--poster-radius)]")} />
-            <div className={cn(PULSE, "h-4 w-3/4")} />
-            <div className={cn(PULSE, "h-3 w-full")} />
-          </div>
-        ))}
+        {Array.from({ length: count }, (_, i) => <CharacterCardSkeleton key={i} />)}
       </div>
     </div>
   );

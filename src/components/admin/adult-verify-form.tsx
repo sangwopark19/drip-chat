@@ -52,7 +52,7 @@ export function AdultVerifyForm() {
             className="h-9 rounded-xl px-3"
           />
         </div>
-        <Button type="submit" variant="outline" disabled={pending} className="h-9 rounded-xl px-3.5">
+        <Button type="submit" variant="outline" disabled={pending} className="h-9 px-3.5">
           {pending ? <Loader2 className="animate-spin" /> : <ShieldOff />}
           인증 해제
         </Button>

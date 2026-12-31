@@ -37,12 +37,12 @@ export function PinnedTagForm({ current }: { current: string | null }) {
         className="h-9 min-w-0 flex-1 rounded-xl"
         aria-label="고정할 태그 이름"
       />
-      <Button type="submit" disabled={pending} className="h-9 rounded-xl px-3.5">
+      <Button type="submit" disabled={pending} className="h-9 px-3.5">
         {pending ? <Loader2 className="animate-spin" /> : <Pin />}
         고정
       </Button>
       {current && (
-        <Button type="button" variant="outline" disabled={pending} className="h-9 rounded-xl px-3.5" onClick={() => save("", "고정 탭을 없앴어요")}>
+        <Button type="button" variant="outline" disabled={pending} className="h-9 px-3.5" onClick={() => save("", "고정 탭을 없앴어요")}>
           <PinOff />
           해제
         </Button>

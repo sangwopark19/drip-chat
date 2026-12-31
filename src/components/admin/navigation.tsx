@@ -92,7 +92,7 @@ export function SearchBox({ action, q, placeholder, hidden = {} }: {
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input key={q} name="q" defaultValue={q} placeholder={placeholder} className="h-9 w-full rounded-xl pl-9" />
       </div>
-      <Button type="submit" variant="outline" disabled={pending} className="h-9 rounded-xl px-3.5">
+      <Button type="submit" variant="outline" disabled={pending} className="h-9 px-3.5">
         {pending ? "검색 중…" : "검색"}
       </Button>
     </form>

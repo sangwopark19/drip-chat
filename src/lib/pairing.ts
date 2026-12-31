@@ -33,6 +33,9 @@ export const PAIRING_FILTER_OPTIONS: { value: PairingFilter; label: string; hint
   { value: "gl", label: "GL", hint: "여자와 여자의 이야기를 먼저 보여 드려요" },
 ];
 
+/** 공개작이 이보다 적은 관계는 홈 칩과 탐색 탭에 두지 않는다. 고르자마자 화면이 비지 않게 한다 */
+export const PAIRING_CHIP_MIN = 4;
+
 /** 홈 추천 관계 장르 쿠키 (all | bl | hl | gl). 계정 설정보다 앞선다 */
 export const PAIRING_COOKIE = "drip_pairing";
 
@@ -79,11 +82,6 @@ export function pairingFilterOf(value: string | null | undefined): PairingFilter
 /** 홈·랜덤의 추천 관계 장르: 쿠키에 고른 값이 있으면 그것, 없으면 계정 설정 */
 export function resolvePairingFilter(cookieValue: string | undefined, preferred: string | undefined): PairingFilter {
   return isPairingFilter(cookieValue) ? cookieValue : pairingFilterOf(preferred);
-}
-
-/** 쿠키의 '전체'는 직접 선택한 값이다. 쿠키가 없어도 계정에 특정 장르를 설정했다면 다시 묻지 않는다. */
-export function shouldAskPairing(cookieValue: string | undefined, preferred: string | undefined): boolean {
-  return !isPairingFilter(cookieValue) && pairingFilterOf(preferred) === "all";
 }
 
 /** 이 필터에 보일 캐릭터 관계 장르. all이면 거르지 않는다(null) */

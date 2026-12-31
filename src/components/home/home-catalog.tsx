@@ -2,153 +2,37 @@
 
 import { useSearchParams } from "next/navigation";
 import NextLink from "next/link";
-import { IntentLink as Link } from "@/components/layout/intent-link";
-import { ChevronDown, ChevronRight, MessageCircle } from "lucide-react";
-import { PosterSummary } from "./poster-summary";
-import { PosterImage } from "@/components/character/poster-image";
-import { CardLikeToggle } from "@/components/discover/card-like-toggle";
-import { TabScroller } from "@/components/layout/tab-scroller";
-import { compactNumber } from "@/lib/format";
-import type { HomeFeed, HomePoster } from "./first-shelves";
+import { CharacterCard, type CardWork } from "@/components/character/character-card";
+import { Button } from "@/components/ui/button";
 import { HOME_PAGE_SIZE } from "@/lib/discover";
 
-function Work({ work, rank, label, liked, priority, related }: {
-  work: HomePoster;
-  rank?: number;
-  label?: string;
-  liked?: boolean;
-  priority: boolean;
-  related?: HomePoster[];
-}) {
-  return (
-    <article className="relative min-w-0">
-      <Link href={`/character/${work.id}`} data-poster="" aria-label={`${work.name} · ${work.creatorName}`}
-        className="group block rounded-xl">
-        <PosterSummary web title={work.name} rank={rank} blurb={work.blurb}>
-          <PosterImage src={work.imageUrl} priority={priority} />
-          {work.isAdult && <span aria-label="19세 이상" className="absolute left-2 top-2 rounded bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">19</span>}
-          {work.count !== null && (
-            <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-xs font-semibold text-white">
-              <MessageCircle aria-hidden className="size-3.5" /><span className="sr-only">대화</span>{compactNumber(work.count)}
-            </span>
-          )}
-        </PosterSummary>
-      </Link>
-      {work.tags.length > 0 && (
-        <div className="mt-1 flex h-8 items-center gap-1" aria-label="작품 태그">
-          {work.tags.map(tag => (
-            <Link key={tag} rel="nofollow" href={`/tags/${encodeURIComponent(tag)}`}
-              className="group inline-flex h-8 min-w-0 items-center focus-visible:-outline-offset-2 max-sm:[&:nth-child(n+3)]:hidden">
-              <span className="truncate rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground/80 group-hover:text-primary">#{tag}</span>
-            </Link>
-          ))}
-        </div>
-      )}
-      <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium leading-5 text-muted-foreground lg:text-[13px]">
-        <span className="max-w-[56%] truncate">{work.creatorName}</span>
-        {label && <><span aria-hidden>·</span><span className="truncate text-primary">{label}</span></>}
-      </p>
-      {related?.map(other => (
-        <Link key={other.id} href={`/character/${other.id}`}
-          className="mt-2 flex min-h-11 items-center justify-between gap-1 border-t py-2 text-sm font-semibold hover:text-primary">
-          <span className="line-clamp-2 break-all">
-            {other.isAdult && <span className="mr-1 rounded bg-red-700 px-1 text-xs text-white">19</span>}
-            {other.name}
-          </span>
-          <ChevronRight aria-hidden className="size-4 shrink-0" />
-        </Link>
-      ))}
-      {liked && <CardLikeToggle characterId={work.id} name={work.name} initialLiked className="absolute top-1 right-1" />}
-    </article>
-  );
-}
-
-/**
- * 서버가 승인한 목록의 키만 고른다. 상세에서 돌아올 때도 보던 탭과 더보기 범위를 유지한다.
- * covers는 필터 ID별 성인 작품 표지 줄이고 전체는 빈 문자열이다.
- */
-export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; controls: React.ReactNode; covers: Record<string, React.ReactNode> }) {
+/** 홈의 '모든 작품' 격자. 더보기 범위를 주소에 남겨 상세에서 돌아올 때도 보던 데까지 유지한다. */
+export function HomeCatalog({ works, firstCount }: { works: CardWork[]; firstCount: number }) {
   const query = useSearchParams();
-  const { filters, works, source } = feed;
-  const selected = filters.find(f => f.id === query.get("shelf")) ?? (feed.ids.length ? undefined : filters[0]);
-  const allCovers = query.get("covers") === "all";
-  const grouped = allCovers ? undefined : selected?.grouped;
-  const collection = grouped ?? selected ?? feed;
-  const { ids } = collection;
-  const firstPage = collection.firstCount;
   const page = Number(query.get("more"));
-  const pages = Number.isSafeInteger(page) && page > 0 ? Math.min(page, ids.length) : 0;
-  const limit = firstPage + pages * HOME_PAGE_SIZE;
-
-  // JS가 준비되기 전에도 같은 목록을 열 수 있게 실제 주소를 둔다.
-  // 준비된 뒤에는 내려받은 목록 안에서만 바꿔 추가 서버 요청을 막는다.
-  function shelfLink(id?: string, more = 0, showAll = false) {
-    const params = new URLSearchParams(query);
-    if (id) params.set("shelf", id);
-    else params.delete("shelf");
-    if (more) params.set("more", String(more));
-    else params.delete("more");
-    if (showAll) params.set("covers", "all");
-    else params.delete("covers");
-    const href = params.size ? "/?" + params : "/";
-    return {
-      href, prefetch: false, rel: "nofollow",
-      onNavigate(event: { preventDefault(): void }) {
-        event.preventDefault();
-        window.history.replaceState(null, "", href + window.location.hash);
-      },
-    };
-  }
-  const choices = feed.ids.length ? [{ id: "", title: "전체" }, ...filters] : filters;
-  const active = selected?.id ?? "";
-  const trio = (grouped || selected?.kind === "contest" || selected?.kind === "boost") && Math.min(limit, ids.length) === 3;
+  const pages = Number.isSafeInteger(page) && page > 0 ? Math.min(page, works.length) : 0;
+  const limit = Math.min(works.length, firstCount + pages * HOME_PAGE_SIZE);
+  const params = new URLSearchParams(query);
+  params.set("more", String(pages + 1));
+  const href = "/?" + params;
   return (
     <>
-      <div className="my-2 flex min-w-0 items-center gap-2 lg:my-3">
-        <TabScroller active={active} className="min-w-0 flex-1">
-          <nav aria-label="홈 작품 필터" className="flex w-max gap-2">
-            {choices.map(({ id, title }) => (
-              <NextLink key={id} {...shelfLink(id)} aria-current={active === id ? "page" : undefined}
-                className="group flex h-11 shrink-0 items-center rounded-full">
-                <span className="flex h-[38px] items-center rounded-full border border-border px-3 text-sm font-semibold text-muted-foreground group-hover:border-foreground/50 group-aria-[current=page]:border-foreground group-aria-[current=page]:bg-foreground group-aria-[current=page]:text-background">
-                  {title}
-                </span>
-              </NextLink>
-            ))}
-          </nav>
-        </TabScroller>
-        <div className="hidden lg:flex">{controls}</div>
+      <p className="sr-only" aria-live="polite">작품 {limit}편 표시</p>
+      <div className="poster-grid">
+        {works.slice(0, limit).map(work => <CharacterCard key={work.id} c={work} />)}
       </div>
-      {selected?.description && <p className="mb-3 text-sm text-muted-foreground">{selected.description}</p>}
-      {selected?.grouped && (
-        <div className="mb-2 flex items-center justify-between gap-3 text-[13px] text-muted-foreground lg:text-sm">
-          <span>{grouped ? "제작자별 최신작을 먼저 보여드려요" : "모든 작품의 표지를 보여드려요"}</span>
-          <NextLink {...shelfLink(selected.id, 0, !!grouped)} className="min-h-11 shrink-0 font-semibold text-primary">
-            {grouped ? "전체 표지 보기" : "제작자별 보기"}
+      {limit < works.length && (
+        <Button asChild variant="outline" size="lg" className="mt-6 self-center">
+          {/* JS가 준비되기 전에도 같은 목록을 열 수 있게 실제 주소를 둔다. 준비된 뒤에는 내려받은 목록 안에서만 늘려 서버 요청을 막는다. */}
+          <NextLink href={href} prefetch={false} rel="nofollow"
+            onNavigate={event => {
+              event.preventDefault();
+              window.history.replaceState(null, "", href + window.location.hash);
+            }}>
+            작품 더보기
           </NextLink>
-        </div>
+        </Button>
       )}
-      <p className="sr-only" aria-live="polite">{selected?.title ?? "전체"} {ids.length ? `작품 ${Math.min(limit, ids.length)}편 표시` : "성인 작품 표지 표시"}</p>
-      <section aria-label={selected?.title ?? "전체 작품"} className={`grid grid-cols-2 gap-x-2.5 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:gap-y-7 ${trio ? "" : "lg:grid-cols-4"}`}>
-        {covers[active]}
-        {ids.slice(0, limit).map((id, i) => (
-          <Work key={id} work={works.get(id)!} rank={selected?.ranked ? i + 1 : undefined} liked={selected?.liked}
-            related={grouped?.related.get(id)?.map(other => works.get(other)!)}
-            label={selected ? undefined : source.get(id)} priority={i < 2} />
-        ))}
-      </section>
-      <div className="mt-6 flex justify-center">
-        {limit < ids.length ? (
-          <NextLink {...shelfLink(selected?.id, pages + 1, allCovers)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-5 text-sm font-semibold hover:bg-muted">
-            {limit ? "작품 더보기" : "작품 보기"} <ChevronDown aria-hidden className="size-4" />
-          </NextLink>
-        ) : selected?.href && ids.length ? (
-          <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-primary" href={selected.href}>
-            {selected.title} 전체보기 <ChevronRight aria-hidden className="size-4" />
-          </Link>
-        ) : null}
-      </div>
     </>
   );
 }

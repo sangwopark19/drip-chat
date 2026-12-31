@@ -21,7 +21,7 @@ export default function PolicyIndexPage() {
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-sm font-semibold">{p.title}</span>
                 <span className="text-xs leading-relaxed text-muted-foreground">{p.summary}</span>
-                <span className="text-[11px] text-muted-foreground/80">시행일 {effectiveDateLabel(p.effectiveDate)}</span>
+                <span className="text-xs text-subtle">시행일 {effectiveDateLabel(p.effectiveDate)}</span>
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" />
             </Link>

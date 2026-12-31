@@ -131,7 +131,7 @@ export function VerificationRequest({ email, coupon, gift }: { email: string; co
       <Button
         type="button"
         variant={forCoupon ? "default" : "outline"}
-        className={forCoupon ? "h-11 rounded-xl font-semibold" : "h-9 w-fit rounded-xl"}
+        className={forCoupon ? "h-11 font-semibold" : "h-9 w-fit"}
         onClick={send}
         data-track={forCoupon ? "coupon_verify" : undefined}
         disabled={disabled}
@@ -140,7 +140,7 @@ export function VerificationRequest({ email, coupon, gift }: { email: string; co
         {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : sent ? "인증 메일 다시 보내기" : "인증 메일 보내기"}
       </Button>
       {sent && forCoupon && (
-        <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => router.refresh()}>
+        <Button type="button" variant="outline" className="h-11" onClick={() => router.refresh()}>
           다른 창에서 인증했다면 다시 확인
         </Button>
       )}
@@ -233,7 +233,7 @@ export function ChangePasswordForm() {
         다른 기기에서 모두 로그아웃
       </label>
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending} className="h-9 rounded-xl px-4">
+        <Button type="submit" disabled={pending} className="h-9 px-4">
           {pending && <Loader2 className="size-4 animate-spin" />}
           비밀번호 변경
         </Button>
@@ -261,7 +261,7 @@ export function SetPasswordByEmail({ email, devMailNotice }: { email: string; de
       <p className="text-sm leading-relaxed text-muted-foreground">
         소셜 계정으로 가입해 아직 비밀번호가 없어요. 메일로 받은 링크에서 비밀번호를 만들면 이메일로도 로그인할 수 있어요.
       </p>
-      <Button type="button" variant="outline" className="h-9 w-fit rounded-xl" onClick={send} disabled={pending || cooldown > 0}>
+      <Button type="button" variant="outline" className="h-9 w-fit" onClick={send} disabled={pending || cooldown > 0}>
         {pending && <Loader2 className="size-4 animate-spin" />}
         {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : "비밀번호 설정 메일 받기"}
       </Button>
@@ -296,7 +296,7 @@ export function SignOutEverywhere() {
       </p>
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button type="button" variant="outline" className="h-9 w-fit shrink-0 rounded-xl" disabled={pending}>
+          <Button type="button" variant="outline" className="h-9 w-fit shrink-0" disabled={pending}>
             {pending ? <Loader2 className="size-4 animate-spin" /> : <LogOut />}
             모든 기기에서 로그아웃
           </Button>

@@ -36,7 +36,7 @@ async function SectionList() {
         <HomeSectionEditor
           categories={categories}
           trigger={
-            <Button className="h-9 rounded-xl px-3.5">
+            <Button className="h-9 px-3.5">
               <Plus /> 섹션 추가
             </Button>
           }

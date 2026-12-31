@@ -2,14 +2,13 @@ import type { ReactNode } from "react";
 import { ProgressLink as Link } from "@/components/layout/intent-link";
 import { ChevronLeft } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 
 /** 설정 항목의 공통 바탕. 경고 영역은 별도 테두리로 구분한다. */
 export const SETTINGS_CARD = "border border-border/70 bg-card";
 
-/** 설정 화면 바깥 틀(명조 변수 + 폭). 세이프티 필터 스켈레톤처럼 SettingsPage 밖에서도 같은 폭을 쓴다 */
-export const SETTINGS_FRAME = cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6");
+/** 설정 화면 바깥 틀. 세이프티 필터 스켈레톤처럼 SettingsPage 밖에서도 같은 폭을 쓴다 */
+export const SETTINGS_FRAME = "mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6";
 
 /** 설정 하위 화면 공통 틀: 뒤로 가기 + 제목 + 설명. (동기 컴포넌트, 데이터는 children의 Suspense 안에서 읽는다) */
 export function SettingsPage({

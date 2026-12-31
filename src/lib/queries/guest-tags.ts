@@ -1,5 +1,6 @@
 import "server-only";
 import { createMemo, oneAtATime } from "@/lib/dev-notes/memo";
+import { tagKey } from "@/lib/discover";
 import { explorerTags, listCharacters, type CharacterCardData, type CharacterSort } from "@/lib/queries/characters";
 
 /*
@@ -42,7 +43,8 @@ export async function guestTags(): Promise<GuestTags> {
 
 /** listCharacters({ viewer: null, tagsAll, sort, limit })와 같은 결과. works는 대화순으로 읽은 전체 공개 작품이다. */
 export function pickByTags(works: CharacterCardData[], tagsAll: string[], sort: CharacterSort, limit: number) {
-  const items = works.filter((c) => tagsAll.every((t) => c.tags.includes(t)));
+  const keys = tagsAll.map(tagKey);
+  const items = works.filter((c) => keys.every((key) => c.tags.some((t) => tagKey(t) === key)));
   if (sort === "likes") items.sort((a, b) => b.likeCount - a.likeCount || b.chatCount - a.chatCount);
   // Postgres의 desc처럼 공개 시각이 없는 작품이 앞에 온다.
   else if (sort === "new") items.sort((a, b) => (b.publishedAt?.getTime() ?? Infinity) - (a.publishedAt?.getTime() ?? Infinity) || 0);

@@ -125,25 +125,25 @@ export function Pager({ page, hasNext, href }: { page: number; hasNext: boolean;
   return (
     <div className="flex items-center justify-center gap-2">
       {page > 1 ? (
-        <Button asChild variant="outline" size="sm" className="rounded-lg">
+        <Button asChild variant="outline" size="sm">
           <Link prefetch={false} href={href(page - 1)}>
             <ChevronLeft /> 이전
           </Link>
         </Button>
       ) : (
-        <Button variant="outline" size="sm" className="rounded-lg" disabled>
+        <Button variant="outline" size="sm" disabled>
           <ChevronLeft /> 이전
         </Button>
       )}
       <span className="min-w-12 text-center text-sm tabular-nums text-muted-foreground">{page}쪽</span>
       {hasNext ? (
-        <Button asChild variant="outline" size="sm" className="rounded-lg">
+        <Button asChild variant="outline" size="sm">
           <Link prefetch={false} href={href(page + 1)}>
             다음 <ChevronRight />
           </Link>
         </Button>
       ) : (
-        <Button variant="outline" size="sm" className="rounded-lg" disabled>
+        <Button variant="outline" size="sm" disabled>
           다음 <ChevronRight />
         </Button>
       )}

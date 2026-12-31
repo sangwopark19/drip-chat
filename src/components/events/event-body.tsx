@@ -64,7 +64,7 @@ export function EventBody({ event, now, reward, priority, gift }: {
       {eventPhase(event, now) !== "ended" && actions.length > 0 && (
         <div className="flex flex-col gap-2">
           {actions.map((a, i) => gift && a.href === gift.actionHref ? null : (
-            <Button key={i} asChild variant={a.primary ? "default" : "outline"} className={cn("h-11 rounded-xl font-semibold", a.primary && "bg-brand text-white")}>
+            <Button key={i} asChild variant={a.primary ? "default" : "outline"} className={cn("h-11 font-semibold", a.primary && "bg-primary text-primary-foreground")}>
               <Link href={a.href} data-track={gift && a.href.startsWith("/tags/") ? "ad_gift_exhibit" : undefined}>{a.label}</Link>
             </Button>
           ))}

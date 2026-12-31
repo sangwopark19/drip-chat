@@ -33,11 +33,11 @@ export function WithdrawalActions() {
 
   return (
     <div className="flex flex-col gap-2">
-      <Button type="button" onClick={restore} disabled={pending} className="h-11 rounded-xl">
+      <Button type="button" onClick={restore} disabled={pending} className="h-11">
         {pending && <Loader2 className="size-4 animate-spin" />}
         탈퇴 철회하고 계속 이용하기
       </Button>
-      <Button type="button" variant="ghost" onClick={signOut} disabled={pending} className="h-10 rounded-xl text-muted-foreground">
+      <Button type="button" variant="ghost" onClick={signOut} disabled={pending} className="h-10 text-muted-foreground">
         로그아웃
       </Button>
     </div>

@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
-import { SearchSection } from "@/components/discover/search-section";
+import { CHIP_BOX, ChipPill, ChipRow } from "@/components/ui/chip";
 
 const STORAGE_KEY = "drip.recentSearches";
 const MAX_RECENT = 10;
@@ -55,48 +55,25 @@ export function RememberSearch({ query }: { query: string }) {
   return null;
 }
 
-/** 최근 검색어 (이 기기에만 저장). 검색 화면 묶음 모양(SearchSection)에 흰 테두리 칩으로 보여 준다 */
+/** 최근 검색어 (이 기기에만 저장). 기록이 있을 때만 검색창 아래 한 줄로 보인다 */
 export function RecentSearches() {
-  const raw = useSyncExternalStore(subscribe, readRaw, () => null);
-  const list = raw === null ? [] : parse(raw);
-
+  const raw = useSyncExternalStore(subscribe, readRaw, () => "");
+  const list = parse(raw);
+  if (!list.length) return null;
   return (
-    <SearchSection
-      title="최근 검색어"
-      aside={
-        list.length > 0 && (
-          <button type="button" onClick={() => write([])} className="shrink-0 text-xs text-muted-foreground hover:text-foreground lg:text-sm">
-            전체 삭제
+    <ChipRow label="최근 검색어" className="mt-1">
+      {list.map((q) => (
+        <span key={q} className="relative flex shrink-0 items-center">
+          <Link href={`/search?q=${encodeURIComponent(q)}`} prefetch={false} className={CHIP_BOX}>
+            <ChipPill className="pr-10"><span className="max-w-40 truncate">{q}</span></ChipPill>
+          </Link>
+          <button type="button" onClick={() => write(parse(readRaw()).filter((v) => v !== q))} aria-label={`${q} 삭제`}
+            className="absolute right-0 grid size-11 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:-outline-offset-4">
+            <X aria-hidden className="size-3.5" />
           </button>
-        )
-      }
-    >
-      {raw === null ? (
-        <div className="h-9" />
-      ) : list.length === 0 ? (
-        <p className="text-sm text-muted-foreground/80">최근 검색한 기록이 없어요.</p>
-      ) : (
-        <ul className="flex flex-wrap gap-2">
-          {list.map((q) => (
-            <li
-              key={q}
-              className="flex items-center rounded-full border border-border/70 bg-card pl-3.5 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition hover:border-border"
-            >
-              <Link href={`/search?q=${encodeURIComponent(q)}`} prefetch={false} className="max-w-40 truncate py-1.5 hover:text-primary">
-                {q}
-              </Link>
-              <button
-                type="button"
-                onClick={() => write(parse(readRaw()).filter((v) => v !== q))}
-                aria-label={`${q} 삭제`}
-                className="ml-0.5 flex size-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </SearchSection>
+        </span>
+      ))}
+      <button type="button" onClick={() => write([])} className="min-h-11 shrink-0 px-2 text-sub text-subtle hover:text-foreground">모두 지우기</button>
+    </ChipRow>
   );
 }

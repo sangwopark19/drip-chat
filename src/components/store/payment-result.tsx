@@ -7,10 +7,9 @@ import { ReturnToRoom } from "./return-to-room";
 import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 
-/** 결제 결과 카드 (성공·실패·카드 등록 공용). 상점과 같은 흰 카드에 제목만 명조로 둔다. */
+/** 결제 결과 카드 (성공·실패·카드 등록 공용). 상점과 같은 카드에 둔다. */
 export function PaymentResult({
   ok,
   title,
@@ -27,17 +26,17 @@ export function PaymentResult({
 }) {
   const Icon = ok ? CheckCircle2 : XCircle;
   return (
-    <section className={cn(homeSerif.variable, "flex flex-col items-center gap-5 rounded-3xl p-6 text-center sm:p-8", CARD)}>
+    <section className={cn("flex flex-col items-center gap-5 rounded-3xl p-6 text-center sm:p-8", CARD)}>
       <span
         className={cn(
           "flex size-14 items-center justify-center rounded-full",
-          ok ? "bg-brand text-white shadow-lg shadow-primary/25" : "bg-rose-500/15 text-rose-400",
+          ok ? "bg-primary text-primary-foreground shadow-lg shadow-primary/25" : "bg-rose-500/15 text-rose-400",
         )}
       >
         <Icon className="size-7" />
       </span>
       <div className="flex flex-col gap-1.5">
-        <h1 className="font-serif text-xl font-bold tracking-tight">{title}</h1>
+        <h1 className="text-xl font-bold tracking-tight">{title}</h1>
         {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       {children}
@@ -50,7 +49,7 @@ export function PaymentResult({
             asChild
             variant={a.primary ? "default" : "outline"}
             // 세로로 쌓일 때 flex-1(기준 0)이면 높이가 글자만큼 줄어들어, 가로로 놓일 때만 너비를 나눈다.
-            className={cn("h-11 rounded-xl font-semibold sm:flex-1", a.primary && "bg-brand text-white")}
+            className={cn("h-11 font-semibold sm:flex-1", a.primary && "bg-primary text-primary-foreground")}
           >
             {a.back ? <StoreReturnLink fallback={{ href: a.href, label: a.label }} /> : <Link href={a.href}>{a.label}</Link>}
           </Button>

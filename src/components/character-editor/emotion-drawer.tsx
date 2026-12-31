@@ -124,7 +124,7 @@ function EmotionPicker({ value, used, onDone }: { value: string; used: string[];
           type="button"
           onClick={() => onDone(selected)}
           disabled={!selected}
-          className="bg-brand h-11 w-full font-semibold text-white hover:brightness-110"
+          className="bg-primary h-11 w-full font-semibold text-primary-foreground hover:bg-primary/90"
         >
           완료
         </Button>

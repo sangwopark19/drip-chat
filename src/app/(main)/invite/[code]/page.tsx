@@ -47,7 +47,7 @@ async function InviteContent({ params }: { params: PageProps<"/invite/[code]">["
           <h1 className="text-lg font-bold">초대 코드를 찾을 수 없어요</h1>
           <p className="text-sm text-muted-foreground">링크가 잘못됐거나 더 이상 쓸 수 없는 코드예요.</p>
         </div>
-        <Button asChild className="bg-brand h-10 w-full rounded-xl font-semibold text-white">
+        <Button asChild className="h-10 w-full font-semibold">
           <Link href="/">{APP_NAME} 둘러보기</Link>
         </Button>
       </section>
@@ -64,7 +64,7 @@ async function InviteContent({ params }: { params: PageProps<"/invite/[code]">["
       {!self && <SaveReferralCode code={code} />}
       <Avatar className="size-20 ring-4 ring-primary/25">
         <AvatarImage src={referrer.image ?? undefined} alt="" />
-        <AvatarFallback className="bg-brand text-2xl font-bold text-white">{referrer.name.slice(0, 1)}</AvatarFallback>
+        <AvatarFallback className="bg-muted text-2xl font-bold text-muted-foreground">{referrer.name.slice(0, 1)}</AvatarFallback>
       </Avatar>
       <div className="flex flex-col gap-1.5">
         <h1 className="text-lg font-bold">
@@ -77,7 +77,7 @@ async function InviteContent({ params }: { params: PageProps<"/invite/[code]">["
         </p>
       </div>
 
-      <div className="bg-brand flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-white">
+      <div className="bg-primary flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-primary-foreground">
         <span className="flex items-center gap-1.5 text-sm font-medium">
           <Gift className="size-4" />
           초대 코드
@@ -104,15 +104,15 @@ async function InviteContent({ params }: { params: PageProps<"/invite/[code]">["
 
       <div className="flex w-full flex-col gap-2">
         {viewer ? (
-          <Button asChild className="bg-brand h-11 rounded-xl font-semibold text-white">
+          <Button asChild className="h-11 font-semibold">
             <Link href={REWARDS_PATH}>{self ? "초대 현황 보기" : "리워드 탭에서 코드 등록하기"}</Link>
           </Button>
         ) : (
           <>
-            <Button asChild className="bg-brand h-11 rounded-xl font-semibold text-white">
+            <Button asChild className="h-11 font-semibold">
               <Link href={signupHref}>가입하고 {reward} 받기</Link>
             </Button>
-            <Button asChild variant="outline" className="h-11 rounded-xl font-semibold">
+            <Button asChild variant="outline" className="h-11 font-semibold">
               <Link href={loginHref}>이미 계정이 있어요</Link>
             </Button>
           </>

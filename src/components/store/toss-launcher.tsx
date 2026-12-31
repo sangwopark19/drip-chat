@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics/track";
 import type { PayMethod } from "@/lib/pay-methods";
 import type { TossCheckout } from "@/lib/toss-checkout";
-import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 import { openTossPayment, tossError } from "./toss";
 
@@ -95,9 +94,9 @@ export function TossLauncher({ checkout, method, label, inApp, test, children }:
   }, [state]);
 
   return (
-    <section className={cn(homeSerif.variable, "flex flex-col items-center gap-5 rounded-3xl p-6 text-center sm:p-8", CARD)}>
+    <section className={cn("flex flex-col items-center gap-5 rounded-3xl p-6 text-center sm:p-8", CARD)}>
       <div className="flex flex-col gap-1.5" role="status">
-        <h1 className="font-serif text-xl font-bold tracking-tight">{state === "opening" ? `${label} 결제창을 여는 중이에요` : `${label}로 결제할까요?`}</h1>
+        <h1 className="text-xl font-bold tracking-tight">{state === "opening" ? `${label} 결제창을 여는 중이에요` : `${label}로 결제할까요?`}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           {state === "opening" ? slow ? "결제창이 열리지 않았다면 다시 열거나 취소할 수 있어요." : "결제를 마칠 때까지 이 화면을 닫지 말아 주세요." : "아직 결제되지 않았어요. 결제창을 다시 열거나 취소할 수 있어요."}
         </p>
@@ -112,8 +111,8 @@ export function TossLauncher({ checkout, method, label, inApp, test, children }:
       {state === "opening" && <Loader2 className="size-6 animate-spin text-muted-foreground" aria-hidden />}
       {(state === "idle" || slow) && (
         <div className="flex w-full flex-col gap-2 sm:flex-row-reverse">
-          <Button className="h-12 rounded-xl bg-brand font-semibold text-white sm:flex-1" onClick={() => void open()}>결제창 다시 열기</Button>
-          <Button variant="outline" className="h-12 rounded-xl font-semibold sm:flex-1" onClick={() => leave("PAY_PROCESS_CANCELED")}>결제 취소</Button>
+          <Button className="h-12 font-semibold sm:flex-1" onClick={() => void open()}>결제창 다시 열기</Button>
+          <Button variant="outline" className="h-12 font-semibold sm:flex-1" onClick={() => leave("PAY_PROCESS_CANCELED")}>결제 취소</Button>
         </div>
       )}
     </section>

@@ -1,18 +1,16 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { DiscoverTabs } from "@/components/discover/discover-tabs";
+import { DiscoverPage } from "@/components/discover/discover-tabs";
 import { publicCollectionMetadata } from "@/components/discover/genre-shelf";
 import { pickParams } from "@/lib/discover";
-import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
-import { EmptyState } from "@/components/discover/section";
-import { CoverGrid, CoverGridSkeleton, TabHeader } from "@/components/discover/tab-board";
+import { FilterPanel, FilterPick } from "@/components/discover/filter-chips";
+import { LIST_SORT_OPTIONS, listSort, PAIRING_PICKS } from "@/components/discover/ranking-options";
+import { EmptyWorks } from "@/components/discover/section";
+import { CoverGrid, CoverGridSkeleton, FilterRow } from "@/components/discover/tab-board";
 import { CATEGORY_RENAMES } from "@/lib/category-renames";
-import { homeSerif } from "@/lib/fonts";
-import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { listCategories, listCharacters } from "@/lib/queries/characters";
 import { PUBLIC_ORIGIN } from "@/lib/public-work";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 export async function generateMetadata(props: PageProps<"/category/[id]">) {
   const { id } = await props.params;
@@ -26,15 +24,14 @@ export async function generateMetadata(props: PageProps<"/category/[id]">) {
   return publicCollectionMetadata(title, description, url);
 }
 
-/** 카테고리 하나의 캐릭터. 탐색 탭과 같은 머리·정렬 묶음·표지 격자를 쓴다 */
+/** 카테고리 하나의 작품. 탭에 없는 이름이라 고르기 줄 맨 앞에 보인다 */
 export default function CategoryPage(props: PageProps<"/category/[id]">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
-      <DiscoverTabs />
-      <Suspense fallback={<CoverGridSkeleton header />}>
+    <DiscoverPage>
+      <Suspense fallback={<CoverGridSkeleton row />}>
         <CategoryList params={props.params} searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </DiscoverPage>
   );
 }
 
@@ -48,23 +45,16 @@ async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | 
     if (renamed && renamed !== id) redirect(`/category/${renamed}`);
     notFound();
   }
-  const sort = params.sort === "new" ? "new" : params.sort === "likes" ? "likes" : "popular";
-  const items = await listCharacters({ viewer: await getCurrentUser(), categoryId: id, sort, pairing: params.pairing, limit: 60 });
+  const items = await listCharacters({ viewer: await getCurrentUser(), categoryId: id, sort: listSort(params.sort), pairing: params.pairing, limit: 60 });
   return (
-    <FilterPanel basePath={`/category/${id}`} params={params} className="flex flex-col gap-6 pb-10 lg:gap-8">
-      <TabHeader title={category.name}>
-        <FilterChips
-          label="정렬"
-          name="sort"
-          options={[
-            { value: "popular", label: "대화순" },
-            { value: "likes", label: "좋아요순" },
-            { value: "new", label: "최신순" },
-          ]}
-        />
-        <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
-      </TabHeader>
-      {items.length ? <CoverGrid items={items} /> : <EmptyState title="조건에 맞는 캐릭터가 없어요" />}
+    <FilterPanel basePath={`/category/${id}`} params={params} className="flex flex-col gap-2">
+      <FilterRow title={category.name} showTitle>
+        <FilterPick label="정렬" name="sort" options={LIST_SORT_OPTIONS} />
+        <FilterPick label="관계" name="pairing" options={PAIRING_PICKS} />
+      </FilterRow>
+      {items.length ? <CoverGrid items={items} /> : (
+        <EmptyWorks title="조건에 맞는 작품이 없어요" action={{ href: "/categories", label: "다른 카테고리 보기" }} />
+      )}
     </FilterPanel>
   );
 }

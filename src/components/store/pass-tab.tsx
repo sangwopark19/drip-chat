@@ -5,8 +5,10 @@ import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getOwnedPasses, getPassHistory, type OwnedPass } from "@/lib/queries/wallet";
 import { getCurrentUser } from "@/lib/session";
 import { formatDateTime, formatDuration, won } from "./format";
+import { GuestPurchaseLink } from "./guest-store";
 import { PassHistoryList } from "./pass-history";
 import { PaymentNotice } from "./payment-notice";
+import { PRODUCT_BUTTON, ProductRow } from "./product-row";
 import { ProviderBanner } from "./provider-banner";
 import { PurchaseButton } from "./purchase-dialog";
 import { StoreSection } from "./section";
@@ -19,63 +21,55 @@ const KIND_PERK: Record<PassKind, string> = {
   memory_plus: `세부기억을 켜면 ${MEMORY_CHUNKS_BASE}조각까지 값을 더 내지 않고 쓸 수 있어요.`,
 };
 
-export async function PassTab({ userId }: { userId: string }) {
-  const [owned, history, viewer] = await Promise.all([getOwnedPasses(userId), getPassHistory(userId, 20), getCurrentUser()]);
+/** userId가 없으면 비회원이다. 상품만 보이고 결제 버튼은 로그인으로 이어진다. */
+export async function PassTab({ userId }: { userId: string | null }) {
+  const [owned, history, viewer] = await Promise.all([userId ? getOwnedPasses(userId) : [], userId ? getPassHistory(userId, 20) : [], getCurrentUser()]);
   const provider = paymentProviderFor(viewer);
   const ownedByKind = new Map(owned.map((o) => [o.kind, o]));
   const kinds = Object.keys(PASS_KIND_INFO) as PassKind[];
+  // 강조는 파는 이용권 가운데 하나만: 추천 상품이 있으면 그것, 없으면 첫 상품.
+  const onSale = PASS_PRODUCTS.filter((p) => p.onSale);
+  const recommended = onSale.find((p) => p.highlight) ?? onSale[0];
 
+  const banner = <ProviderBanner provider={provider} test={firstPayTestMode()} />;
   return (
-    <div className="flex flex-col gap-5">
-      <ProviderBanner provider={provider} test={firstPayTestMode()} />
+    <div className="flex flex-col gap-3">
+      {/* 살 수 없을 때만 그 까닭을 상품보다 먼저 알린다. */}
+      {provider === "none" && banner}
 
-      <StoreSection title="보유 이용권">
-        {owned.length === 0 ? (
-          <p className="rounded-2xl bg-muted/50 p-5 text-center text-sm text-muted-foreground">지금 쓰고 있는 이용권이 없어요.</p>
-        ) : (
+      {owned.length > 0 && (
+        <StoreSection title="보유 이용권">
           <ul className="flex flex-col gap-2">
             {owned.map((o) => (
               <OwnedPassRow key={o.kind} pass={o} />
             ))}
           </ul>
-        )}
-      </StoreSection>
+        </StoreSection>
+      )}
 
-      {/* 상품은 충전 탭과 같은 한 줄 카드: 왼쪽에 이용권 이름과 기간, 오른쪽에 결제 금액 버튼. */}
+      {/* 상품은 충전 탭과 같은 한 줄: 왼쪽에 이용권 이름과 기간, 오른쪽에 결제 금액 버튼. */}
       {kinds.map((kind) => {
         const Icon = KIND_ICON[kind];
         const products = PASS_PRODUCTS.filter((p) => p.kind === kind && p.onSale);
         if (products.length === 0) return null;
         const mine = ownedByKind.get(kind);
         return (
-          <section key={kind} aria-labelledby={`pass-${kind}`} className="flex flex-col gap-3">
+          <section key={kind} aria-labelledby={`pass-${kind}`} className="flex flex-col gap-2">
             <div className="flex flex-col gap-1">
-              <h2 id={`pass-${kind}`} className="flex items-center gap-1.5 text-lg font-bold tracking-tight lg:text-xl">
-                <Icon aria-hidden className="size-4 text-primary" />
+              <h2 id={`pass-${kind}`} className="flex items-center gap-1.5 text-title">
+                <Icon aria-hidden className="size-4 text-muted-foreground" />
                 {PASS_KIND_INFO[kind].label}
               </h2>
-              <p className="text-[13px] leading-relaxed text-muted-foreground">{PASS_KIND_INFO[kind].description}</p>
+              <p className="break-keep text-sub text-muted-foreground">{PASS_KIND_INFO[kind].description}</p>
             </div>
-            <ul className="flex flex-col divide-y border-y">
+            <ul className="flex flex-col gap-2">
               {products.map((p) => (
-                <li
-                  key={p.id}
-                  className="flex items-center gap-3 py-4 tabular-nums"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    {p.highlight && (
-                      <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-xs font-bold leading-none text-white">추천</span>
-                    )}
-                    <p className="text-lg font-bold tracking-tight lg:text-xl">{p.name}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {p.days}일 · 하루 약 {won(Math.round(p.price / p.days))}
-                    </p>
-                  </div>
-                  <PurchaseButton
+                <ProductRow key={p.id} recommended={p.id === recommended?.id} action={!userId ? (
+                    <GuestPurchaseLink tab="pass" emphasis={p.id === recommended?.id} className={PRODUCT_BUTTON}>{won(p.price)}</GuestPurchaseLink>
+                  ) : <PurchaseButton
                     provider={provider}
-                    // 상품이 하나뿐이면 그 버튼이 이 칸의 할 일이라 강조한다.
-                    emphasis={p.highlight || products.length === 1}
-                    className="min-w-[6.5rem] shrink-0"
+                    emphasis={p.id === recommended?.id}
+                    className={PRODUCT_BUTTON}
                     item={{
                       kind: "pass",
                       productId: p.id,
@@ -91,19 +85,26 @@ export async function PassTab({ userId }: { userId: string }) {
                     }}
                   >
                     {won(p.price)}
-                  </PurchaseButton>
-                </li>
+                  </PurchaseButton>}>
+                  <p className="text-name">{p.name}</p>
+                  <p className="text-sub text-muted-foreground">
+                    {p.days}일 · 하루 약 {won(Math.round(p.price / p.days))}
+                  </p>
+                </ProductRow>
               ))}
             </ul>
           </section>
         );
       })}
 
+      {provider !== "none" && banner}
       <PaymentNotice />
 
-      <StoreSection title="이용권 이력" description="최근 20건">
-        <PassHistoryList items={history} />
-      </StoreSection>
+      {userId && (
+        <StoreSection title="이용권 이력" description="최근 20건">
+          <PassHistoryList items={history} />
+        </StoreSection>
+      )}
     </div>
   );
 }
@@ -138,7 +139,7 @@ function OwnedPassRow({ pass }: { pass: OwnedPass }) {
             {pass.queued.length > 1 && ` 외 ${pass.queued.length - 1}개`}
           </p>
         )}
-        {pass.queued.length > 0 && <p className="text-[11px] text-muted-foreground">모두 쓰면 {formatDateTime(pass.endsAt)}에 끝나요.</p>}
+        {pass.queued.length > 0 && <p className="text-xs text-muted-foreground">모두 쓰면 {formatDateTime(pass.endsAt)}에 끝나요.</p>}
       </div>
     </li>
   );

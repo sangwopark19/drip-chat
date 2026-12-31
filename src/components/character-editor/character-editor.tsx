@@ -23,7 +23,6 @@ import { CHARACTER_AI_SUMMARY_MAX, EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { currentCrops } from "@/lib/image-crop";
 import { dropStaleFaces } from "@/lib/face-frame";
 import { characterFileUrls } from "@/lib/character-files";
-import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 import {
   changedFields,
@@ -684,11 +683,11 @@ export function CharacterEditor({
 
   if (view === "transfer") {
     return (
-      <div className={cn(homeSerif.variable, "mx-auto w-full max-w-2xl px-4 pb-12 sm:px-6")}>
+      <div className="mx-auto w-full max-w-2xl px-4 pb-12 sm:px-6">
         <HideAppHeader zeroHeight />
         <div className="sticky top-[var(--header-height)] z-20 mb-6 flex items-center gap-2 border-b bg-background py-2">
           <Button type="button" variant="ghost" size="icon" aria-label="뒤로 가기" onClick={() => importDirty ? setLeaveOpen(true) : leave()}><ArrowLeft /></Button>
-          <h1 className="mr-auto font-serif text-lg font-bold sm:text-xl">{CREATION_LABELS.transfer}</h1>
+          <h1 className="mr-auto text-lg font-bold sm:text-xl">{CREATION_LABELS.transfer}</h1>
           <CreationGuide kind="transfer" form={form} />
         </div>
         <div ref={form} className="[&_[data-guide-target]]:ring-2 [&_[data-guide-target]]:ring-primary">
@@ -708,9 +707,8 @@ export function CharacterEditor({
   }
 
   return (
-    // 제목·채팅 테스트 이름은 다른 개편 화면과 같은 명조(font-serif)로 세운다.
     <GenerationGuard draft={draft} request={webEditorRequest}>
-    <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className={cn(homeSerif.variable, "flex flex-1 flex-col gap-0")}>
+    <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className="flex flex-1 flex-col gap-0">
       {/* 1024px 미만에서는 대화방처럼 앱 상단 바를 숨기고 이 머리 하나만 쓴다(바 높이를 0으로 둬 아래 sticky 위치도 맨 위로). */}
       <HideAppHeader zeroHeight />
       {/* 머리: 넓은 화면에서는 앱 상단 바 아래에 붙는다. 휴대폰은 제목 아래 상태 배지, 넓은 화면은 한 줄 */}
@@ -727,22 +725,22 @@ export function CharacterEditor({
             <ArrowLeft className="size-5" />
           </Button>
           <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2.5">
-            <h1 className="max-w-full truncate font-serif text-[17px] font-bold leading-tight tracking-tight sm:text-xl lg:text-[22px]">
+            <h1 className="max-w-full truncate text-[17px] font-bold leading-tight tracking-tight sm:text-xl lg:text-[22px]">
               {published ? (isGame ? "채팅 게임 수정" : "캐릭터 수정") : CREATION_LABELS[isGame ? "game" : "character"]}
             </h1>
             {(statusBadge || dirty || saving) && (
               <div className="flex shrink-0 items-center gap-1">
                 {statusBadge && (
-                  <span className={cn("rounded-full px-2 py-px text-[10px] font-medium sm:py-0.5 sm:text-[11px]", statusBadge.className)}>
+                  <span className={cn("rounded-full px-2 py-px text-xs font-medium sm:py-0.5 sm:text-xs", statusBadge.className)}>
                     {statusBadge.label}
                   </span>
                 )}
                 {published && hasRevision && (
-                  <span className="hidden rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 sm:inline dark:text-sky-400">
+                  <span className="hidden rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-700 sm:inline dark:text-sky-400">
                     수정 초안 있음
                   </span>
                 )}
-                <span role="status" className="text-[11px] font-medium text-primary sm:ml-1 sm:text-xs">
+                <span role="status" className="text-xs font-medium text-primary sm:ml-1 sm:text-xs">
                   {saving ? "저장 중" : dirty ? "저장 전" : ""}
                 </span>
               </div>
@@ -925,7 +923,7 @@ export function CharacterEditor({
             returnTo.current();
             returnTo.current = null;
           }}
-          className={cn(homeSerif.variable, "gap-0 border-none p-0 pt-[env(safe-area-inset-top)] data-[side=bottom]:h-dvh")}
+          className="gap-0 border-none p-0 pt-[env(safe-area-inset-top)] data-[side=bottom]:h-dvh"
         >
           <SheetTitle className="sr-only">공개 미리보기</SheetTitle>
           <PublicPreview draft={draft} selection={selection} userName={viewer.name} meta={previewMeta} category={category} scenarioIndex={previewIndex} onClose={() => setPublicSheet(false)} />
@@ -938,7 +936,7 @@ export function CharacterEditor({
           showCloseButton={false}
           aria-describedby={undefined}
           // 시트 기본값 data-[side=bottom]:h-auto보다 우선하도록 같은 변형으로 높이를 건다 (그냥 h-[88dvh]면 첫 상황이 긴 작품에서 시트가 화면보다 길어져 머리가 가려진다).
-          className={cn(homeSerif.variable, "gap-0 rounded-t-2xl border-none bg-transparent p-0 data-[side=bottom]:h-[88dvh] lg:hidden")}
+          className="gap-0 rounded-t-2xl border-none bg-transparent p-0 data-[side=bottom]:h-[88dvh] lg:hidden"
         >
           <SheetTitle className="sr-only">채팅 테스트</SheetTitle>
           {preview(() => setPreviewOpen(false))}

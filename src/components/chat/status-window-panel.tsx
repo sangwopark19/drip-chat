@@ -186,7 +186,7 @@ export function StatusWindowPanel({
                 const value = gameValue(field.id, values[field.id] ?? "", statusWindow.gameLimits);
                 return open ? (
                   <div key={field.id} className={cn("min-w-0", [...value].length > LONG_VALUE && "col-span-full")}>
-                    <dt className="text-[11px] leading-4 text-muted-foreground">{field.label}</dt>
+                    <dt className="text-xs leading-4 text-muted-foreground">{field.label}</dt>
                     <dd className="break-words text-sm leading-5">{value || <Empty />}</dd>
                   </div>
                 ) : (
@@ -194,7 +194,7 @@ export function StatusWindowPanel({
                     <dt className="inline whitespace-nowrap text-muted-foreground">{field.label}</dt>{" "}
                     <dd className="inline font-medium">{value || <Empty />}</dd>
                     {index < fields.length - 1 && (
-                      <span aria-hidden className="mx-1.5 text-muted-foreground/60">
+                      <span aria-hidden className="mx-1.5 text-subtle">
                         ·
                       </span>
                     )}
@@ -209,7 +209,7 @@ export function StatusWindowPanel({
           onClick={toggle}
           aria-expanded={open}
           aria-controls={listId}
-          className="sticky top-0 flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="sticky top-0 flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-1.5 bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {open ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
           <span className="sr-only">{open ? `${title} 접기` : `${title} 모두 보기`}</span>
@@ -227,7 +227,7 @@ function FieldGrid({ fields, values }: { fields: StatusWindowDisplay["fields"]; 
         const value = values[field.id] ?? "";
         return (
           <div key={field.id} className={cn("min-w-0", [...value].length > LONG_VALUE && "col-span-full")}>
-            <dt className="text-[11px] leading-4 text-muted-foreground">{field.label}</dt>
+            <dt className="text-xs leading-4 text-muted-foreground">{field.label}</dt>
             <dd className="break-words text-sm leading-5">{value || <Empty />}</dd>
           </div>
         );
@@ -242,7 +242,7 @@ function ButtonGroups({ groups, onCommand }: { groups: NonNullable<StatusWindowD
     <div className="flex flex-col gap-2">
       {groups.map((group) => (
         <div key={group.id} role="group" aria-label={group.label || "단축어"} className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {group.label && <span className="mr-0.5 shrink-0 text-[11px] font-semibold text-muted-foreground">{group.label}</span>}
+          {group.label && <span className="mr-0.5 shrink-0 text-xs font-semibold text-muted-foreground">{group.label}</span>}
           {group.commands.map((command) => (
             <button
               key={command.id}

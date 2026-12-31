@@ -72,7 +72,7 @@ export async function checkDeployment(read, expected) {
 export async function checkLayout(sheets) {
   const browser = await chromium.launch({ channel: "chrome", env: { HOME: env.HOME, PATH: env.PATH } });
   try {
-    for (const [width, columns, gap, cardWidth] of [[390, 2, 12, 150], [1440, 6, 16, 185]]) {
+    for (const [width, columns, gap, cardWidth] of [[390, 2, 12, 138], [1440, 6, 16, 185]]) {
       const page = await browser.newPage({ viewport: { width, height: 900 }, offline: true });
       const cards = "<a></a>".repeat(8);
       await page.setContent(`<!doctype html><main class="catalog-width">

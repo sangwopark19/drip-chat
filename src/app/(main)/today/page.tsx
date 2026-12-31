@@ -1,34 +1,27 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import type { Metadata } from "next";
-import { Sparkles } from "lucide-react";
-import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { pickParams } from "@/lib/discover";
-import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
-import { EmptyState } from "@/components/discover/section";
-import { CoverGrid, RankBoard, RankBoardSkeleton, TabHeader } from "@/components/discover/tab-board";
-import { Button } from "@/components/ui/button";
-import { TODAY_NEW_HOURS } from "@/lib/discover";
-import { homeSerif } from "@/lib/fonts";
-import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
-import { NEW_CHARACTER_DAYS, rankCharacters } from "@/lib/queries/characters";
+import { DiscoverPage } from "@/components/discover/discover-tabs";
+import { FilterPanel, FilterPick } from "@/components/discover/filter-chips";
+import { PAIRING_PICKS } from "@/components/discover/ranking-options";
+import { EmptyWorks } from "@/components/discover/section";
+import { CoverGrid, CoverGridSkeleton, FilterRow } from "@/components/discover/tab-board";
+import { pickParams, TODAY_NEW_HOURS } from "@/lib/discover";
+import { rankCharacters } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "오늘 신작" };
 
 /**
- * 오늘 신작: 최근 24시간 안에 공개된 작품을 같은 24시간의 대화량순으로 보여 준다.
- * 신작 랭킹(/new)은 공개 30일 안의 작품을 기간별로, 랭킹(/ranking)은 모든 작품을 기간별로 줄 세운다.
+ * 오늘 신작: 최근 24시간 안에 공개된 작품을 같은 24시간의 대화순으로 보여 준다.
+ * 신작(/new)은 공개 30일 안의 작품을 기간별로, 랭킹(/ranking)은 모든 작품을 기간별로 줄 세운다.
  */
 export default function TodayNewPage(props: PageProps<"/today">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
-      <DiscoverTabs />
-      <Suspense fallback={<RankBoardSkeleton />}>
+    <DiscoverPage>
+      <Suspense fallback={<CoverGridSkeleton row />}>
         <TodayNewList searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </DiscoverPage>
   );
 }
 
@@ -43,35 +36,14 @@ async function TodayNewList({ searchParams }: { searchParams: PageProps<"/today"
     pairing: params.pairing,
     limit: 60,
   });
-
   return (
-    <FilterPanel basePath="/today" params={params} className="flex flex-col gap-6 pb-10 lg:gap-8">
-      <TabHeader title="오늘 신작" description={sort === "new" ? `최근 ${TODAY_NEW_HOURS}시간 안에 공개된 작품을 최신순으로 모았어요` : `최근 ${TODAY_NEW_HOURS}시간 안에 공개된 캐릭터를 같은 기간 대화가 많은 순으로 모았어요`}>
-        <FilterChips
-          label="정렬"
-          name="sort"
-          options={[
-            { value: "chats", label: "대화량순" },
-            { value: "new", label: "최신순" },
-          ]}
-        />
-        <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
-      </TabHeader>
-      {!items.length ? (
-        <EmptyState
-          icon={<Sparkles className="size-5" />}
-          title={`최근 ${TODAY_NEW_HOURS}시간 안에 공개된 캐릭터가 아직 없어요`}
-          description={`공개 ${NEW_CHARACTER_DAYS}일 안의 신작은 신작 랭킹에서 볼 수 있어요.`}
-          action={
-            <Button asChild className="bg-brand mt-1 h-10 rounded-full px-5 text-white">
-              <Link href="/new">신작 랭킹 보기</Link>
-            </Button>
-          }
-        />
-      ) : sort === "chats" ? (
-        <RankBoard items={items} />
-      ) : (
-        <CoverGrid items={items} />
+    <FilterPanel basePath="/today" params={params} className="flex flex-col gap-2">
+      <FilterRow title="오늘 신작" note={`공개 ${TODAY_NEW_HOURS}시간 안 · ${sort === "new" ? "최근 공개순" : "대화순"}`}>
+        <FilterPick label="정렬" name="sort" options={[{ value: "chats", label: "대화순" }, { value: "new", label: "최신순" }]} />
+        <FilterPick label="관계" name="pairing" options={PAIRING_PICKS} />
+      </FilterRow>
+      {items.length ? <CoverGrid items={items} ranked={sort === "chats"} /> : (
+        <EmptyWorks title="오늘 올라온 작품이 아직 없어요" action={{ href: "/new", label: "이번 달 신작 보기" }} />
       )}
     </FilterPanel>
   );

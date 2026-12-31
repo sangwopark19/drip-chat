@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 export type RewardState = "guest" | "open" | "claimed" | "closed" | "upcoming";
 
 const BOX = cn("flex scroll-mt-20 flex-col gap-4 rounded-2xl p-5 sm:p-6", CARD);
-const PRIMARY = "bg-brand h-11 rounded-xl font-semibold text-white";
+const PRIMARY = "h-11 font-semibold";
 
 type Props = {
   slug: string;

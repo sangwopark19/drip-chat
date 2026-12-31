@@ -10,6 +10,11 @@ export function PosterStorage({ prefix, children }: { prefix: string | null; chi
   return <UploadPrefix value={prefix}>{children}</UploadPrefix>;
 }
 
+/** 같은 표지의 작은 미리보기 주소. 큰 그림을 받는 동안 바탕에 깐다. */
+export function usePosterPreview(src: string) {
+  return posterPreview(src, useContext(UploadPrefix));
+}
+
 /** 공개용으로 선별된 URL만 사용한다. 실패 시 다른 에셋 주소를 추측하지 않는다. */
 export function PosterImage({ src, priority }: { src: string | null; priority?: boolean }) {
   const prefix = useContext(UploadPrefix);
@@ -35,6 +40,6 @@ export function PosterImage({ src, priority }: { src: string | null; priority?: 
       }}
       alt="" width={360} height={480} loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : "auto"} decoding="async" onError={() => setFailed(url)}
-      className="size-full object-cover transition-[filter] group-hover:brightness-95" />
+      className="size-full object-cover object-top transition-[filter] group-hover:brightness-95" />
   );
 }

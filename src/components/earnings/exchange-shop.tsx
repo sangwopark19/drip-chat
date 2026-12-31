@@ -41,17 +41,17 @@ export function ExchangeShop({ stars }: { stars: number }) {
                   </p>
                   <p className="flex items-center gap-1 whitespace-nowrap tabular-nums">
                     <ArrowRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="font-serif text-[17px] font-bold tracking-tight">{p.drip.toLocaleString()}</span>
+                    <span className="text-[17px] font-bold tracking-tight">{p.drip.toLocaleString()}</span>
                     <span className="text-xs font-medium">{POINT_NAME}</span>
                   </p>
-                  {bonus > 0 && <span className="w-fit rounded-full bg-primary/15 px-2 py-px text-[11px] font-semibold text-primary">+{bonus}% 더</span>}
+                  {bonus > 0 && <span className="w-fit rounded-full bg-primary/15 px-2 py-px text-xs font-semibold text-primary">+{bonus}% 더</span>}
                 </div>
                 <Button
                   size="sm"
                   variant={enough ? "default" : "outline"}
                   disabled={!enough || pending}
                   onClick={() => setTarget(p)}
-                  className="mt-auto rounded-lg"
+                  className="mt-auto"
                 >
                   {pending && target?.id === p.id && <Loader2 className="animate-spin" />}
                   {enough ? "교환하기" : `${STAR_NAME} 부족`}

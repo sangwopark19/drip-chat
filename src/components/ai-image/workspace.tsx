@@ -392,7 +392,7 @@ export function AiImageWorkspace({
   const settings = `${styleLabel} · ${genderLabel} 인물 · ${IMAGE_RATIO_LABELS[form.aspectRatio]}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background text-foreground">
+    <div className="fixed inset-0 z-50 flex flex-col bg-background text-foreground lg:left-[var(--sidebar-width)]">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2 lg:h-[60px] lg:gap-3 lg:px-6">
         <button
           type="button"
@@ -403,7 +403,7 @@ export function AiImageWorkspace({
           <ChevronLeft className="size-6" />
         </button>
         <h1 className="truncate text-[17px] font-bold lg:text-lg">AI 이미지 만들기</h1>
-        <Button type="button" variant="outline" size="sm" onClick={() => setHistoryOpen(true)} className="ml-auto h-9 rounded-lg">
+        <Button type="button" variant="outline" size="sm" onClick={() => setHistoryOpen(true)} className="ml-auto h-9">
           지난 작업{batches?.length ? ` ${batches.length}` : ""}
         </Button>
         <button
@@ -513,7 +513,7 @@ export function AiImageWorkspace({
           </div>
         </main>
 
-        <aside aria-label="작업대" className="hidden w-[400px] shrink-0 flex-col gap-4 rounded-2xl border border-border bg-card p-5 lg:flex">
+        <aside aria-label="작업대" className="hidden w-[340px] xl:w-[400px] shrink-0 flex-col gap-4 rounded-2xl border border-border bg-card p-5 lg:flex">
           <div className="flex items-center justify-between">
             <span className="text-base font-bold">작업대</span>
             <span className="text-xs text-muted-foreground">{status}</span>
@@ -551,7 +551,7 @@ export function AiImageWorkspace({
             type="button"
             onClick={() => (short ? openStore() : void generate())}
             disabled={generating !== null}
-            className="h-12 rounded-xl text-base font-bold"
+            className="h-12 text-base font-bold"
           >
             {generating && <Loader2 className="animate-spin" />}
             {generateLabel}
@@ -573,7 +573,7 @@ export function AiImageWorkspace({
           type="button"
           onClick={() => (short ? openStore() : void generate())}
           disabled={generating !== null}
-          className="h-[52px] min-w-24 flex-1 rounded-xl px-2 text-[15px] font-bold"
+          className="h-[52px] min-w-24 flex-1 px-2 text-[15px] font-bold"
         >
           {generating && <Loader2 className="animate-spin" />}
           {generateLabel}

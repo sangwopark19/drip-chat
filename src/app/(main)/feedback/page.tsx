@@ -19,7 +19,7 @@ export default function FeedbackPage({ searchParams }: PageProps<"/feedback">) {
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary"><LockKeyhole aria-hidden className="size-3.5" />비공개 게시판</span>
         <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">피드백함</h1>
         <p className="mt-2 break-keep text-sm leading-relaxed text-foreground/75">채팅이나 캐릭터 제작 중 떠오른 의견을 들려주세요.<br className="hidden sm:block" /> 작성자와 운영팀만 대화를 볼 수 있어요.</p>
-        <Button asChild size="lg" className="mt-4 h-11 rounded-xl px-4 font-semibold text-background"><Link href="/feedback/new"><PenLine aria-hidden />피드백 쓰기</Link></Button>
+        <Button asChild size="lg" className="mt-4 h-11 px-4 font-semibold text-background"><Link href="/feedback/new"><PenLine aria-hidden />피드백 쓰기</Link></Button>
       </div>
       <Image src="/images/feedback/envelope.webp" width={540} height={489} sizes="(min-width: 640px) 192px, 21vw" loading="eager" alt="" className="w-full" />
     </header>

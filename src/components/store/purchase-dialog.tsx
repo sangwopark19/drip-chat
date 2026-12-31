@@ -257,6 +257,7 @@ export function PurchaseButton({
       <Button
         ref={button}
         type="button"
+        size="lg"
         variant={emphasis ? "default" : "outline"}
         disabled={provider === "none" || pending || room?.updating}
         onClick={() => {
@@ -268,7 +269,7 @@ export function PurchaseButton({
           failedHere.current = false;
           setOpen(true);
         }}
-        className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
+        className={cn("tabular-nums", className)}
       >
         {pending && !open && <Loader2 className="animate-spin" />}
         {children}
@@ -277,7 +278,7 @@ export function PurchaseButton({
         <DialogContent showCloseButton={!pending} className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="shrink-0 px-4 pt-4 pb-3">
             <DialogTitle className="flex items-center gap-1.5">
-              {mock ? <FlaskConical className="size-4 text-amber-300" /> : <CreditCard className="size-4 text-primary" />}
+              {mock ? <FlaskConical className="size-4 text-amber-700 dark:text-amber-300" /> : <CreditCard className="size-4 text-primary" />}
               {mock ? "모의 결제" : test ? "테스트 결제" : "결제하기"}
             </DialogTitle>
             <DialogDescription aria-live="polite" className="break-keep">{description()}{provider === "firstpay" && test && !pay.needsAdult && " 테스트 환경으로 실제 청구되지 않아요."}</DialogDescription>
@@ -311,14 +312,15 @@ export function PurchaseButton({
               {(storeCharge || room) && agreedFor === false && (
                 <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
               )}
-              <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
-                <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || pay.loading || pay.unavailable || useGift === null || room?.updating} />
+              {/* 줄 전체가 누름 자리다. 네모 자체도 44px까지 눌린다. */}
+              <label className="-mx-2 flex min-h-13 cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-sub hover:bg-muted/50">
+                <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="size-5 after:-inset-[13px]" disabled={pending || pay.loading || pay.unavailable || useGift === null || room?.updating} />
                 <span>
                   상품 정보와 결제 유의사항(청약철회 기준, 보너스 환불 불가)을 확인했고, 결제에 동의해요.
                 </span>
               </label>
 
-              {useGift === null && <p className="text-[13px] font-medium text-primary">쿠폰을 이번에 쓸지 아껴둘지 먼저 골라 주세요.</p>}
+              {useGift === null && <p className="text-sub font-medium text-primary">쿠폰을 이번에 쓸지 아껴둘지 먼저 골라 주세요.</p>}
             </>}
           </div>
           <DialogFooter className="mx-0 mb-0 shrink-0 flex-row p-3">
@@ -332,7 +334,7 @@ export function PurchaseButton({
                 </PhoneVerificationButton>
               </div>
             ) : (
-              <Button type="button" onClick={onConfirm} disabled={!canSubmit} className="bg-brand h-auto min-h-11 min-w-0 flex-1 flex-wrap gap-x-1 py-2 font-semibold whitespace-normal text-white max-[360px]:px-1 max-[360px]:text-[13px]">
+              <Button type="button" onClick={onConfirm} disabled={!canSubmit} className="h-auto min-h-11 min-w-0 flex-1 flex-wrap gap-x-1 py-2 font-semibold whitespace-normal max-[360px]:px-1 max-[360px]:text-[13px]">
                 {pending && <Loader2 className="animate-spin" />}
                 {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : payLabel}
               </Button>

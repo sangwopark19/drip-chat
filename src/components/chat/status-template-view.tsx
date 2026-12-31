@@ -123,7 +123,7 @@ function Tabs({ tabs, ctx }: { tabs: StatusTemplateElement[]; ctx: Ctx }) {
             aria-controls={`${id}-panel`}
             onClick={() => setActive(i)}
             className={cn(
-              "border-b-2 px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-opacity focus-visible:outline-2 focus-visible:outline-offset-1",
+              "border-b-2 px-2.5 py-1 text-xs font-semibold tracking-wide transition-opacity focus-visible:outline-2 focus-visible:outline-offset-1",
               i === index ? "border-current opacity-100" : "border-transparent opacity-55 hover:opacity-80",
             )}
           >

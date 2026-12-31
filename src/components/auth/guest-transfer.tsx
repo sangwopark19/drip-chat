@@ -21,12 +21,12 @@ export function GuestTransfer({ code }: { code: string }) {
     }
   }
   return (
-    <details data-track-mask className="text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
-      <summary className="cursor-pointer py-2 text-center">다른 브라우저에서 대화가 안 이어지나요?</summary>
+    <details data-track-mask className="text-sub text-muted-foreground open:rounded-card open:bg-muted/60 open:px-3 open:pb-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-center">다른 브라우저에서 대화가 안 이어지나요?</summary>
       <div className="flex flex-wrap items-center justify-between gap-x-2 text-foreground">
         <p>번호로 이어가기 <strong className="select-all tracking-wider tabular-nums">{code}</strong></p>
         <button type="button" aria-label="이어가기 번호 복사" onClick={copy}
-          className="inline-flex min-h-10 items-center gap-1 px-1 font-semibold text-primary">
+          className="inline-flex min-h-11 items-center gap-1 px-1 font-semibold text-primary">
           {status === "copied" ? <Check className="size-4" /> : <Copy className="size-4" />}
           {status === "copied" ? "복사 완료" : "번호 복사"}
         </button>

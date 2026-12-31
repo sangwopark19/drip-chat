@@ -13,8 +13,8 @@ export function DonationNudge({
   loggedIn: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 sm:flex-row sm:items-center">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
+    <div className="flex flex-col gap-3 rounded-card border p-4 sm:flex-row sm:items-center">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
         <Gift className="size-5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -27,8 +27,8 @@ export function DonationNudge({
         target={{ userId: creator.id, name: creator.name, character }}
         loggedIn={loggedIn}
         loginNext={`/character/${character.id}`}
-        variant="default"
-        className="h-9 shrink-0"
+        variant="outline"
+        className="shrink-0"
       >
         응원하기
       </DonateButton>

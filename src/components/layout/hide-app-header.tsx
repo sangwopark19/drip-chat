@@ -11,6 +11,8 @@
 const HIDE = "[data-app-header] { display: none; }";
 /** 바가 숨은 동안 --header-height를 0으로 둬서, 그 값으로 위치를 잡은 sticky 머리가 화면 맨 위에 붙게 한다. */
 const ZERO_HEIGHT = ":root { --header-height: 0px; }";
+/** 아래쪽 알림을 대화방 입력창 위로 올린다 (app/layout.tsx의 TOAST_OFFSET). */
+const LIFT_TOAST = ":root { --toast-lift: 6.5rem; }";
 
 function enableWhileVisible(style: HTMLStyleElement | null) {
   if (!style) return;
@@ -20,7 +22,7 @@ function enableWhileVisible(style: HTMLStyleElement | null) {
   };
 }
 
-export function HideAppHeader({ zeroHeight = false, desktop = false }: { zeroHeight?: boolean; desktop?: boolean }) {
-  const rules = zeroHeight ? `${HIDE} ${ZERO_HEIGHT}` : HIDE;
+export function HideAppHeader({ zeroHeight = false, desktop = false, liftToast = false }: { zeroHeight?: boolean; desktop?: boolean; liftToast?: boolean }) {
+  const rules = [HIDE, zeroHeight && ZERO_HEIGHT, liftToast && LIFT_TOAST].filter(Boolean).join(" ");
   return <style ref={enableWhileVisible}>{desktop ? rules : `@media not all and (min-width: 64rem) { ${rules} }`}</style>;
 }

@@ -12,7 +12,9 @@ export function ExtendPaidButton({ amount }: { amount: number }) {
   return (
     <Button
       type="button"
-      size="sm"
+      size="lg"
+      variant="outline"
+      className="px-4"
       disabled={pending}
       onClick={() =>
         start(async () => {

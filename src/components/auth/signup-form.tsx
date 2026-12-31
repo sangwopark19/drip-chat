@@ -3,7 +3,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,9 +14,11 @@ import { EMPTY_CONSENTS } from "@/lib/social-auth-shared";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { ConsentList, focusMissingConsent } from "./consent-list";
 import { PasswordInput } from "./password-input";
+import { rememberWelcome } from "./welcome";
 import { validateSignup, type SignupFields } from "./signup-fields";
 
-export function SignupForm({ next }: { next: string }) {
+/** bonus: 지금 가입하면 받는 크라운. 가입 뒤 처음 열린 화면에서 알린다 */
+export function SignupForm({ next, bonus }: { next: string; bonus: number }) {
   const router = useRouter();
   const [fields, setFields] = useState<SignupFields>({ name: "", email: "", password: "", consents: EMPTY_CONSENTS });
   const [submitted, setSubmitted] = useState(false);
@@ -72,7 +73,7 @@ export function SignupForm({ next }: { next: string }) {
     }
     trackEvent("sign_up", { method: "email" });
     reportAdConversion("sign_up");
-    toast.success("가입을 환영해요!");
+    rememberWelcome(bonus);
     if (next.startsWith("/api/")) return window.location.assign(next);
     router.replace(next);
     router.refresh();
@@ -117,7 +118,7 @@ export function SignupForm({ next }: { next: string }) {
         disabled={pending}
       />
       {failure && <p role="alert" data-track-mask className="break-keep text-sm text-destructive">{failure}</p>}
-      <Button type="submit" disabled={pending} className="bg-brand h-12 rounded-xl text-sm font-semibold text-white">
+      <Button type="submit" size="cta" disabled={pending}>
         {pending && <Loader2 className="size-4 animate-spin" />}
         {pending ? "가입하는 중…" : "가입하기"}
       </Button>

@@ -4,6 +4,7 @@ import { guestWork } from "@/lib/guest/store";
 import { chatReturnPath, readChatStart } from "@/lib/chat/start-intent";
 import { publicGallery } from "@/lib/public-character";
 import { publicIntroText, publicText } from "@/lib/character-intro";
+import type { FaceFrame } from "@/lib/face-frame";
 import { openingLine } from "@/lib/home-quote";
 import { publicScenario } from "@/lib/opening-scene";
 import { publicAssetText } from "@/lib/intro-design";
@@ -17,6 +18,8 @@ export type AuthCharacter = {
   id: string;
   name: string;
   imageUrl: string | null;
+  /** 대화방 머리줄과 같은 얼굴 */
+  face: { src: string | null; frame?: FaceFrame };
   quote: string | null;
   pairing: string;
   isOfficial: boolean;
@@ -66,10 +69,13 @@ export async function authCharacter(next: string, scene?: string | string[], key
     : resumedChatPath ? resume : scenarios[0];
   // 가입 도중 삭제된 설정을 첫 번째 설정으로 바꿔 안내하거나 외부 브라우저에 넘기지 않는다.
   const chat = Boolean(picked && (guest || start || resumedChatPath));
+  const { visibleImages, coverUrl } = publicGallery(character);
+  const portrait = visibleImages.find(i => i.id === character.images[0]?.id);
   return {
     id: character.id,
     name: character.name,
-    imageUrl: publicGallery(character).coverUrl,
+    imageUrl: coverUrl,
+    face: { src: portrait?.url ?? coverUrl, frame: portrait?.face },
     quote: guest ? null : openingLine({
       name: character.name,
       description: chat && picked !== scenarios[0] ? "" : publicAssetText(publicIntroText(character), character.images),

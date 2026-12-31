@@ -77,7 +77,7 @@ export function Roulette({ slots, spunToday, todayReward }: { slots: RouletteSlo
         <div aria-hidden className="absolute left-1/2 top-0 z-10 -translate-x-1/2 -translate-y-1">
           <div className="size-0 border-x-[11px] border-t-[18px] border-x-transparent border-t-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
         </div>
-        <div className="bg-brand size-full rounded-full p-1.5 shadow-xl shadow-primary/20">
+        <div className="bg-primary size-full rounded-full p-1.5 shadow-xl shadow-primary/20">
           <svg
             viewBox="0 0 200 200"
             role="img"
@@ -129,7 +129,7 @@ export function Roulette({ slots, spunToday, todayReward }: { slots: RouletteSlo
         {done && shown !== null ? (
           <>
             <p className="text-sm font-semibold">
-              오늘의 결과 <span className="text-brand text-lg font-extrabold tabular-nums">{shown.toLocaleString()}</span>
+              오늘의 결과 <span className="text-primary text-lg font-extrabold tabular-nums">{shown.toLocaleString()}</span>
               {POINT_NAME}
             </p>
             <p className="text-xs text-muted-foreground">내일 다시 도전해 보세요.</p>
@@ -139,7 +139,7 @@ export function Roulette({ slots, spunToday, todayReward }: { slots: RouletteSlo
             type="button"
             onClick={onSpin}
             disabled={pending || phase === "spinning"}
-            className="bg-brand h-10 rounded-xl px-6 font-semibold text-white"
+            size="lg"
           >
             {pending || phase === "spinning" ? <Loader2 className="animate-spin" /> : <Disc3 />}
             {phase === "spinning" ? "돌아가는 중…" : "룰렛 돌리기"}

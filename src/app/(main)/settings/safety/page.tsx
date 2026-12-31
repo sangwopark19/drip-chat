@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { safeNext } from "@/components/auth/safe-next";
 import { AdultToggle, AdultVerification } from "@/components/settings/safety-settings";
@@ -47,6 +47,8 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
   const next = safeNext(first(sp.next));
   const backTo = next === "/" || next.startsWith("/settings/safety") ? null : next;
   const destination = adultDestination(backTo);
+  // 인증을 마쳤으면 이 화면에 세워 두지 않고 보던 작품이나 대화방을 바로 연다.
+  if (backTo && me.adultVerified && (destination || result === "verified")) redirect(backTo);
   const provider = activeIdentityProvider();
 
   return (
@@ -54,10 +56,14 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
       title="세이프티 필터"
       description="세이프티 필터를 켜면 성인용 본문과 대화를 숨겨요. 웹 홈과 상세에는 전체 이용가로 심사한 표지·제목·소개가 보일 수 있어요."
     >
-      {(!destination || me.adultVerified) && (
-        <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} destination={destination} />
-      )}
-      <SettingsCard title="성인 인증" description="성인 캐릭터와 대화하려면 휴대폰 본인확인으로 만 19세 이상임을 확인해야 해요. 1년마다 다시 확인해요.">
+      {!destination && <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} />}
+      <SettingsCard
+        title="성인 인증"
+        description={`성인 캐릭터와 대화하려면 휴대폰 본인확인으로 만 19세 이상임을 확인해야 해요. 1년마다 다시 확인해요.${
+          // lib/identity/verify.ts의 opensAdult와 같은 조건
+          destination || !me.adultVerifiedAt ? " 인증을 마치면 성인작 보기가 켜져요. 세이프티 필터에서 언제든 끌 수 있어요." : ""
+        }`}
+      >
         <AdultVerification
           verified={me.adultVerified}
           verifiedAt={me.adultVerifiedAt?.toISOString() ?? null}
@@ -66,7 +72,6 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
           available={Boolean(provider)}
           providerLabel={provider?.label ?? null}
           result={result}
-          backTo={destination ? null : backTo}
           returnTo={backTo ? `/settings/safety?next=${encodeURIComponent(backTo)}` : "/settings/safety"}
         />
       </SettingsCard>
@@ -75,7 +80,7 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
           나중에 인증하고 보던 화면으로 돌아가기
         </Link>
       )}
-      <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="px-1 text-xs leading-relaxed text-muted-foreground">
         성인 캐릭터는 청소년유해매체물로서 「정보통신망 이용촉진 및 정보보호 등에 관한 법률」 및 「청소년 보호법」에 따라 19세
         미만의 청소년이 이용할 수 없어요. 휴대폰으로 만 19세 이상인지와 중복 인증 여부를 확인해요. 성인 인증을 마치면
         작품 제작과 현금 정산을 위한 본인인증도 인정해요. 인증에 사용한 이름·생년월일·휴대폰 번호는 저장하지 않아요. 자세한 내용은{" "}

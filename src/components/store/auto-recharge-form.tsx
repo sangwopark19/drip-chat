@@ -93,11 +93,11 @@ export function AutoRechargeForm({
               {initial?.lastChargedAt ? `마지막 자동 충전 ${formatDateTime(initial.lastChargedAt)}` : "아직 자동 충전한 적이 없어요"}
             </span>
           </Label>
-          <Switch id="auto-recharge-switch" checked={enabled} onCheckedChange={setEnabled} disabled={!available || pending} />
+          <Switch id="auto-recharge-switch" checked={enabled} onCheckedChange={setEnabled} disabled={!available || pending} className="mr-3 after:-inset-y-3.5" />
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-muted-foreground">잔액이 이만큼보다 적어지면</span>
+          <span className="text-sub text-muted-foreground">잔액이 이만큼보다 적어지면</span>
           <div role="radiogroup" aria-label="기준 잔액" className="grid grid-cols-3 gap-2">
             {AUTO_RECHARGE_THRESHOLDS.map((value) => (
               <button
@@ -107,8 +107,8 @@ export function AutoRechargeForm({
                 aria-checked={threshold === value}
                 onClick={() => setThreshold(value)}
                 className={cn(
-                  "h-9 rounded-lg border border-border text-sm font-medium tabular-nums transition-colors hover:border-primary/40",
-                  threshold === value && "border-primary bg-primary/10 text-primary",
+                  "h-11 rounded-full border border-border text-sm font-semibold tabular-nums transition-colors hover:border-foreground/40",
+                  threshold === value && "border-foreground bg-foreground text-background",
                 )}
               >
                 {value.toLocaleString()}
@@ -119,7 +119,7 @@ export function AutoRechargeForm({
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-muted-foreground">이 상품을 충전해요</span>
+          <span className="text-sub text-muted-foreground">이 상품을 충전해요</span>
           <Select value={productId} onValueChange={setProductId} disabled={!available || pending}>
             <SelectTrigger aria-label="자동 충전 상품" className="min-h-11 w-full">
               <SelectValue />
@@ -142,7 +142,7 @@ export function AutoRechargeForm({
               ? `잔액이 ${threshold.toLocaleString()}${POINT_NAME} 아래로 내려가면 ${card ? `등록한 카드(${card.issuer})로 ` : ""}${won(product.price)}이 결제돼요.`
               : "꺼 두면 자동으로 결제되지 않아요."}
           </p>
-          <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} className="min-h-11 rounded-xl px-4 font-semibold">
+          <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} size="lg" variant="outline">
             {pending && <Loader2 className="animate-spin" />}
             저장
           </Button>

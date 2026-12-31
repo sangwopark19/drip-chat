@@ -32,7 +32,7 @@ export function DonateButton({
         type="button"
         variant={variant}
         size="lg"
-        className={cn("rounded-full px-4", variant === "default" && "bg-brand text-white", className)}
+        className={cn("rounded-full px-4", variant === "default" && "bg-primary text-primary-foreground", className)}
         onClick={() => (loggedIn ? setOpen(true) : router.push(`/login?next=${encodeURIComponent(loginNext)}`))}
       >
         <Gift />

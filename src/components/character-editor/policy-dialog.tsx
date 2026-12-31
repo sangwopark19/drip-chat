@@ -88,7 +88,7 @@ export function PolicyDialog() {
           을 포함한 운영정책을 반복적으로 위반할 경우, 제재 조치가 강화될 수 있습니다.
         </p>
         <DialogFooter>
-          <Button onClick={accept} className="bg-brand h-11 w-full font-semibold text-white hover:brightness-110">
+          <Button onClick={accept} className="h-11 w-full font-semibold">
             동의하고 캐릭터 제작
           </Button>
         </DialogFooter>

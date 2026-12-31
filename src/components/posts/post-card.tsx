@@ -86,7 +86,7 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
                 <Pin className="size-3" /> 고정됨
               </span>
             )}
-            {post.isAdult && <span className="rounded bg-red-600/90 px-1 text-[10px] font-bold text-white">19</span>}
+            {post.isAdult && <span className="rounded bg-red-600/90 px-1 text-xs font-bold text-white">19</span>}
           </p>
         </div>
         {viewer && (

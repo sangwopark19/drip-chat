@@ -46,7 +46,7 @@ async function EditEvent({ params }: { params: PageProps<"/admin/events/[slug]/e
             : `${stored.updatedBy ?? "관리자"}님이 ${formatDateTime(stored.updatedAt)}에 마지막으로 고쳤어요. 저장하면 바로 반영돼요.`
         }
         action={!event.unpublished && (
-          <Button asChild variant="outline" size="sm" className="h-9 rounded-xl">
+          <Button asChild variant="outline" size="sm" className="h-9">
             <Link href={`/admin/events/new?from=${slug}`}>
               <Copy /> 복사해서 새로 만들기
             </Link>

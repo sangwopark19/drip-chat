@@ -13,11 +13,11 @@ import { roomLastLine } from "@/lib/queries/chats";
 import { homeSources } from "@/lib/queries/home-sources";
 import {
   accessibleWhere,
+  coverImageUrl,
   faceImageUrl,
   listableWhere,
   listCharacters,
   listFollowingCharacters,
-  listLikedCharacters,
   NEW_CHARACTER_DAYS,
   pairingPreferenceOrder,
   pairingPreferenceWhere,
@@ -53,10 +53,8 @@ export type HomeSection = {
   /** 제목 아래 한 줄 안내 */
   description?: string;
   items: CharacterCardData[];
-  /** 카드에 좋아요 토글을 띄울지 (관심 캐릭터 섹션) */
-  liked?: boolean;
-  /** 고정 필터나 개인 목록 전용. 전체 홈의 작품 후보를 늘리지 않는다. */
-  filterOnly?: boolean;
+  /** 가로 줄에만 쓴다. '모든 작품'의 후보를 늘리지 않는다. */
+  rowOnly?: boolean;
   /** 공모전 제목과 중복되는 응모 태그 */
   contestTag?: string;
   /** 관리자가 별도 편성할 수 있는 기획전. 제목·태그를 바꿔도 같은 행사다. */
@@ -140,10 +138,7 @@ function loadSection(
   }
 }
 
-/**
- * 운영자가 구성한 홈 섹션. 공식은 한 편부터, 나머지는 HOME_SECTION_MIN_ITEMS부터 보인다.
- * 아른 온리·부스트·기획전은 19세 표지만 있을 수 있어 비어도 돌려주고, 필터를 남길지는 homeFeed가 정한다.
- */
+/** 운영자가 구성한 홈 가로 줄. 공식·아른 온리·부스트·기획전은 한 편부터, 나머지는 HOME_SECTION_MIN_ITEMS부터 보인다. */
 export async function getHomeSections(viewer: CurrentUser | null, pairing: string): Promise<HomeSection[]> {
   const sources = await currentHomeSources();
   const { rows, featured, candidates: { boost: boosted } } = sources;
@@ -153,34 +148,25 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
     kind: "contest",
     contestSlug: f.slug,
     contestTag: f.tag,
+    href: `/tags/${encodeURIComponent(f.tag)}`,
     items: await listCharacters({ viewer, preferPairing: pairing, ids: f.ids, sort: "popular", limit: f.ids.length }),
   }));
   if (boosted.length && !rows.some((r) => r.kind === "boost")) {
     extra.push(listCharacters({ viewer, preferPairing: pairing, ids: boosted, sort: "new", limit: boosted.length })
       .then((items) => ({ id: "contest-boost", title: "신작 부스트", kind: "boost", description: BOOST_DESCRIPTION, items })));
   }
-  // 홈 공통 필터. 운영자가 같은 분류를 추가한 경우에는 해당 설정과 정렬을 쓴다.
-  const shortcuts: Promise<HomeSection>[] = [];
-  for (const kind of ["exclusive", "official"] as const) {
-    if (rows.some(row => row.kind === kind)) continue;
-    const exclusive = kind === "exclusive";
-    shortcuts.push(listCharacters({
-      viewer, preferPairing: pairing, exclusiveOnly: exclusive, officialOnly: !exclusive, sort: "popular", limit: SECTION_LIMIT,
-    }).then(items => ({
-      kind, id: kind, filterOnly: true, title: exclusive ? "아른 온리" : "공식", href: exclusive ? "/drip-only" : "/official", items,
-    })));
+  // 운영자가 아른 온리를 따로 편성하지 않아도 작품이 있으면 한 줄을 둔다.
+  if (!rows.some(row => row.kind === "exclusive")) {
+    extra.push(listCharacters({ viewer, preferPairing: pairing, exclusiveOnly: true, sort: "popular", limit: SECTION_LIMIT })
+      .then(items => ({ kind: "exclusive", id: "exclusive", rowOnly: true, title: "아른 온리", href: "/drip-only", items })));
   }
   const loaded = await Promise.all([
     ...extra,
     ...rows.filter((r) => r.kind !== "tag" || !featured.some((f) => f.tag === r.param))
       .map((r) => loadSection(r, viewer, pairing, sources)),
-    ...shortcuts,
   ]);
-  return loaded.filter((s): s is HomeSection => {
-    if (!s) return false;
-    if (["exclusive", "boost", "contest"].includes(s.kind)) return true;
-    return s.items.length >= (s.kind === "official" ? 1 : HOME_SECTION_MIN_ITEMS);
-  });
+  return loaded.filter((s): s is HomeSection =>
+    !!s && s.items.length >= (["official", "exclusive", "boost", "contest"].includes(s.kind) ? 1 : HOME_SECTION_MIN_ITEMS));
 }
 
 // ── 개인화 섹션 ─────────────────────────────────────────────────────────
@@ -262,9 +248,11 @@ export async function recentResumes(viewer: CurrentUser, limit = 8, excludeIds: 
   const recent = db
     .selectDistinctOn([chatRooms.characterId], {
       roomId: chatRooms.id,
+      characterId: chatRooms.characterId,
       resumeHint: chatRooms.resumeHint,
       name: characters.name,
       imageUrl: faceImageUrl.as("resume_image"),
+      coverUrl: coverImageUrl.as("resume_cover"),
       lastMessageAt: chatRooms.lastMessageAt,
       title: chatRooms.title,
       scenario: sql<string | null>`${characters.scenarios} -> ${chatRooms.scenarioIndex} ->> 'title'`.as("resume_scenario"),
@@ -280,36 +268,35 @@ export async function recentResumes(viewer: CurrentUser, limit = 8, excludeIds: 
 
 export type ResumeItem = Awaited<ReturnType<typeof recentResumes>>[number];
 
-/** 채팅 목록 빈 화면에서 첫 대화로 권하는 캐릭터 수 */
-const FIRST_CHAT_PICKS = 3;
+/** 채팅 목록과 마이에서 새 대화로 권하는 작품 수 */
+const FIRST_CHAT_PICKS = 6;
 
 /**
- * 대화가 하나도 없는 사람에게 채팅 목록에서 권할 캐릭터.
- * '당신을 위한 추천'(recommendForUser)은 대화 기록이 있어야 고를 수 있으므로, 공식 작품을 인기순으로 먼저 고르고
+ * 채팅 목록과 마이에서 새로 대화해 보라고 권할 작품. 이미 대화한 작품(excludeIds)은 뺀다.
+ * '오늘의 추천'(recommendForUser)은 대화 기록이 있어야 고를 수 있으므로, 공식 작품을 인기순으로 먼저 고르고
  * 모자라면 인기 작품으로 채운다. 관계 장르 선호·노출 조건(성인 필터 포함)은 홈 섹션과 같다.
  */
-export async function firstChatPicks(viewer: CurrentUser, pairing: string, limit = FIRST_CHAT_PICKS): Promise<CharacterCardData[]> {
+export async function firstChatPicks(viewer: CurrentUser, pairing: string, excludeIds: string[] = [], limit = FIRST_CHAT_PICKS): Promise<CharacterCardData[]> {
   const base = { viewer, preferPairing: pairing, sort: "popular" } as const;
-  const official = await listCharacters({ ...base, officialOnly: true, limit });
-  const rest =
-    official.length < limit ? await listCharacters({ ...base, excludeIds: official.map((c) => c.id), limit: limit - official.length }) : [];
+  const official = await listCharacters({ ...base, officialOnly: true, excludeIds, limit });
+  const rest = official.length < limit
+    ? await listCharacters({ ...base, excludeIds: [...excludeIds, ...official.map((c) => c.id)], limit: limit - official.length }) : [];
   return [...official, ...rest];
 }
 
-/** 홈의 개인화 섹션: 최근 대화는 이어하기 카드로, 추천은 표지 카드로 읽는다 */
+/** 홈의 개인화: 가장 최근 대화는 이어하기 한 줄로, 추천과 팔로잉 신작은 가로 줄로 읽는다 */
 export async function homePersonal(viewer: CurrentUser, pairing: string, later: string[]) {
-  const rooms = recentResumes(viewer, 8, later);
-  const [resumes, lead, recommended, liked, following] = await Promise.all([
-    rooms,
-    rooms.then(([first]) => (first ? resumeLead(viewer, first.roomId) : null)),
+  const latest = recentResumes(viewer, 1, later).then(([room]) => room ?? null);
+  const [resume, lead, recommended, following] = await Promise.all([
+    latest,
+    latest.then((room) => (room ? resumeLead(viewer, room.roomId) : null)),
     recommendForUser(viewer, pairing, RECOMMEND_PICKS),
-    listLikedCharacters(viewer, SECTION_LIMIT),
     listFollowingCharacters(viewer, { limit: SECTION_LIMIT, withinDays: 60 }),
   ]);
-  return { resumes, lead, recommended, liked, following };
+  return { resume, lead, recommended, following };
 }
 
-/** 맨 앞 이어보기 카드의 마지막 대사와 오늘 남은 무료 답변 */
+/** 이어하기 한 줄의 마지막 대사와 오늘 남은 무료 답변 */
 async function resumeLead(viewer: CurrentUser, roomId: string) {
   const [last, free] = await Promise.all([roomLastLine(viewer, roomId), homeFreeReplies(viewer)]);
   return { last, free };

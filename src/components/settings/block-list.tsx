@@ -115,7 +115,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
                 className="h-10 rounded-xl pl-9 pr-3"
               />
             </div>
-            <Button type="submit" variant="outline" disabled={pending || !normalizeTag(tagInput)} className="h-10 rounded-xl">
+            <Button type="submit" variant="outline" disabled={pending || !normalizeTag(tagInput)} className="h-10">
               <Plus /> 추가
             </Button>
           </form>

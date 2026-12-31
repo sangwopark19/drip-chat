@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { hasBetaCreatorGrant } from "@/lib/beta-creator-crowns";
 import { BETA_RECRUIT_APPLY_URL, BETA_RECRUIT_DEADLINE_LABEL, isBetaRecruitOpen } from "@/lib/beta-creator-recruit";
 import { FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
-import { homeSerif } from "@/lib/fonts";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { CreatorInvitation } from "./creator-invitation";
@@ -20,8 +19,8 @@ export const metadata = { title: "클로즈베타 제작자 지원금", robots: 
  */
 export default function CreatorInvitationPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10")}>
-      <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">클로즈베타 제작자 지원금</h1>
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10">
+      <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">클로즈베타 제작자 지원금</h1>
       <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">수령 정보를 확인하고 있어요.</p>}>
         <Invitation />
       </Suspense>
@@ -71,7 +70,7 @@ function Benefits() {
         <BenefitIcon icon={Crown} />
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-[13px] font-medium text-muted-foreground">개발용 크라운</p>
-          <p className="font-serif text-[34px] font-bold leading-none tracking-tight tabular-nums lg:text-[40px]">
+          <p className="text-[34px] font-bold leading-none tracking-tight tabular-nums lg:text-[40px]">
             30,000<span className="ml-1 font-sans text-base font-semibold">개</span>
           </p>
           <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">작품을 만들고 대화를 테스트할 때 쓸 수 있어요.</p>

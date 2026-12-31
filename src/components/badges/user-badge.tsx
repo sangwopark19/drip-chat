@@ -25,7 +25,7 @@ export function UserBadge({
       title={`${badge.name} · ${badge.description}`}
       aria-label={`대표 배지 ${badge.name}`}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/70 px-1.5 py-px text-[11px] font-medium leading-4 text-foreground/80",
+        "inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/70 px-1.5 py-px text-xs font-medium leading-4 text-foreground/80",
         !showName && "px-1",
         className,
       )}
@@ -42,7 +42,7 @@ const GRADE_STYLE: Record<string, string> = {
   rising: "bg-violet-500/15 text-violet-300",
   star: "bg-amber-500/15 text-amber-300",
   legend: "bg-rose-500/15 text-rose-300",
-  official: "bg-brand text-white",
+  official: "bg-primary text-primary-foreground",
 };
 
 /** 제작자 등급 배지. 미획득(none)이면 그리지 않는다 */
@@ -51,7 +51,7 @@ export function GradeBadge({ grade, className }: { grade: GradeView | null | und
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full px-2 py-px text-[11px] font-semibold leading-4",
+        "inline-flex shrink-0 items-center rounded-full px-2 py-px text-xs font-semibold leading-4",
         GRADE_STYLE[grade.id] ?? "bg-muted text-muted-foreground",
         className,
       )}

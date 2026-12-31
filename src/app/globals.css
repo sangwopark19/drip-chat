@@ -7,21 +7,11 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  /* 화면 글(제목·버튼·숫자·안내)은 Pretendard, 이야기 글(대사·지문·카드 한 줄)은 font-serif(Hahmlet)를 쓴다. */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --font-mono: var(--font-geist-mono);
-  /* 대사·캐릭터 이름용 명조. --font-hahmlet은 lib/fonts.ts homeSerif.variable을 건 화면 안에서만 잡힌다 */
   --font-serif: var(--font-hahmlet), "Noto Serif KR", AppleMyungjo, "Nanum Myeongjo", Batang, serif;
   --font-heading: var(--font-sans);
-  --color-brand-from: var(--brand-from);
-  --color-brand-to: var(--brand-to);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -31,137 +21,184 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
+  --color-subtle: var(--subtle);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-bubble-foreground: var(--bubble-foreground);
+  --color-bubble: var(--bubble);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+
+  /* 모서리: 표지 12px(rounded-poster), 카드·시트 16px(rounded-card, rounded-xl, rounded-2xl), 버튼·칩은 rounded-full */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-xl: var(--card-radius);
+  --radius-2xl: var(--card-radius);
+  --radius-3xl: calc(var(--card-radius) * 1.25);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-poster: var(--poster-radius);
+  --radius-card: var(--card-radius);
+
+  /*
+   * 글자 단계. 화면 폭에 따른 크기는 아래 :root의 --type-* 하나로 정한다.
+   * 새 단계를 더하면 lib/utils.ts의 글자 크기 이름에도 넣는다(색 이름과 섞여 지워지지 않게).
+   */
+  --text-display: var(--type-display);
+  --text-display--line-height: 1.2;
+  --text-display--letter-spacing: -0.02em;
+  --text-display--font-weight: 700;
+  --text-page: var(--type-page);
+  --text-page--line-height: 1.25;
+  --text-page--letter-spacing: -0.02em;
+  --text-page--font-weight: 700;
+  --text-title: var(--type-title);
+  --text-title--line-height: 1.3;
+  --text-title--letter-spacing: -0.01em;
+  --text-title--font-weight: 700;
+  --text-name: var(--type-name);
+  --text-name--line-height: 1.35;
+  --text-name--font-weight: 700;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5;
+  --text-sub: 0.8125rem;
+  --text-sub--line-height: 1.45;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1.35;
+  --text-line: var(--type-line);
+  --text-line--line-height: 1.45;
+  --text-quote: var(--type-quote);
+  --text-quote--line-height: 1.55;
+  --text-story: var(--type-story);
+  --text-story--line-height: 1.8;
+
+  /* 글 폭: 읽는 글(소개·안내·설정·가입)은 max-w-read, 대화는 max-w-chat, 작품 목록은 .catalog-width */
+  --container-read: 42.5rem;
+  --container-chat: 47.5rem;
 }
 
+/*
+ * 밝은 벌이 :root, 어두운 벌이 .dark다. 처음 온 사람은 app/layout.tsx에서 어두운 벌을 받는다.
+ * 앱 웹뷰 문서(lib/mobile/document.ts)는 테마 클래스가 없어 항상 :root를 쓴다.
+ * 로즈(--primary)는 버튼·선택 표시·링크에만 쓴다. 채운 로즈 위의 글자는 항상 --primary-foreground다.
+ *
+ * 면은 밝기(CIE L*) 단계로 나눈다. 어두운 벌: 바탕 7 → 카드 15 → 떠 있는 창 18 → 칩·입력 면 24, 경계선 38, 입력 테두리 58.
+ * 밝은 벌: 바탕 96.5 → 카드 100, 칩 면 92, 경계선 80, 입력 테두리 52.
+ * 경계선은 /60·/70으로 옅게 써도 바탕에서 1.3:1(밝은 벌)·1.7:1(어두운 벌) 이상 떨어지고, 입력 테두리는 어느 면에서도 3:1 이상이다.
+ * 글은 본문 92, 보조 81, 옅은 글 72(어두운 벌)로 옅은 글도 어느 면에서나 5:1 이상이다. 값을 바꾸면 이 간격을 다시 잰다.
+ */
 :root {
-  --radius: 0.75rem;
-  --header-height: 3.5rem;
-  --sidebar-width: 0px;
-  --poster-radius: 0.625rem;
-  --poster-gap: 0.75rem;
-  --catalog-gutter: 1.125rem;
-  --catalog-width: 74.5rem;
   color-scheme: light;
-  --background: #fffcfa;
-  --foreground: #241f26;
+  --background: #f7f4f6;
+  --foreground: #1f1221;
   --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --primary: #9a2963;
+  --primary: #9c4370;
   --primary-foreground: #ffffff;
-  --secondary: #eeeaf0;
-  --secondary-foreground: #332c37;
-  --muted: #f5f1f0;
-  --muted-foreground: #645a63;
-  --accent: #f7ebf0;
-  --accent-foreground: #382637;
-  --destructive: #ac2438;
-  --border: #e3dadd;
-  --input: #aaa1ad;
-  --ring: #934574;
-  --brand-from: #a62a69;
-  --brand-to: #7042a6;
-  /* 흰 글자를 얹는 브랜드 버튼 바탕(.bg-brand). 라이트는 글자색 브랜드와 같다. */
-  --brand-fill-from: #a62a69;
-  --brand-fill-to: #7042a6;
-  --chart-1: #a42e6f;
+  /* 내가 보낸 말의 바탕. 어두운 벌에서는 밝은 로즈를 넓게 깔지 않는다 */
+  --bubble: var(--primary);
+  --bubble-foreground: var(--primary-foreground);
+  --secondary: #ede7ea;
+  --secondary-foreground: var(--foreground);
+  --muted: #ede7ea;
+  --muted-foreground: #5d5061;
+  /* 보조 글보다 한 단계 옅은 글. 순위 기준·전체보기·꺼진 메뉴에 쓴다 */
+  --subtle: #6a5d6d;
+  --accent: #ede7ea;
+  --accent-foreground: var(--foreground);
+  --destructive: #b3261e;
+  --destructive-foreground: #ffffff;
+  --border: #cfc3ca;
+  --input: #86778b;
+  --ring: #9c4370;
+  --chart-1: #9c4370;
   --chart-2: #784aa5;
   --chart-3: #24717f;
   --chart-4: #916219;
   --chart-5: #347051;
-  --sidebar: #ffffff;
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--accent);
-  --sidebar-accent-foreground: var(--accent-foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
+
+  --radius: 0.75rem;
+  --card-radius: 1rem;
+  --poster-radius: 0.75rem;
+  --poster-gap: 0.75rem;
+
+  --type-display: 1.75rem;
+  --type-page: 1.5rem;
+  --type-title: 1.1875rem;
+  --type-name: 0.875rem;
+  --type-line: 0.78125rem;
+  --type-quote: 0.9375rem;
+  --type-story: 0.96875rem;
+
+  /* 틀. 상단 바는 --header-height, 1024px부터 왼쪽 메뉴는 --sidebar-width를 차지한다 */
+  --header-height: 3.25rem;
+  --sidebar-width: 0rem;
+  /* 휴대폰·태블릿의 떠 있는 하단 메뉴. 화면 바닥에 붙는 것은 --bottom-nav만큼 올린다 */
+  --bottom-nav-height: 3.625rem;
+  --bottom-nav: calc(var(--bottom-nav-height) + 1.5rem + env(safe-area-inset-bottom));
+  --catalog-gutter: 1rem;
+  --catalog-width: 74.5rem;
 }
 
 .dark {
-  --background: #1a181c;
-  --foreground: #f4ecee;
-  --card: #211e23;
-  --card-foreground: #f4ecee;
-  --popover: oklch(0.215 0.008 285);
-  --popover-foreground: #f4ecee;
-  --primary: #f396bd;
-  /* 밝은 분홍 바탕에는 짙은 글자를 얹어야 4.5:1을 넘는다(흰 글자는 2.9:1). */
-  --primary-foreground: oklch(0.18 0.012 350);
-  --secondary: oklch(0.255 0.008 285);
-  --secondary-foreground: #f4ecee;
-  --muted: #2a252b;
-  --muted-foreground: #bdb0ba;
-  --accent: #382432;
-  --accent-foreground: #f4ecee;
-  --destructive: oklch(0.66 0.2 22);
-  --border: #3e373e;
-  --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.7 0.19 350 / 60%);
-  --brand-from: oklch(0.72 0.19 350);
-  --brand-to: oklch(0.62 0.21 295);
-  /* 어두운 바탕 위 글자색(--brand-from)은 밝게 두고, 흰 글자를 얹는 버튼 바탕만 짙게 한다(흰 글자 4.8:1 이상). */
-  --brand-fill-from: oklch(0.58 0.2 350);
-  --brand-fill-to: oklch(0.55 0.21 295);
-  --chart-1: #f396bd;
-  --chart-2: oklch(0.62 0.21 295);
+  color-scheme: dark;
+  --background: #18151a;
+  --foreground: #efe6ea;
+  --card: #29242c;
+  --card-foreground: var(--foreground);
+  --popover: #302934;
+  --popover-foreground: var(--foreground);
+  --primary: #f29cc6;
+  --primary-foreground: #2a0f20;
+  --bubble: #6b3550;
+  --bubble-foreground: var(--foreground);
+  --secondary: #3e3742;
+  --secondary-foreground: var(--foreground);
+  --muted: #3e3742;
+  --muted-foreground: #d0c6d3;
+  --subtle: #b9acbc;
+  --accent: #3e3742;
+  --accent-foreground: var(--foreground);
+  --destructive: #ff8a7a;
+  --destructive-foreground: #2b0b08;
+  --border: #5f5765;
+  --input: #94879c;
+  --ring: #f29cc6;
+  --chart-1: #f29cc6;
+  --chart-2: oklch(0.7 0.15 295);
   --chart-3: oklch(0.75 0.14 200);
   --chart-4: oklch(0.8 0.15 85);
   --chart-5: oklch(0.7 0.15 150);
-  --sidebar: oklch(0.15 0.006 285);
-  --sidebar-foreground: oklch(0.92 0.004 286);
-  --sidebar-primary: #f396bd;
-  --sidebar-primary-foreground: oklch(0.18 0.012 350);
-  --sidebar-accent: oklch(0.24 0.008 285);
-  --sidebar-accent-foreground: #f4ecee;
-  --sidebar-border: oklch(1 0 0 / 7%);
-  --sidebar-ring: oklch(0.7 0.19 350 / 60%);
-  color-scheme: dark;
 }
 
 @media (width >= 40rem) {
   :root { --catalog-gutter: 1.5rem; }
 }
 @media (width >= 64rem) {
-  :root { --header-height: 4.375rem; --poster-gap: 1rem; --catalog-gutter: 4vw; }
-}
-
-/* 헤더의 경로 표시를 기준으로 삼아 뒤로가기를 위해 숨겨진 홈에는 적용하지 않는다. */
-body:has([data-home-nav]) [data-app-header] { border-bottom-color: transparent; }
-.dark body:has([data-home-nav]) {
-  --background: #1a1a1a;
-  --foreground: #fafafa;
-  --muted: #2c2c2c;
-  --muted-foreground: #b3b3b3;
-  --border: #393939;
-  --primary: #ff83b6;
-}
-@media (width >= 64rem) {
-  body:has([data-home-nav]) {
-    --catalog-gutter: 3vw;
-    --catalog-width: 79rem;
-    padding-left: 3.5rem;
+  :root {
+    --type-display: 2.5rem;
+    --type-page: 1.875rem;
+    --type-title: 1.5rem;
+    --type-name: 1rem;
+    --type-line: 0.84375rem;
+    --type-quote: 1.125rem;
+    --type-story: 1.03125rem;
+    --header-height: 4rem;
+    --sidebar-width: 13rem;
+    --bottom-nav: 0rem;
+    --poster-gap: 1rem;
+    --catalog-gutter: 2.25rem;
   }
 }
 
@@ -203,14 +240,10 @@ body:has([data-home-nav]) [data-app-header] { border-bottom-color: transparent; 
 }
 
 @layer components {
-  /* 확대 시에도 메뉴와 상점·알림·계정을 같은 행에 남긴다. */
-  @container appbar (width < 23.75rem) {
-    [data-app-header] .catalog-width { padding-inline: min(1.125rem, 5vw); gap: 4px; }
-    [data-app-header] :is(button, a) { flex-shrink: 0; }
-    [data-app-header] :is(button, a):has(svg) { max-width: 44px; }
-    [data-app-header] a[href="/store"] { max-width: 5rem; min-width: 28px; flex-shrink: 1; }
-    [data-app-header] svg { max-width: 24px; max-height: 24px; }
-    [data-app-header] [data-slot="avatar"] { max-width: 40px; max-height: 40px; }
+  /* 확대 시에도 로고와 검색·알림·크라운을 같은 행에 남긴다. */
+  @container appbar (width < 20rem) {
+    [data-app-header] { --bar-gutter: 0.5rem; }
+    [data-app-header] :is(button, a):has(svg) { flex-shrink: 1; min-width: 28px; }
   }
   .catalog-width {
     width: 100%;
@@ -218,11 +251,13 @@ body:has([data-home-nav]) [data-app-header] { border-bottom-color: transparent; 
     margin-inline: auto;
     padding-inline: var(--catalog-gutter);
   }
+  /* 작품 격자: 휴대폰 2열, 태블릿 3·4열, PC 5·6열 */
   .poster-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.625rem var(--poster-gap);
+    gap: 1.25rem var(--poster-gap);
   }
+  /* 작품 가로 줄: 휴대폰·태블릿은 화면 끝까지 이어 넘기고, PC는 격자와 같은 폭으로 한 줄에 5·6장을 둔다 */
   .poster-shelf {
     position: relative;
     display: flex;
@@ -232,37 +267,34 @@ body:has([data-home-nav]) [data-app-header] { border-bottom-color: transparent; 
     scrollbar-width: none;
     padding-block: 4px;
     margin-block: -4px;
-    padding-inline: 4px;
-    margin-inline: -4px;
-    scroll-padding-inline: 4px;
+    padding-inline: var(--catalog-gutter);
+    margin-inline: calc(0px - var(--catalog-gutter));
+    scroll-padding-inline: var(--catalog-gutter);
   }
   .poster-shelf > * {
-    flex: 0 0 42.3%;
+    flex: 0 0 8.625rem;
     scroll-snap-align: start;
     min-width: 0;
   }
-  @media (width < 40rem) {
-    .poster-shelf {
-      margin-right: calc(0px - var(--catalog-gutter));
-      padding-right: var(--catalog-gutter);
-    }
-  }
   @media (width >= 40rem) {
+    .poster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .poster-shelf > * { flex-basis: 10rem; }
+  }
+  @media (width >= 48rem) {
     .poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .poster-shelf > * { flex-basis: calc((100% - 3 * var(--poster-gap)) / 4); }
   }
   @media (width >= 64rem) {
+    .poster-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 1.75rem; }
+    .poster-shelf {
+      padding-inline: 4px;
+      margin-inline: -4px;
+      scroll-padding-inline: 4px;
+    }
+    .poster-shelf > * { flex-basis: calc((100% - 4 * var(--poster-gap)) / 5); }
+  }
+  @media (width >= 80rem) {
     .poster-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .poster-shelf > * { flex-basis: calc((100% - 5 * var(--poster-gap)) / 6); }
-  }
-  .bg-brand {
-    background-color: var(--brand-fill-from);
-  }
-  .text-brand {
-    background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
   }
   .scrollbar-none {
     scrollbar-width: none;

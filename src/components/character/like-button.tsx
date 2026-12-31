@@ -13,10 +13,12 @@ export function LikeButton({
   characterId,
   initialLiked,
   loggedIn,
+  className,
 }: {
   characterId: string;
   initialLiked: boolean;
   loggedIn: boolean;
+  className?: string;
 }) {
   const router = useRouter();
   const [liked, setLiked] = useState(initialLiked);
@@ -41,10 +43,11 @@ export function LikeButton({
 
   return (
     <Button
-      variant="ghost"
+      type="button"
+      variant="outline"
       onClick={onClick}
       disabled={pending}
-      className="size-11 shrink-0 rounded-full"
+      className={cn("size-11 p-0", className)}
       aria-pressed={liked}
       aria-label="좋아요"
     >

@@ -21,7 +21,7 @@ export function SyncPricesButton() {
   }
 
   return (
-    <Button type="button" variant="outline" onClick={onSync} disabled={pending} className="h-9 rounded-xl px-3.5">
+    <Button type="button" variant="outline" onClick={onSync} disabled={pending} className="h-9 px-3.5">
       {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
       Venice 단가 동기화
     </Button>

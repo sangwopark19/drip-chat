@@ -52,8 +52,9 @@ import { CommandChip } from "./command-palette";
 import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
 import { CommandDocument } from "./command-document";
 import { MessageBody } from "./message-body";
-import { AnswerTyping, UserBubble } from "./room-layout";
-import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
+import { AnswerTyping } from "./room-layout";
+import { Face, type ResolveSpeaker } from "./reply-segments";
+import { replyPieces, STORY_TEXT, StoryMine, StoryReply, StoryWaiting } from "./story";
 
 export { findEmotionImage };
 
@@ -86,9 +87,12 @@ type Props = {
   images: CharacterImage[];
   /** 답변 본문 이미지 (img:코드·허용된 ![](주소), 멀티 이미지 설정 반영) */
   bodyImages: BodyImages;
+  /** 이야기 글 크기 (기본이면 빈 글) */
   textSizeClass: string;
-  /** 내 말풍선 색 클래스 (BUBBLE_COLORS) */
-  bubbleClass: string;
+  /** 내 말풍선 색 클래스 (BUBBLE_COLORS). 기본 색이면 없다 */
+  bubbleClass?: string;
+  /** 답변을 기다리는 동안 화면을 못 보는 사람에게 읽어 줄 말 */
+  waitingText: string;
   storyMode: boolean;
   /** 이 작품이 고정 상태창을 켰는가. 켰을 때만 답변 끝의 상태창 태그(<hud …/>)를 본문에서 뺀다 */
   statusWindow: boolean;
@@ -122,7 +126,7 @@ type Props = {
   speakerRoster?: SpeakerRoster;
 };
 
-/** 답변 아래 차감 내역: 본문 글자 수와 이번 답변으로 실제 나간 값 */
+/** 답변 아래 차감 내역: 이번 답변으로 실제 나간 값. 누르면 내역을 펼친다 */
 function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
   const badgeId = useId();
   const charged = receipt.base + receipt.output + receipt.thinking - receipt.refunded;
@@ -137,8 +141,8 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" id={badgeId} aria-label="이번 답변 차감 내역" aria-labelledby={`${badgeId}-value ${badgeId}`} className="ml-1 shrink-0 rounded px-1 text-[13px] text-muted-foreground tabular-nums">
-          <span id={`${badgeId}-value`}>{receipt.chars.toLocaleString()}자 · {receipt.freeReply && charged === 0 ? "무료" : `${charged.toLocaleString()}${POINT_NAME}`}</span>
+        <button type="button" id={badgeId} aria-label="이번 답변 차감 내역" aria-labelledby={`${badgeId}-value ${badgeId}`} className="ml-auto min-h-11 shrink-0 rounded-full pl-3 text-label text-subtle tabular-nums hover:text-foreground">
+          <span id={`${badgeId}-value`}>{receipt.freeReply && charged === 0 ? "무료" : `${charged.toLocaleString()}${POINT_NAME}`}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="flex max-w-72 flex-col gap-2 text-[13px]">
@@ -175,7 +179,7 @@ function IconAction({
         <Button
           variant="ghost"
           size="icon"
-          className={cn("size-7 text-muted-foreground", active && "text-primary")}
+          className={cn("size-11 text-subtle hover:text-foreground", active && "text-primary")}
           disabled={disabled}
           onClick={onClick}
           aria-label={label}
@@ -231,14 +235,43 @@ function MessageItemInner(props: Props) {
     : parsed.body;
   const copy = () => navigator.clipboard.writeText(copyText).then(() => toast.success("복사했어요"));
 
+  const audioLabel = props.audio === "playing" ? "그만 듣기" : "듣기";
+  const canDraw = props.imagesEnabled && props.canSceneImage;
+  /** 마지막 답변은 자주 쓰는 다시 생성과 평가를 바로 보여 주고, 지난 답변은 모두 메뉴 안에 둔다 */
+  const openRow = role === "assistant" && isLast && !readOnly;
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" disabled={busy && !readOnly} aria-label="메시지 메뉴">
+        <Button variant="ghost" size="icon" className="size-11 shrink-0 text-subtle hover:text-foreground" disabled={busy && !readOnly} aria-label="메시지 메뉴">
           <MoreHorizontal className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={role === "user" ? "end" : "start"} className="w-52">
+      <DropdownMenuContent align={role === "user" ? "end" : "start"} className="w-60 [&_[role=menuitem]]:min-h-11">
+        {role === "assistant" && !readOnly && (
+          <>
+            {!openRow && (
+              <>
+                <DropdownMenuItem onSelect={() => actions.rate(id, "like")}>
+                  <ThumbsUp className={cn(props.rating === "like" && "fill-current")} /> {props.rating === "like" ? "좋아요 취소" : "좋아요"}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => actions.rate(id, "dislike")}>
+                  <ThumbsDown className={cn(props.rating === "dislike" && "fill-current")} /> {props.rating === "dislike" ? "아쉬워요 취소" : "아쉬워요"}
+                </DropdownMenuItem>
+              </>
+            )}
+            {!isDocument && (
+              <DropdownMenuItem disabled={props.audio === "loading"} onSelect={() => actions.listen(id, parsed.body)}>
+                <Volume2 /> {audioLabel}
+              </DropdownMenuItem>
+            )}
+            {canDraw && (
+              <DropdownMenuItem disabled={props.imageLoading} onSelect={() => actions.sceneImage(id)}>
+                <ImagePlus /> {attachment ? "장면 이미지 다시 만들기" : "장면 이미지 만들기"}
+              </DropdownMenuItem>
+            )}
+            {(!openRow || !isDocument || canDraw) && <DropdownMenuSeparator />}
+          </>
+        )}
         <DropdownMenuItem onSelect={copy}>
           <Copy /> 복사
         </DropdownMenuItem>
@@ -271,90 +304,64 @@ function MessageItemInner(props: Props) {
     </DropdownMenu>
   );
 
-  const assistantActions = !streaming && (
-    <div className="flex flex-wrap items-center gap-0.5 [&_button]:min-h-9 [&_button]:min-w-9">
+  // 받는 중에도 같은 높이의 줄을 남겨 답변이 끝날 때 글이 밀리지 않게 한다.
+  const assistantActions = streaming ? (
+    <div className="flex min-h-11 items-center"><AnswerTyping /></div>
+  ) : (
+    <div className={cn("-ml-3 flex flex-wrap items-center", !openRow && !props.receipt && "-my-2.5 [@media(hover:hover)]:opacity-60 group-hover:opacity-100 group-focus-within:opacity-100")}>
       {variants.length > 1 && (
-        <div className="mr-1 flex items-center text-xs text-muted-foreground">
-          <button
-            type="button"
-            className="rounded p-1 hover:bg-accent disabled:opacity-30"
-            disabled={busy || readOnly || variantIndex <= 0}
-            onClick={() => actions.selectVariant(id, variantIndex - 1)}
-            aria-label="이전 답변"
-          >
+        <div className="flex items-center text-label text-muted-foreground">
+          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-muted disabled:opacity-30"
+            disabled={busy || readOnly || variantIndex <= 0} onClick={() => actions.selectVariant(id, variantIndex - 1)} aria-label="이전 답변">
             <ChevronLeft className="size-4" />
           </button>
           <span className="tabular-nums">
             {Math.max(variantIndex, 0) + 1}/{variants.length}
           </span>
-          <button
-            type="button"
-            className="rounded p-1 hover:bg-accent disabled:opacity-30"
-            disabled={busy || readOnly || variantIndex < 0 || variantIndex >= variants.length - 1}
-            onClick={() => actions.selectVariant(id, variantIndex + 1)}
-            aria-label="다음 답변"
-          >
+          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-muted disabled:opacity-30"
+            disabled={busy || readOnly || variantIndex < 0 || variantIndex >= variants.length - 1} onClick={() => actions.selectVariant(id, variantIndex + 1)} aria-label="다음 답변">
             <ChevronRight className="size-4" />
           </button>
         </div>
       )}
-      {isLast && !readOnly && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" disabled={busy} aria-label="다시 생성">
-              <RefreshCw className="size-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52">
-            {props.replyCost !== undefined && (
-              <p className="px-2 py-1 text-xs text-muted-foreground tabular-nums">
-                {props.replyCost ? `다시 만들면 ${props.replyCost.toLocaleString()}${POINT_NAME}이 나가요` : "다시 만들어도 무료예요"}
-              </p>
-            )}
-            <DropdownMenuItem onSelect={() => actions.regenerate("again")}>
-              <RefreshCw /> 그냥 다시 생성
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => actions.regenerate("direction")}>
-              <Compass /> 원하는 방향으로 다시 생성
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => actions.regenerate("model")}>
-              <Cpu /> 다른 모델로 다시 생성
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-      {!readOnly && (
+      {openRow && (
         <>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-11 text-subtle hover:text-foreground" disabled={busy} aria-label="다시 생성">
+                <RefreshCw className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-60 [&_[role=menuitem]]:min-h-11">
+              {props.replyCost !== undefined && (
+                <p className="px-2 py-1 text-xs text-muted-foreground tabular-nums">
+                  {props.replyCost ? `다시 만들면 ${props.replyCost.toLocaleString()}${POINT_NAME}이 나가요` : "다시 만들어도 무료예요"}
+                </p>
+              )}
+              <DropdownMenuItem onSelect={() => actions.regenerate("again")}>
+                <RefreshCw /> 그냥 다시 생성
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => actions.regenerate("direction")}>
+                <Compass /> 원하는 방향으로 다시 생성
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => actions.regenerate("model")}>
+                <Cpu /> 다른 모델로 다시 생성
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <IconAction label="좋아요" active={props.rating === "like"} disabled={busy} onClick={() => actions.rate(id, "like")}>
-            <ThumbsUp className={cn("size-3.5", props.rating === "like" && "fill-current")} />
+            <ThumbsUp className={cn("size-4", props.rating === "like" && "fill-current")} />
           </IconAction>
           <IconAction label="아쉬워요" active={props.rating === "dislike"} disabled={busy} onClick={() => actions.rate(id, "dislike")}>
-            <ThumbsDown className={cn("size-3.5", props.rating === "dislike" && "fill-current")} />
+            <ThumbsDown className={cn("size-4", props.rating === "dislike" && "fill-current")} />
           </IconAction>
-          {!isDocument && <IconAction
-            label={props.audio === "playing" ? "그만 듣기" : "듣기"}
-            active={props.audio === "playing"}
-            disabled={props.audio === "loading"}
-            onClick={() => actions.listen(id, parsed.body)}
-          >
-            {props.audio === "loading" ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : props.audio === "playing" ? (
-              <Pause className="size-3.5" />
-            ) : (
-              <Volume2 className="size-3.5" />
-            )}
-          </IconAction>}
-          {props.imagesEnabled && props.canSceneImage && (
-            <IconAction
-              label={attachment ? "장면 이미지 다시 만들기" : "장면 이미지 만들기"}
-              disabled={props.imageLoading}
-              onClick={() => actions.sceneImage(id)}
-            >
-              <ImagePlus className="size-3.5" />
-            </IconAction>
-          )}
         </>
+      )}
+      {/* 듣는 동안에는 메뉴를 열지 않고 멈출 수 있어야 한다. */}
+      {props.audio !== "idle" && (
+        <IconAction label={audioLabel} active={props.audio === "playing"} disabled={props.audio === "loading"} onClick={() => actions.listen(id, parsed.body)}>
+          {props.audio === "loading" ? <Loader2 className="size-4 animate-spin" /> : <Pause className="size-4" />}
+        </IconAction>
       )}
       {menu}
       {props.receipt && <ReceiptBadge receipt={props.receipt} />}
@@ -371,10 +378,10 @@ function MessageItemInner(props: Props) {
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+        <Button size="lg" variant="ghost" onClick={() => setEditing(false)}>
           취소
         </Button>
-        <Button size="sm" onClick={saveEdit} disabled={!draft.trim()}>
+        <Button size="lg" onClick={saveEdit} disabled={!draft.trim()}>
           저장
         </Button>
       </div>
@@ -386,33 +393,28 @@ function MessageItemInner(props: Props) {
     const { command, rest } = parseCommand(text, displayCommands(props.commands ?? [], props.recordedCommand));
     const userBody = command ? rest : text;
     const shortcutChip = command && <CommandChip label={command.label} />;
-    return (
-      <div className={cn("group flex flex-col gap-1", props.storyMode ? "items-stretch" : "items-end")}>
-        {editing ? (
-          editor
-        ) : props.storyMode ? (
-          <div className="flex flex-col gap-1 rounded-xl border-l-2 border-primary/50 bg-muted/40 px-4 py-2.5">
-            <p className="text-[11px] font-semibold text-primary">{props.userName}</p>
-            {shortcutChip}
-            {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
-          </div>
-        ) : (
-          <UserBubble text={userBody} textClassName={props.textSizeClass} bubbleClass={props.bubbleClass}>
-            {shortcutChip}
-          </UserBubble>
-        )}
-        <div className={cn("flex justify-end opacity-100 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100", props.storyMode && "justify-start")}>
-          {!editing && !streaming && menu}
+    if (editing) return editor;
+    if (props.storyMode) return (
+      <div className="group flex items-start gap-1 rounded-card bg-muted/50 py-2.5 pr-1 pl-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-sub font-bold text-muted-foreground">{props.userName}</p>
+          {shortcutChip}
+          {userBody && <MessageBody text={userBody} className={cn(STORY_TEXT, props.textSizeClass)} />}
         </div>
+        {!streaming && menu}
+      </div>
+    );
+    return (
+      <div className="group flex min-w-0 items-end justify-end">
+        <div className="shrink-0 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">{!streaming && menu}</div>
+        <StoryMine text={userBody} className={cn("ml-0", props.bubbleClass && [props.bubbleClass, "text-foreground ring-1"], props.textSizeClass)}>{shortcutChip}</StoryMine>
       </div>
     );
   }
 
-  const typing = <AnswerTyping />;
-
   const metaChip = (parsed.meta.date || parsed.meta.location) && (
-    <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-      <MapPin className="size-3" />
+    <span className="flex items-center gap-1 text-label text-subtle">
+      <MapPin aria-hidden className="size-3" />
       {[parsed.meta.date, parsed.meta.location].filter(Boolean).join(" · ")}
     </span>
   );
@@ -420,13 +422,13 @@ function MessageItemInner(props: Props) {
   const sceneImage = (attachment || props.imageLoading) && (
     <div className="w-56 sm:w-64">
       {props.imageLoading ? (
-        <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-xl bg-muted text-xs text-muted-foreground">
+        <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-card bg-muted text-xs text-muted-foreground">
           <Loader2 className="size-5 animate-spin" />
           장면을 그리는 중이에요
         </div>
       ) : attachment ? (
         <>
-          <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
+          <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-card ring-1 ring-border">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={attachment.url} alt="AI가 만든 장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
           </button>
@@ -462,7 +464,7 @@ function MessageItemInner(props: Props) {
     <button
       type="button"
       onClick={() => actions.sceneImage(id)}
-      className="flex w-56 items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-3 py-2.5 text-left transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-64"
+      className="flex w-56 items-center gap-3 rounded-card border border-dashed border-primary/40 bg-primary/5 px-3 py-2.5 text-left transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-64"
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
         <Camera className="size-4" />
@@ -474,83 +476,58 @@ function MessageItemInner(props: Props) {
     </button>
   );
 
+  const main = { name: props.characterName, imageUrl: faceUrl, imageFace: faceFrame, imageCaption: faceCaption };
+  const waiting = <StoryWaiting character={main} busy={props.waitingText} />;
   const visibleReply = isLast && !editing && !!parsed.body.trim() ? "" : undefined;
   if (isDocument) {
     return (
       <div data-reader-reply={visibleReply} className="group flex min-w-0 flex-col gap-2">
         {editing ? editor : parsed.body
-          ? <CommandDocument layout={layout} text={parsed.body} images={props.bodyImages} className={props.textSizeClass} />
-          : typing}
+          ? <CommandDocument layout={layout} text={parsed.body} images={props.bodyImages} className={cn("text-body leading-relaxed", props.textSizeClass)} />
+          : waiting}
         {sceneImage}
         {photoCard}
-        {!editing && assistantActions}
+        {!editing && !!parsed.body && assistantActions}
+      </div>
+    );
+  }
+
+  if (editing) return editor;
+  const photoAndScene = <>{!inlineSplit && sceneImage}{photoCard}</>;
+
+  if (props.storyMode) {
+    if (!parsed.body) return waiting;
+    return (
+      <div data-reader-reply={visibleReply} className="group flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <FaceImg src={props.avatarUrl} face={props.avatarFace} name={props.characterName} className="size-7 text-xs" />
+          <span className="text-sub font-bold text-primary">{props.characterName}</span>
+          {metaChip}
+        </div>
+        {emotionImage && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={emotionImage.url} alt={emotionImage.emotion} className="w-44 rounded-card object-cover sm:w-56" />
+        )}
+        {renderBody(cn(STORY_TEXT, props.textSizeClass))}
+        {photoAndScene}
+        {assistantActions}
       </div>
     );
   }
 
   // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 화자를 알 수 없으면 얼굴을 붙이지 않는다.
-  const segments =
-    !props.storyMode && !editing && parsed.body
-      ? segmentReply(parsed.body, { source: "assistant", images: props.bodyImages, slotAt: inlineSplit?.at, streaming, speakers })
-      : null;
-
-  if (props.storyMode) {
-    return (
-      <div data-reader-reply={visibleReply} className="group flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <FaceImg src={props.avatarUrl} face={props.avatarFace} name={props.characterName} className="size-6" />
-          <span className="text-sm font-semibold">{props.characterName}</span>
-          {metaChip}
-        </div>
-        {emotionImage && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={emotionImage.url} alt={emotionImage.emotion} className="w-44 rounded-xl object-cover sm:w-56" />
-        )}
-        {editing ? editor : parsed.body ? renderBody(cn("px-1", props.textSizeClass)) : typing}
-        {!inlineSplit && sceneImage}
-        {photoCard}
-        <div className={cn("transition", !isLast && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>{!editing && assistantActions}</div>
-      </div>
-    );
-  }
-
-  if (segments) {
-    return (
-      <div data-reader-reply={visibleReply} className="group flex flex-col gap-1.5">
-        {metaChip && <div className="flex flex-wrap items-center gap-2">{metaChip}</div>}
-        <ReplySegments
-          segments={segments}
-          character={{ name: props.characterName, imageUrl: faceUrl, imageFace: faceFrame, imageCaption: faceCaption }}
-          resolveSpeaker={props.resolveSpeaker}
-          textClassName={props.textSizeClass}
-          slot={inlineSplit?.node}
-        />
-        {!inlineSplit && sceneImage}
-        {photoCard}
-        <div className={cn("transition", !isLast && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>{assistantActions}</div>
-      </div>
-    );
-  }
-
+  const reply = {
+    segments: segmentReply(parsed.body, { source: "assistant", images: props.bodyImages, slotAt: inlineSplit?.at, streaming, steady: true, speakers }) ?? [],
+    character: main, resolveSpeaker: props.resolveSpeaker, streaming,
+  };
+  // 받는 중이라 자리가 정해진 글이 아직 없으면 기다리는 표시를 그대로 둔다.
+  if (streaming && !replyPieces(reply).length) return waiting;
   return (
-    <div data-reader-reply={visibleReply} className="group flex gap-3">
-      <Face url={faceUrl} face={faceFrame} name={props.characterName} caption={faceCaption} className="mt-0.5 size-9" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">{props.characterName}</span>
-          {metaChip}
-        </div>
-        {editing ? (
-          editor
-        ) : (
-          <div className="rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border">
-            {parsed.body ? renderBody(props.textSizeClass) : typing}
-          </div>
-        )}
-        {!inlineSplit && sceneImage}
-        {photoCard}
-        <div className={cn("transition", !isLast && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>{!editing && assistantActions}</div>
-      </div>
+    <div data-reader-reply={visibleReply} className="group flex min-w-0 flex-col gap-2">
+      {metaChip}
+      <StoryReply {...reply} faceComponent={Face} slot={inlineSplit?.node} className={props.textSizeClass} />
+      {photoAndScene}
+      {assistantActions}
     </div>
   );
 }

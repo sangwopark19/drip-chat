@@ -90,7 +90,7 @@ async function EventDetail({
         }
         action={
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" className="h-9 rounded-xl">
+            <Button asChild size="sm" className="h-9">
               <Link href={`${path}/edit`}>
                 <Pencil /> 내용 고치기
               </Link>
@@ -121,7 +121,7 @@ const matchEntry = (e: EventEntry, q: string) => !q || `${e.name} ${e.creatorNam
 
 function CsvButton({ path, kind, label }: { path: string; kind: "claims" | "entries"; label: string }) {
   return (
-    <Button asChild variant="outline" size="sm" className="rounded-lg">
+    <Button asChild variant="outline" size="sm">
       {/* 파일 응답이라 Link 대신 a를 쓴다 */}
       <a href={`${path}/export?kind=${kind}`} download>
         <Download /> {label}

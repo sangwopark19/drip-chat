@@ -131,7 +131,7 @@ export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; pai
           aria-label="사유"
           className="h-9 flex-1 rounded-xl"
         />
-        <Button type="submit" disabled={pending || blocked} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">
+        <Button type="submit" disabled={pending || blocked} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 px-3.5">
           {pending && <Loader2 className="animate-spin" />}
           {direction === "grant" ? "지급" : "회수"}
         </Button>
@@ -199,7 +199,7 @@ export function StarAdjustForm({ userId }: { userId: string }) {
           aria-label="플로린 조정 사유"
           className="h-9 flex-1 rounded-xl"
         />
-        <Button type="submit" disabled={pending} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">
+        <Button type="submit" disabled={pending} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 px-3.5">
           {pending && <Loader2 className="animate-spin" />}
           {direction === "grant" ? "지급" : "회수"}
         </Button>
@@ -242,7 +242,7 @@ export function AdultRevokeButton({ userId, verified }: { userId: string; verifi
       variant="outline"
       size="sm"
       disabled={!verified || pending}
-      className="h-9 rounded-xl"
+      className="h-9"
       onClick={() => {
         if (!window.confirm("이 사용자의 성인 인증을 해제할까요? 성인 콘텐츠 보기도 함께 꺼져요.")) return;
         startTransition(async () => {

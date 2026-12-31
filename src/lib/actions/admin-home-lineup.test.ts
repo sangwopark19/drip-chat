@@ -147,7 +147,7 @@ test("영역별 저장·충돌·복원은 독립적이고 부스트 만료와 �
   assert.equal((await actions.saveHomeLineup(newBoost.data, "boost")).ok, false);
   assert.equal((await home.getHomeSections(null, "all")).find(row => row.kind === "boost")?.items.length, 2);
   t.mock.timers.setTime(Date.parse("2026-12-29T00:00:00Z"));
-  assert.deepEqual((await boosted())?.items, []);
+  assert.equal(await boosted(), undefined);
   const reset = await actions.saveHomeLineup({ ...newBoost.data, opening: [], later: [] }, "boost");
   assert.ok(reset.ok);
   assert.deepEqual((await queries.readHomeLineups()).christmas, c.data);

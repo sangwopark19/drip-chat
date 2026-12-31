@@ -56,7 +56,7 @@ export function SettingsLink({ href, external, ...props }: RowProps & { href: st
         <RowBody {...props} />
         <ChevronRight
           aria-hidden
-          className="size-4 shrink-0 text-muted-foreground/70 transition group-hover:translate-x-0.5 group-hover:text-foreground"
+          className="size-4 shrink-0 text-subtle transition group-hover:translate-x-0.5 group-hover:text-foreground"
         />
       </Link>
     </li>

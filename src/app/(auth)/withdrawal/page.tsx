@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "탈퇴 대기" };
 
 export default function WithdrawalPage() {
   return (
-    <AuthShell>
+    <AuthShell back={false}>
       <Suspense fallback={<AuthFormSkeleton />}>
         <WithdrawalPending />
       </Suspense>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChatSkeleton } from "@/components/chat/chat-skeleton";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics/track";
 import { reportAdConversion } from "@/lib/ads/pixels";
@@ -52,21 +53,28 @@ export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?:
     }
   }
   useEffect(() => { auto.current?.requestSubmit(); }, []);
+  if (!issue) return (
+    <div data-track-mask>
+      <h1 className="sr-only">{work ? withJosa(work.name, "과") + " 대화하기" : "대화 이어가기"}</h1>
+      <p role="status" className="sr-only">대화방을 열고 있어요.</p>
+      <form hidden ref={auto} onSubmit={e => { e.preventDefault(); void enter(); }} />
+      <ChatSkeleton />
+    </div>
+  );
   return (
     <section className="m-auto flex w-full max-w-sm flex-col gap-4 p-6 text-center" data-track-mask>
-      <h1 className="text-xl font-bold">{needsCode ? "다른 브라우저에서 대화 이어가기" : work ? withJosa(work.name, "과") + " 대화하기" : "대화 이어가기"}</h1>
-      <p role="status" className="break-keep text-sm text-muted-foreground">{issue ? issues[issue] : "대화방을 열고 있어요."}</p>
-      <form hidden ref={auto} onSubmit={e => { e.preventDefault(); void enter(); }} />
+      <h1 className="text-title">{needsCode ? "다른 브라우저에서 대화 이어가기" : work ? withJosa(work.name, "과") + " 대화하기" : "대화 이어가기"}</h1>
+      <p role="status" className="break-keep text-sm text-muted-foreground">{issues[issue]}</p>
       {needsCode && (
         <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void enter(String(new FormData(e.currentTarget).get("code"))); }}>
-          <input className="h-12 rounded-xl border text-center tracking-widest" inputMode="numeric" autoComplete="off"
+          <input className="h-12 rounded-card border text-center tracking-widest" inputMode="numeric" autoComplete="off"
             pattern="[0-9]{8}" required maxLength={8} aria-label="이어가기 번호" name="code" placeholder="8자리 번호 붙여넣기" />
-          <Button>대화 이어가기</Button>
+          <Button size="cta">대화 이어가기</Button>
         </form>
       )}
-      {issue === "confirm" && <Button onClick={() => void enter(undefined, true)}>이 계정에서 이어가기</Button>}
-      {(issue === "busy" || issue === "network") && <Button onClick={() => void enter()}>다시 시도</Button>}
-      {issue && <a className="text-sm underline" href={work ? "/character/" + work.id : "/"}>{work ? "작품 상세 보기" : "홈으로"}</a>}
+      {issue === "confirm" && <Button size="cta" onClick={() => void enter(undefined, true)}>이 계정에서 이어가기</Button>}
+      {(issue === "busy" || issue === "network") && <Button size="cta" onClick={() => void enter()}>다시 시도</Button>}
+      <a className="inline-flex min-h-11 items-center self-center px-3 text-sm underline" href={work ? "/character/" + work.id : "/"}>{work ? "작품 상세 보기" : "홈으로"}</a>
     </section>
   );
 }

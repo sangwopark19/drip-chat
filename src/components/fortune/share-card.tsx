@@ -83,10 +83,10 @@ function ShareBody({ reading }: { reading: Reading }) {
       <div className="flex h-[46dvh] items-center justify-center">
         <canvas ref={canvas} role="img" aria-label={`${reading.share.heading}. ${reading.share.title} ${reading.share.quote}`} className="max-h-full max-w-full rounded-xl" />
       </div>
-      <Button type="button" size="lg" className="h-12 rounded-xl text-base" disabled={!ready} onClick={() => void run("share")}><Share2 />공유하기</Button>
+      <Button type="button" size="lg" className="h-12 text-base" disabled={!ready} onClick={() => void run("share")}><Share2 />공유하기</Button>
       <div className="grid grid-cols-2 gap-2">
-        <Button type="button" variant="outline" className="h-11 rounded-xl" disabled={!ready} onClick={() => void run("download")}><Download />이미지 저장</Button>
-        <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => { trackEvent("saju_share_click", { channel: "link", kind: reading.kind }); void copyLink(reading.kind); }}><Link2 />링크 복사</Button>
+        <Button type="button" variant="outline" className="h-11" disabled={!ready} onClick={() => void run("download")}><Download />이미지 저장</Button>
+        <Button type="button" variant="outline" className="h-11" onClick={() => { trackEvent("saju_share_click", { channel: "link", kind: reading.kind }); void copyLink(reading.kind); }}><Link2 />링크 복사</Button>
       </div>
     </>
   );
@@ -96,7 +96,7 @@ export function ShareCard({ reading }: { reading: Reading }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" size="lg" className="h-12 rounded-xl text-base" onClick={() => setOpen(true)}><Share2 />공유 카드 만들기</Button>
+      <Button type="button" variant="outline" size="lg" className="h-12 text-base" onClick={() => setOpen(true)}><Share2 />공유 카드 만들기</Button>
       <NightDialog open={open} onClose={() => setOpen(false)} title="공유 카드" description="생년월일, 태어난 시각, 성별은 담기지 않아요.">
         <ShareBody reading={reading} />
         <Button type="button" variant="ghost" onClick={() => setOpen(false)}>닫기</Button>

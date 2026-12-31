@@ -9,7 +9,7 @@ import { boxedInputClass, Field, InputBox } from "./field";
  */
 
 function AiBadge() {
-  return <span className="rounded-md bg-primary/15 px-1.5 py-px text-[10px] font-semibold text-primary">AI에 전달돼요</span>;
+  return <span className="rounded-md bg-primary/15 px-1.5 py-px text-xs font-semibold text-primary">AI에 전달돼요</span>;
 }
 
 export function ScenarioStartFields({

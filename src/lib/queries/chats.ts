@@ -11,7 +11,7 @@ import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 import { parseFace } from "@/lib/face-frame";
-import { characterAccess, faceImageFrame, faceImageUrl } from "@/lib/queries/characters";
+import { characterAccess, coverImageUrl, faceImageFrame, faceImageUrl } from "@/lib/queries/characters";
 import { activeStatusWindow } from "@/lib/status-window";
 
 /** 대화 목록의 캐릭터 얼굴: 비공개 에셋을 건너뛴 첫 공개 이미지 (목록 표지가 아니라 대표 이미지) */
@@ -137,7 +137,7 @@ export async function roomLastLine(viewer: CurrentUser, roomId: string) {
   return row ? previewLine(row, viewer.name) : null;
 }
 
-/** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */
+/** 채팅 목록: 방마다 작품 표지, 마지막 메시지 미리보기, 캐릭터 상태 포함 */
 export async function listRooms(userId: string) {
   await connection();
   return db
@@ -148,8 +148,7 @@ export async function listRooms(userId: string) {
       title: chatRooms.title,
       characterId: characters.id,
       characterName: characters.name,
-      characterImage,
-      characterPairing: characters.pairing,
+      characterImage: coverImageUrl,
       characterStatus: characters.status,
       characterModeration: characters.moderation,
       characterVisibility: characters.visibility,
@@ -159,14 +158,9 @@ export async function listRooms(userId: string) {
       ...roomPreviewColumns,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
-      personaName: personas.name,
-      noteTitle: userNotes.title,
-      hasRoomMemo: sql<boolean>`length(${chatRooms.userNote}) > 0`,
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .leftJoin(personas, eq(personas.id, chatRooms.personaId))
-    .leftJoin(userNotes, eq(userNotes.id, chatRooms.userNoteId))
     .where(and(eq(chatRooms.userId, userId), currentRoomMode(userId), notBlockedWork(userId)))
     .orderBy(desc(chatRooms.lastMessageAt));
 }

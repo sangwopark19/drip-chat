@@ -228,8 +228,8 @@ export function CastTab({ draft, update, problems }: TabProps) {
                   <button type="button" onClick={() => toggle(member.id)} className="flex min-w-0 flex-1 flex-col text-left">
                     <span className={cn("truncate text-sm font-semibold", !member.name.trim() && "text-muted-foreground")}>
                       {member.name.trim() || "이름 없음"}
-                      {member.hideOnProfile && <span className="ml-1.5 text-[11px] text-muted-foreground">소개에서 숨김</span>}
-                      {member.pinned && <span className="ml-1.5 text-[11px] font-medium text-primary">항상 불러오기</span>}
+                      {member.hideOnProfile && <span className="ml-1.5 text-xs text-muted-foreground">소개에서 숨김</span>}
+                      {member.pinned && <span className="ml-1.5 text-xs font-medium text-primary">항상 불러오기</span>}
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
                       {member.role.trim() || "한 줄 역할을 적어 주세요"} · {chars.toLocaleString()}자
@@ -393,7 +393,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                             onClick={() => patch(member.id, { imageId: undefined })}
                             aria-pressed={!image}
                             className={cn(
-                              "flex size-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border text-[10px] text-muted-foreground transition-colors hover:bg-accent/50",
+                              "flex size-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs text-muted-foreground transition-colors hover:bg-accent/50",
                               !image ? "border-primary bg-primary/10 text-primary" : "border-border",
                             )}
                           >
@@ -427,12 +427,12 @@ export function CastTab({ draft, update, problems }: TabProps) {
                                   <Lock className="absolute right-0.5 top-0.5 size-3 rounded-sm bg-black/60 p-px text-white" aria-hidden />
                                 )}
                                 {!owner && img.hidden && (
-                                  <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] leading-4 text-white">비공개</span>
+                                  <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-xs leading-4 text-white">비공개</span>
                                 )}
                                 {owner && (
                                   <span
                                     className={cn(
-                                      "absolute inset-x-0 bottom-0 truncate px-0.5 text-center text-[9px] leading-4",
+                                      "absolute inset-x-0 bottom-0 truncate px-0.5 text-center text-xs leading-4",
                                       mine ? "bg-primary/80 text-primary-foreground" : "bg-black/60 text-white",
                                     )}
                                   >

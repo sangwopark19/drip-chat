@@ -35,7 +35,7 @@ function Submit({ pending, disabled, error, children }: { pending: boolean; disa
   return (
     <>
       {error && <p role="alert" className="text-sm text-[#ff9d92]">{error}</p>}
-      <Button type="submit" size="lg" className="h-12 w-full rounded-xl text-base" disabled={pending || disabled}>
+      <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={pending || disabled}>
         {pending && <Loader2 className="animate-spin" />}
         {children}
       </Button>
@@ -121,7 +121,7 @@ export function TarotSteps(props: StepProps) {
         <Speech character={character}>세 장만 뽑겠습니다. 지금, 걸림돌, 그리고 조언. 어떤 일로 오셨습니까?</Speech>
         <div className="grid grid-cols-2 gap-2">
           {TAROT_TOPICS.map((t) => (
-            <Button key={t.id} type="button" variant="outline" className="h-14 rounded-xl text-base" onClick={() => setTopic(t.id)}>{t.label}</Button>
+            <Button key={t.id} type="button" variant="outline" className="h-14 text-base" onClick={() => setTopic(t.id)}>{t.label}</Button>
           ))}
         </div>
       </>
