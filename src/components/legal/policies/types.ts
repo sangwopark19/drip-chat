@@ -34,6 +34,12 @@ export const OVERHAUL_EFFECTIVE_DATE = "2026-12-07";
  */
 export const FLAT_PRICE_TERMS_DATE = "2026-12-30";
 
+/**
+ * 성인 인증을 마치면 '성인작 보기'가 함께 켜지게 바꾸면서, 이용약관과 청소년 보호 정책의 "직접 '성인작 보기'를 켠" 문장을 고친 시행일.
+ * 그 동작을 운영에 반영한 날 문장도 함께 고쳤다. 운영자 결정으로 공지 기간을 두지 않았고, 공지사항 대신 개발자 노트에 적었다.
+ */
+export const ADULT_VIEW_EFFECTIVE_DATE = "2026-12-31";
+
 /** 외부 홍보 개정안의 예정일. 배포 전에 공지와 제작자 개별 통지를 모두 마친 날부터 60일 이상인지 확인한다. */
 export const PROMOTION_EFFECTIVE_DATE = "2027-02-15";
 

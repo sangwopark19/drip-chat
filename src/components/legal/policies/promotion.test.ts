@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findPolicy, findPreviousPolicy } from "./index";
 import { terms as overhaulTerms } from "./previous/terms-2026-12-07";
-import { effectiveDateLabel, FLAT_PRICE_TERMS_DATE, OVERHAUL_EFFECTIVE_DATE, PROMOTION_EFFECTIVE_DATE } from "./types";
+import { terms as flatPriceTerms } from "./previous/terms-2026-12-30";
+import { ADULT_VIEW_EFFECTIVE_DATE, effectiveDateLabel, FLAT_PRICE_TERMS_DATE, OVERHAUL_EFFECTIVE_DATE, PROMOTION_EFFECTIVE_DATE } from "./types";
 
 test("이용약관과 제작자 운영 정책은 같은 날 바뀌고, 직전 시행본은 별도로 남는다", () => {
   for (const slug of ["terms", "creator"]) {
@@ -10,7 +11,7 @@ test("이용약관과 제작자 운영 정책은 같은 날 바뀌고, 직전 �
     const previous = findPreviousPolicy(slug);
     assert.ok(next && previous);
     assert.equal(next.effectiveDate, PROMOTION_EFFECTIVE_DATE);
-    assert.equal(previous.effectiveDate, slug === "terms" ? FLAT_PRICE_TERMS_DATE : OVERHAUL_EFFECTIVE_DATE);
+    assert.equal(previous.effectiveDate, slug === "terms" ? ADULT_VIEW_EFFECTIVE_DATE : OVERHAUL_EFFECTIVE_DATE);
     const changed = next.sections.filter((s, i) => JSON.stringify(s) !== JSON.stringify(previous.sections[i]));
     assert.deepEqual(changed.map((s) => s.title), [slug === "terms" ? "게시물과 AI 생성물의 권리" : "회사의 약속"]);
     const scope = changed[0].blocks.flat().join(" ");
@@ -39,7 +40,8 @@ test("외부 홍보 개정으로 유료 크라운의 유효기간과 환불 기�
 });
 
 test("2026-12-30 이용약관은 답변 뒤 차감 문장 하나만 지우고, 유료 크라운 기산일은 그대로 둔다", () => {
-  const applied = findPreviousPolicy("terms")!;
+  const applied = flatPriceTerms;
+  assert.equal(applied.effectiveDate, FLAT_PRICE_TERMS_DATE);
   const sentence = " 답변이 모델별 기본 분량보다 길면 넘은 분량만큼 답변이 끝난 뒤 더 차감될 수 있어요.";
   const before = JSON.stringify(overhaulTerms.sections);
   assert.equal(before.split(sentence).length, 2);
