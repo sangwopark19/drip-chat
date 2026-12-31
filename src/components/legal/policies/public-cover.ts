@@ -1,7 +1,7 @@
 import { ADULT_VIEW_EFFECTIVE_DATE, type Policy, type PolicyBlock } from "./types";
 
 export const PUBLIC_COVER_DATE = "2026-12-22";
-// 2027-01-12 성인 인증을 마치면 '성인작 보기'가 함께 켜지게 바뀌어, 회원이 직접 켠다는 표현을 "켜져 있어야"로 고쳤다(이용약관·청소년 보호 정책과 같은 날).
+// 2026-12-31 성인 인증을 마치면 '성인작 보기'가 함께 켜지게 바뀌어, 회원이 직접 켠다는 표현을 "켜져 있어야"로 고쳤다(이용약관·청소년 보호 정책과 같은 날).
 export const PUBLIC_COVER_RULE = "성인 작품도 전체 이용가 기준으로 별도 심사한 표지와 제목, 소개를 19 표시와 함께 인증 전 웹 홈과 상세에 보여 줄 수 있어요. 성인용 본문과 추가 이미지, 대화는 성인 인증을 마치고 ‘성인작 보기’가 켜져 있어야 이용할 수 있어요.";
 
 const changes: Record<string, [string, string]> = {

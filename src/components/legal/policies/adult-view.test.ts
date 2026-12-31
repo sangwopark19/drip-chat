@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findPolicy, findPreviousPolicy, POLICIES } from "./index";
-import { ADULT_VIEW_AFTER, ADULT_VIEW_BEFORE } from "./previous/terms-2027-01-12";
+import { ADULT_VIEW_AFTER, ADULT_VIEW_BEFORE } from "./previous/terms-2026-12-31";
 import { terms as flatPriceTerms } from "./previous/terms-2026-12-30";
 import { publicCoverPolicy } from "./public-cover";
 import { ADULT_VIEW_EFFECTIVE_DATE, OVERHAUL_EFFECTIVE_DATE } from "./types";
 
-test("2027-01-12 이용약관은 '성인작 보기' 문장 하나만 고치고, 예정본에도 같은 문장이 들어간다", () => {
+test("2026-12-31 이용약관은 '성인작 보기' 문장 하나만 고치고, 예정본에도 같은 문장이 들어간다", () => {
   const applied = findPreviousPolicy("terms")!;
   assert.equal(applied.effectiveDate, ADULT_VIEW_EFFECTIVE_DATE);
   const before = JSON.stringify(flatPriceTerms.sections);

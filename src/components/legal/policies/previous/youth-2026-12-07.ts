@@ -1,5 +1,5 @@
 /*
- * 개정 전 문서(보존본): 2026-12-07부터 2027-01-12 개정(ADULT_VIEW_EFFECTIVE_DATE) 전까지 적용된 내용이다.
+ * 개정 전 문서(보존본): 2026-12-07부터 2026-12-31 개정(ADULT_VIEW_EFFECTIVE_DATE) 전까지 적용된 내용이다.
  * 문장을 고치지 않는다. /policy/youth/previous 에서 보여 준다(previous/index.ts). 그보다 앞선 2026-11-19 시행본은 previous/youth.ts다.
  */
 import { APP_NAME } from "@/lib/config";
