@@ -410,6 +410,7 @@ export function WorkDetail({
   const dialog = useRef<HTMLDialogElement>(null);
   const gallery = w.gallery?.length ? w.gallery : w.coverId ? [w.coverId] : [];
   const scene = w.scenes[current];
+  const restart = !resume && !!scene?.talking;
   async function begin(fresh?: boolean) {
     lock(true);
     try {
@@ -496,8 +497,9 @@ export function WorkDetail({
           {visit && related.length > 0 && <Shelf title="함께 보면 좋은 캐릭터" works={related} visit={visit} />}
         </div>
       </article>
-      <div className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-2xl gap-2 border-t bg-background/95 px-[var(--catalog-gutter)] pt-2.5 pb-[max(env(safe-area-inset-bottom),0.625rem)] backdrop-blur">
-        {!resume && !!scene?.talking && (
+      {/* 버튼 수가 바뀌면 줄을 새로 만든다. 대화방에 가려진 동안 바뀐 줄을 iOS 웹뷰가 다 칠하지 않아 버튼 사이에 이전 버튼 색이 남는다. */}
+      <div key={restart ? "two" : "one"} className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-2xl gap-2 border-t bg-background/95 px-[var(--catalog-gutter)] pt-2.5 pb-[max(env(safe-area-inset-bottom),0.625rem)] backdrop-blur">
+        {restart && (
           <button type="button" className={cn("min-h-12 shrink-0 rounded-full border border-input px-5 text-body font-bold disabled:opacity-50", PRESS)} disabled={busy} onClick={() => begin(true)}>
             새로 시작
           </button>
