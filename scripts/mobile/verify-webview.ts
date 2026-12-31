@@ -183,8 +183,14 @@ async function verify() {
         await page.getByRole("button", { name: "예시로 시작" }).click();
         const name = await page.locator("#character-name").inputValue();
         assert.ok(name);
-        await page.getByRole("button", { name: "상세 모드" }).click();
-        const tab = (name: string) => page.getByRole("tab", { name, exact: true }).click();
+        // 머리 52px와 단계 48px만 위에 고정하고, 모드와 단계는 단계 줄의 목록에서 고른다.
+        assert.equal(await page.locator("div.sticky.top-0").first().evaluate(el => el.getBoundingClientRect().height), 100);
+        const tab = async (name: string) => {
+          await page.getByRole("navigation", { name: "작성 단계" }).locator("[aria-haspopup=menu]").click();
+          await page.getByRole("menuitemradio", { name }).click();
+          await page.getByRole("menu").waitFor({ state: "detached" });
+        };
+        await tab("상세 모드");
         const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
         await page.locator("#game-goal").fill("등대를 켠다");
         await tab("프로필");
@@ -217,6 +223,13 @@ async function verify() {
         await tab("기타 설정 및 등록");
         await page.getByText("전체 이용가", { exact: false }).first().waitFor();
         assert.equal(await page.getByRole("button", { name: /19세|성인|결제/ }).count(), 0);
+        // 검사에 걸리면 첫 단계의 목록으로 가고, 하나 남은 단계에서는 누른 항목의 칸으로 간다.
+        await click("검토 요청");
+        await page.getByRole("heading", { name: "프로필에서 1개를 확인해 주세요" }).waitFor();
+        await tab("기타 설정 및 등록");
+        await click("해시태그는 최소 1개 이상이어야 합니다.");
+        await page.locator("#character-tags:focus").fill("등대");
+        await page.getByRole("heading", { name: /확인해 주세요/ }).waitFor({ state: "detached" });
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       if (screen !== "explore") assert.equal(await page.locator(".bg-background").first().evaluate(el => getComputedStyle(el).backgroundColor), "rgb(247, 244, 246)");

@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Trash2, Upload } from "lucide-react";
+import { Button } from "@/components/character-editor/button";
 import { FaceFocusRow } from "@/components/character-editor/face-focus-dialog";
 import { Field } from "@/components/character-editor/field";
 import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import type { TabProps } from "@/components/character-editor/types";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAIN_CAST_ID } from "@/lib/cast-assets";
 import { IMAGE_CODE_MAX } from "@/lib/chat-markdown";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { DRAFT_LIMITS, newDraftId, newImageCode, type DraftImage } from "@/lib/validation/character";
 import { mobileCoverId, mobileCoverUrl } from "@/lib/validation/mobile-studio";
+
+/** 앱 제작 화면의 한 줄 입력칸. 편집기 상자(InputBox)와 같은 면과 모서리에 누름 자리 44px을 준다. */
+export const inputBox = "h-11 rounded-xl bg-card px-3 dark:bg-card";
 
 // 앱 이미지 ID만 보관한다. 편집기와 미리보기에 쓰는 임시 주소는 이 문서 안에서만 유효하다.
 export function useStudioImages(images: DraftImage[]) {
@@ -97,21 +100,21 @@ export function StudioImages({ draft, update, upload, primary = false }: TabProp
     </Field>
     {images.map((image, i) => {
       if (primary !== (i === 0)) return null;
-      return <article key={image.id} className="grid min-w-0 gap-3 rounded-xl border bg-card p-3">
+      return <article key={image.id} className="grid min-w-0 gap-3 rounded-card border bg-card p-4">
         {image.url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={image.url} alt={image.emotion || "등록한 그림"} className="mx-auto max-h-56 rounded-lg object-contain" />
         ) : <p className="text-xs text-muted-foreground">이미지를 표시할 수 없으면 작품을 다시 열어 주세요.</p>}
         {!primary && <>
           <Field label="감정·상황" htmlFor={"asset-emotion-" + image.id} required>
-            <Input id={"asset-emotion-" + image.id} value={image.emotion} maxLength={DRAFT_LIMITS.emotion}
+            <Input id={"asset-emotion-" + image.id} className={inputBox} value={image.emotion} maxLength={DRAFT_LIMITS.emotion}
               placeholder="예) 웃으며 인사하는 모습" onChange={e => patch(image.id, { emotion: e.target.value })} />
           </Field>
           <Field label="이미지 코드" htmlFor={"asset-code-" + image.id} required>
-            <Input id={"asset-code-" + image.id} value={image.code ?? ""} maxLength={IMAGE_CODE_MAX} onChange={e => patch(image.id, { code: e.target.value })} />
+            <Input id={"asset-code-" + image.id} className={inputBox} value={image.code ?? ""} maxLength={IMAGE_CODE_MAX} onChange={e => patch(image.id, { code: e.target.value })} />
           </Field>
           <label className="grid gap-2 text-sm font-semibold">등장인물
-            <select className="h-11 min-w-0 rounded-lg border bg-card px-3" value={image.castId ?? ""}
+            <select className="h-11 min-w-0 rounded-xl border border-input bg-card px-3 text-base font-normal" value={image.castId ?? ""}
               onChange={e => patch(image.id, { castId: e.target.value || undefined })}>
               <option value="">미분류</option><option value={MAIN_CAST_ID}>주인공</option>
               {cast.filter(m => m.name.trim()).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -120,9 +123,9 @@ export function StudioImages({ draft, update, upload, primary = false }: TabProp
         </>}
         {image.url && <FaceFocusRow image={image} label={image.emotion || "에셋"} update={update} />}
         {!primary && <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="icon" aria-label="위로" disabled={i <= 1} onClick={() => move(i, i - 1)}><ArrowUp /></Button>
-          <Button type="button" variant="outline" size="icon" aria-label="아래로" disabled={i >= images.length - 1} onClick={() => move(i, i + 1)}><ArrowDown /></Button>
-          <Button type="button" className="ml-auto" variant="outline" onClick={() => setRemove(image.id)}><Trash2 />삭제</Button>
+          <Button type="button" variant="outline" size="icon-lg" aria-label="위로" disabled={i <= 1} onClick={() => move(i, i - 1)}><ArrowUp /></Button>
+          <Button type="button" variant="outline" size="icon-lg" aria-label="아래로" disabled={i >= images.length - 1} onClick={() => move(i, i + 1)}><ArrowDown /></Button>
+          <Button type="button" size="lg" className="ml-auto" variant="outline" onClick={() => setRemove(image.id)}><Trash2 />삭제</Button>
         </div>}
       </article>;
     })}

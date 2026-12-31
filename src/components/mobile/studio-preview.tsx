@@ -4,6 +4,7 @@ import { CastSection } from "@/components/character/cast-section";
 import { CharacterIntro } from "@/components/character/character-intro";
 import { DetailsSection } from "@/components/character/details-section";
 import { WorkLead } from "@/components/character/work-lead";
+import { Button } from "@/components/character-editor/button";
 import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { PreviewChecks } from "@/components/character-editor/preview-checks";
 import { publicPreviewData } from "@/components/character-editor/public-preview-data";
@@ -14,7 +15,6 @@ import { ReplyContent } from "@/components/chat/reply-content";
 import { ReplyPicker } from "@/components/chat/reply-picker";
 import { AnswerTyping, ReadingColumn, UserBubble, readerTextClass } from "@/components/chat/room-layout";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { chatSpeakers } from "@/lib/cast-format";
 import { creatorCommands, publicCommands } from "@/lib/chat-commands";
@@ -184,18 +184,18 @@ function Session({ draft, images, api, active, canUpload = true, initial }: Prop
     <DialogDescription className="sr-only">작품을 저장하지 않고 독자가 볼 소개와 장면을 확인해요.</DialogDescription>
     <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1">
       {(["public", "chat"] as const).map(view =>
-        <Button key={view} type="button" variant={mode === view ? "secondary" : "ghost"} className="h-10"
+        <Button key={view} type="button" variant={mode === view ? "secondary" : "ghost"} className="h-11"
           disabled={!!busy} aria-pressed={mode === view} onClick={() => setMode(view)}>
           {view === "chat" ? "채팅 테스트" : "공개 미리보기"}
         </Button>)}
-      <DialogClose asChild><Button type="button" variant="ghost" size="icon" className="ml-auto size-10" aria-label="미리보기 닫기"><X /></Button></DialogClose>
+      <DialogClose asChild><Button type="button" variant="ghost" size="icon-lg" className="ml-auto" aria-label="미리보기 닫기"><X /></Button></DialogClose>
     </div>
     <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-      <select className="h-10 min-w-0 flex-1 truncate rounded-lg border bg-card px-2" aria-label="시작 장면"
+      <select className="h-11 min-w-0 flex-1 truncate rounded-xl border border-input bg-card px-3 text-base" aria-label="시작 장면"
         value={index} disabled={locked} onChange={e => { clear(); setSettings({}); setIndex(Number(e.target.value)); }}>
         {draft.scenarios.map((s, i) => <option key={s.id} value={i}>{i + 1}. {s.title || "시작 장면"}</option>)}
       </select>
-      {turns.length > 0 && <Button type="button" variant="outline" disabled={!!busy} className="h-10"
+      {turns.length > 0 && <Button type="button" variant="outline" disabled={!!busy} className="h-11"
         onClick={() => setReset(true)}><RotateCcw />초기화</Button>}
     </div>
     {chat && <PreviewChecks key={index} scenario={selected} settings={settings} adult={false} locked={locked}
@@ -213,7 +213,7 @@ function Session({ draft, images, api, active, canUpload = true, initial }: Prop
               faceComponent={RoomFace} textClassName={textClassName} />
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <details>
-                <summary className="cursor-pointer py-2">적용된 로어북 {answer.lorebooks.length}개</summary>
+                <summary className="flex min-h-11 cursor-pointer items-center">적용된 로어북 {answer.lorebooks.length}개</summary>
                 <p>{answer.lorebooks.join(" · ") || "일치한 키워드가 없어요."}</p>
               </details>
               {i === turns.length - 1 && <Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={() => run("retry")}>
@@ -238,14 +238,14 @@ function Session({ draft, images, api, active, canUpload = true, initial }: Prop
     </div>
     {chat && <div className="shrink-0 border-t bg-background">
       <div className="flex items-center gap-1 px-3 pt-1">
-        <Button type="button" size="sm" variant="ghost" className="h-10" disabled={!canEdit} onClick={() => run("suggest")}><Lightbulb />추천 답변</Button>
-        <Button type="button" size="sm" variant="ghost" className="h-10" disabled={!canEdit} onClick={() => run("narrate")}><PenLine />상황 묘사</Button>
+        <Button type="button" size="sm" variant="ghost" className="h-11" disabled={!canEdit} onClick={() => run("suggest")}><Lightbulb />추천 답변</Button>
+        <Button type="button" size="sm" variant="ghost" className="h-11" disabled={!canEdit} onClick={() => run("narrate")}><PenLine />상황 묘사</Button>
       </div>
       <ChatComposer compact touchNewline input={input} setInput={change} textareaRef={inputRef} limit={inputLimit}
         onKeyDown={palette.onKeyDown} onBlur={palette.onBlur} busy={!!busy} stopping={false} readOnly={!!busy}
         disabled={!ready || limit} onSubmit={() => run("send")} onStop={cancel}
         before={<>{palette.list}{palette.multiple ? <p role="alert" className="p-1 text-destructive">단축어는 한 번에 하나씩 사용할 수 있어요.</p> : <CommandNotice command={palette.current} />}</>}
-        tools={<Button type="button" variant="ghost" size="icon" className="size-10" aria-label="단축어 열기"
+        tools={<Button type="button" variant="ghost" size="icon-lg" aria-label="단축어 열기"
           disabled={!canEdit || !!palette.current} onClick={palette.openPalette}><Slash /></Button>}
         details={<>
           <span className="text-xs text-muted-foreground">{busy ? "AI가 작성 중이에요." : "대화 저장·크라운 차감 없음"}</span>
@@ -257,13 +257,12 @@ function Session({ draft, images, api, active, canUpload = true, initial }: Prop
   </>;
 }
 
-export function StudioPreview(props: Props) {
+/** 머리 줄의 두 단추. 웹 편집기와 같은 자리와 그림이다. */
+export function StudioPreview({ disabled, ...props }: Props & { disabled: boolean }) {
   const [mode, setMode] = useState<Mode>();
   return <Dialog open={!!mode} onOpenChange={open => { if (!open) setMode(undefined); }}>
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => setMode("public")}><Eye />공개 미리보기</Button>
-      <Button type="button" variant="secondary" className="h-11 flex-1" onClick={() => setMode("chat")}><MessageCircle />채팅 테스트</Button>
-    </div>
+    <Button type="button" variant="ghost" size="icon-lg" aria-label="채팅 테스트" disabled={disabled} onClick={() => setMode("chat")}><MessageCircle /></Button>
+    <Button type="button" variant="ghost" size="icon-lg" aria-label="공개 미리보기" disabled={disabled} onClick={() => setMode("public")}><Eye /></Button>
     <DialogContent showCloseButton={false} onOpenAutoFocus={e => e.preventDefault()}
       className="flex h-dvh max-w-full flex-col gap-0 overflow-hidden rounded-none bg-background p-0 pt-[env(safe-area-inset-top)] sm:h-[94dvh] sm:max-w-xl sm:rounded-2xl">
       {mode && <Session {...props} initial={mode} />}

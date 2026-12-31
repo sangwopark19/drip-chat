@@ -4,7 +4,7 @@ import type { EditorCategory, EditorModel } from "@/components/character-editor/
 import { pruneImageCast } from "@/lib/cast-assets";
 import type { CreationType } from "@/lib/creation";
 import type { reviewTransfer } from "@/lib/character-transfer";
-import { emptyDraft, type CharacterDraft } from "@/lib/validation/character";
+import { checkDraft, emptyDraft, pruneDraft, publishRequirements, type CharacterDraft, type DraftProblem, type EditorTab } from "@/lib/validation/character";
 import { emptyGame } from "@/lib/validation/game";
 import { mobileCoverId, mobileStudioDraft, type StudioData } from "@/lib/validation/mobile-studio";
 
@@ -64,6 +64,27 @@ export function studioData(draft: CharacterDraft, nonCommercial = false): Studio
     }),
     ...(game ? { game } : affinity ? { affinity } : statusWindow ? { statusWindow } : {}),
   };
+}
+
+const rows = (draft: CharacterDraft): Partial<Record<EditorTab, { id: string }[]>> => ({
+  asset: draft.images, start: draft.scenarios, keyword: draft.keywordBooks, other: draft.chatSettings.commands,
+});
+
+/** 검토 요청에 더 필요한 항목. 저장할 때 버리는 빈 줄은 세지 않고, 번호는 화면에 보이는 순서로 돌려준다. */
+export function studioRequired(draft: CharacterDraft, canUpload: boolean, data = pruneDraft(draft)): DraftProblem[] {
+  const kept = rows(data), shown = rows(draft);
+  return publishRequirements(data).filter(issue => issue.field !== "image" || canUpload).map(issue => {
+    const id = issue.index === undefined ? undefined : kept[issue.tab]?.[issue.index]?.id;
+    const index = id === undefined ? -1 : shown[issue.tab]?.findIndex(entry => entry.id === id) ?? -1;
+    return index < 0 ? issue : { ...issue, index };
+  });
+}
+
+/** 저장이나 검토 요청을 막는 항목. 값의 형식과 길이를 먼저 보고, 검토를 요청할 때만 필수 항목을 더 본다. */
+export function studioIssues(draft: CharacterDraft, publish: boolean, canUpload: boolean): DraftProblem[] {
+  const checked = checkDraft(draft, { publish: false });
+  if (!checked.ok) return checked.problems;
+  return publish ? studioRequired(draft, canUpload, checked.data) : [];
 }
 
 export function mobileTransfer(preview: ReturnType<typeof reviewTransfer>) {

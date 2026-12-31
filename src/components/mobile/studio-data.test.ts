@@ -7,7 +7,7 @@ import { initialTransferChoices, reviewTransfer, transferPatch } from "@/lib/cha
 import { SCENARIOS_MAX } from "@/lib/config";
 import { emptyCastMember, emptyDraft, emptyScenario } from "@/lib/validation/character";
 import { mobileCoverUrl, mobileStudioData } from "@/lib/validation/mobile-studio";
-import { mobileTransfer, studioData, studioDraft, studioSteps, type Catalog } from "./studio-data";
+import { mobileTransfer, studioData, studioDraft, studioIssues, studioRequired, studioSteps, type Catalog } from "./studio-data";
 
 const catalog: Catalog = {
   categories: [{ name: "일상", id: "slice" }],
@@ -148,4 +148,16 @@ test("웹과 앱 가이드의 순서와 이동 대상은 같고 앱에서는 업
       }
     }
   }
+});
+
+test("검토 요청 전 확인할 항목은 버릴 빈 줄을 세지 않고 화면에 보이는 순서의 번호로 알린다", () => {
+  const draft = studioDraft(catalog, "character");
+  const messages = (canUpload: boolean) => studioIssues(draft, true, canUpload).map(issue => issue.field);
+  assert.deepEqual(studioIssues(draft, false, true), []);
+  assert.deepEqual(messages(true), ["image", ...messages(false)]);
+  draft.scenarios = [{ ...emptyScenario("서점"), situation: "비가 온다.", firstMessage: "어서 와요." }, emptyScenario(""), { ...emptyScenario("광장"), situation: "종이 울린다." }];
+  const [issue, ...rest] = studioRequired(draft, false).filter(p => p.tab === "start");
+  assert.deepEqual([issue.field, issue.index, rest.length], ["firstMessage", 2, 0]);
+  draft.scenarios[2].situation = "가".repeat(2001);
+  assert.deepEqual(studioIssues(draft, true, false).map(p => p.field), ["situation"]);
 });
