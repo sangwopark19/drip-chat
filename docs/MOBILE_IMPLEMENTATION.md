@@ -32,7 +32,7 @@ iOS와 Android의 [SecureView](../apps/mobile/src/SecureView.tsx)는 앱 호스�
 
 | 변경할 부분 | 양쪽 화면에서 사용하는 파일 | 앱에서만 처리하는 부분 |
 | --- | --- | --- |
-| 채팅 헤더·첫 장면·본문·말풍선 | [room-layout](../src/components/chat/room-layout.tsx), [reply-content](../src/components/chat/reply-content.tsx), [message-body](../src/components/chat/message-body.tsx) | 승인한 장면과 대화만 표시한다. 신고, 미디어, 위치 복원을 앱 권한에 연결한다. |
+| 채팅 헤더·첫 장면·본문·말풍선 | [room-layout](../src/components/chat/room-layout.tsx), [story](../src/components/chat/story.tsx), [reply-content](../src/components/chat/reply-content.tsx), [message-body](../src/components/chat/message-body.tsx) | 승인한 장면과 대화만 표시한다. 신고, 미디어, 위치 복원을 앱 권한에 연결한다. |
 | 입력·전송·중단과 상태창 | [composer](../src/components/chat/composer.tsx), [status-window-panel](../src/components/chat/status-window-panel.tsx) | V1 전송 한도, 앱 가격과 중복 차감 방지를 유지한다. [출석 안내와 무료 답변 고르기](MOBILE_CONTENT.md#앱의-출석과-무료-답변)는 앱 응답으로 입력칸 위에 그린다. 승인본의 게임 수치, 호감도·감정, 일반 상태창을 표시한다. 추천 답변과 단축어에는 공개용 문구만 전달한다. |
 | 제작 입구·가이드·모드·작품 작성 | [creation-choices](../src/components/character-editor/creation-choices.tsx), [guide](../src/components/character-editor/guide.tsx), [editor-mode](../src/components/character-editor/editor-mode.tsx), [assisted-fields](../src/components/character-editor/assisted-fields.tsx), [game-settings](../src/components/character-editor/game-settings.tsx) | [앱 제작](../src/components/mobile/studio.tsx)은 본인확인, 표지 검사, 일반 작품 검토를 거친다. 웹과 같은 단계 줄과 입력 컴포넌트를 쓰며 프로필·설정·인물·에셋·시작 상황·로어북·등록을 오갈 때 한 초안을 유지한다. |
 | 이식과 등록 | [transfer-fields](../src/components/character-editor/transfer-fields.tsx), [registration-fields](../src/components/character-editor/registration-fields.tsx) | 일반 작품의 기기 내 변환, 선택적 AI 정리, 최대 세 장면, 공개·링크 공개를 지원한다. 이미지 선택·검사와 검토 요청에는 앱 API를 사용한다. |
@@ -123,3 +123,28 @@ V 번호는 연결되는 시험 항목을 가리킨다. 한 행에 적힌 범위
 - **앱이 따로 그리는 것** — 머리, 하단 버튼, 문제 목록, 심사 상태와 사유 줄. 모양은 웹과 맞춘다: 머리 한 줄(52px)과 웹의 단계 줄([step-bar](../src/components/character-editor/step-bar.tsx), 48px)만 위에 고정하고, 한 번이라도 검토를 요청한 작품은 어느 탭에서나 「수정 완료」를 누른다. 편집하는 동안은 네이티브가 하단 메뉴를 숨기므로 `--app-nav` 여백은 제작 입구에만 더한다. 사진은 [studio-images](../src/components/mobile/studio-images.tsx)가 그리므로 웹 에셋 탭의 ⋮ 메뉴도 오지 않는다.
 - **새 공용 파일** — 접는 묶음 [fold](../src/components/character-editor/fold.tsx)와 누름 자리를 44px로 넓히는 [tap](../src/components/character-editor/tap.ts)은 Next 라우터를 쓰지 않아 웹뷰에서 그대로 돈다. `tap`은 보이는 크기를 두고 `::after`로 넓히므로 상자 크기로 재면 틀린다.
 - **저장 전 판정** — 웹은 저장본과 견주고 비어 있거나 없는 권장 모델을 기본 모델로 본다. 앱은 손댄 적이 있는지만 기억하고, 권장 모델은 값이 없을 때만 기본 모델로 채운다([studio-data](../src/components/mobile/studio-data.ts)).
+
+### 2026-12-31 · 두 벌 테마와 웹 개편에 맞춘 네이티브 틀 2세대
+
+2026-12-31에 운영에 반영한 웹 개편에 앱을 맞췄다. 기본은 어두운 벌이고 설정의 「화면 테마」에서 기기 설정·라이트·다크를 고른다. 아래는 설계 단계의 계획과 달라졌거나 계획에 없던 결정이다.
+
+**반영 순서** — 서버를 먼저 배포하고 새 빌드를 나중에 낸다. 서버만 배포해도 이미 깔린 앱(빌드 7·8·9)은 지금처럼 밝은 벌을 받고, 웹뷰 화면의 구조만 새 모양이 된다. 새 빌드 번호는 스토어에 올린 마지막 번호보다 커야 한다. iOS는 심사 중인 빌드가 있으면 그 결과를 본 뒤에 내고, 그 빌드가 출시됐다면 버전도 올린다. 화면 모양·상태 표시줄·시작 화면 값이 [app.config.ts](../apps/mobile/app.config.ts)에서 바뀌었으므로 이전에 만든 `ios`·`android` 폴더를 다시 쓰지 않는다.
+
+- **새 앱 가르기** — 빌드 번호가 아니라 `X-App-Theme: dark|light` 머리글이 있는지로 가른다. 이 머리글을 보내는 앱에만 [문서](../src/lib/mobile/document.ts)가 `<html data-shell="2" class="dark|light">`를 준다. 머리글이 없는 앱은 네이티브 틀이 밝고 상태 표시줄 글자가 어두워서 클래스도 `data-shell`도 없는 밝은 벌만 받는다. 번호로 가르면 스토어에 올린 번호가 계획과 어긋날 때마다 서버를 고쳐야 한다. 문서는 `private, no-store`라 두 벌이 섞여 저장되지 않는다.
+- **테마 저장과 전환** — [theme.tsx](../apps/mobile/src/theme.tsx)가 팔레트 두 벌과 `sheet((c) => …)`을 준다. 고른 값은 기기의 `areun.theme`에 두고(로그아웃해도 남는다) 없으면 다크다. 값을 바꾸면 `Appearance.setColorScheme`으로 키보드와 시스템 창까지 맞추고, 열려 있는 웹뷰에는 `THEME`을 보내 [브리지](../public/m/view.js)가 `<html>`의 클래스만 바꾼다. 문서를 다시 열지 않으므로 쓰던 글이 남는다. 새 의존성은 없다.
+- **`data-shell="2"`에서만 켜지는 것** — 떠 있는 하단 메뉴에 가리지 않게 목록 끝과 토스트 자리를 올리는 `--app-nav`(86px, 그 밖에는 0px), 탐색 머리의 종 버튼(`INBOX` → 네이티브 알림함, 회원에게만), `THEME` 받기.
+- **틀** — 하단 탭은 홈·채팅·만들기·마이 네 칸의 떠 있는 알약 메뉴다(흐림 없음). 랭킹은 홈 안의 탭이다. 시작 화면 바탕은 고른 벌과 상관없이 `#18151a`다. 시작 화면은 저장한 값을 읽기 전에 그려지기 때문이다. 토스트는 앱 맨 바깥([_layout](../apps/mobile/app/_layout.tsx))에서 그리고, 화면이 `useToastLift`로 하단 메뉴 위 자리를 알려 준다. 뒤로 버튼 옆 이름은 실제로 돌아갈 화면이다.
+- **크기** — 입력칸은 높이 48·모서리 16, 버튼은 44이고 화면에서 가장 중요한 하나만 48이다. 작게 보이는 버튼과 칩(36), 비밀번호 보기 같은 아이콘 버튼은 `hitSlop`으로 누름 자리를 44로 넓힌다. 접근성 프레임은 보이는 크기라서 프레임만 재면 44보다 작게 나온다. 약관 줄의 글자 링크(이용약관·개인정보 처리·AI 정보 전송)는 문장 안 링크라 넓히지 않았다.
+- **iOS 상태 표시줄** — 글자색을 화면이 정한다(Info.plist의 `UIViewControllerBasedStatusBarAppearance: true`와 Stack의 `statusBarStyle`). 앱 전체에 정하는 방식은 iOS 26에서 「기기 설정」일 때 기기 모양이 바뀌면 이전 색이 남아 글자가 바탕에 묻혔다. Android는 예전대로 `StatusBar`를 쓴다.
+- **색 예외** — Apple 로그인 버튼은 어두운 벌에서 흰 버튼이다(Apple 지침). 스위치의 켜진 면은 흰 손잡이가 보이는 로즈(밝은 벌 `#9c4370`, 어두운 벌 `#cf5f9a`)다. iOS 26이 손잡이 색 지정을 무시해 어두운 벌의 밝은 로즈 위에서는 손잡이가 묻혔다. 카카오·Google 버튼과 "아른 온리" 배지는 벌과 상관없이 같은 색이다.
+- **로그인·가입·대화 준비** — 로고와 슬로건을 위에 두고 큰 제목은 화면 읽기에만 남긴다. 동의는 가입 필수 약관 한 줄([Terms](../apps/mobile/src/Terms.tsx)) 그대로이고 색만 벌을 따른다. 키보드가 뜨면 화면을 끝까지 내려 입력칸과 버튼을 함께 보인다.
+- **채팅·마이** — 채팅은 표지가 있는 목록 하나이고, 방이 여섯 개부터 「이름으로 찾기」가 생긴다. 줄 끝의 ⋮는 할 일이 삭제 하나뿐이라 누르면 바로 확인창을 띄운다. 마이는 「하던 대화」·「내 활동」·「안내」 순서이고 「충전과 구매 내역」은 지갑을 내역 탭으로 연다. 개발 앱은 `/auth/options`를 읽지 않아 「안내」와 계정의 「간편 로그인 연결」·「로그인 기기」 카드가 보이지 않는다.
+- **계정** — 탈퇴 대기 화면은 「삭제 기한과 철회 방법 보기」를 눌러야 삭제 날짜와 철회 버튼이 나온다. 남은 권리를 그때 읽기 때문이다.
+- **알림함·차단 목록** — 「무료 수신거부」는 문구를 그대로 두고 광고 알림 줄 아래로 옮겼다. 차단 목록의 「작품」 묶음 이름은 「캐릭터」다.
+- **출석** — 네이티브 출석 화면은 버튼 → 한 줄 요약 → 도장판 → 접힌 「출석 안내」 순서다. 대화방의 출석 창은 같은 도장판을 쓰지만 안내를 접지 않고 펼쳐 둔다. 출석 방식(첫 대화로 인정)은 바꾸지 않았다.
+- **탐색·작품 상세** — 홈에서 칩을 고르면 큰 표지와 가로 줄을 숨기고 목록만 보인다. 가로 줄은 웹처럼 작품이 세 편 이상일 때만 그린다. 상세 하단의 버튼 줄은 버튼 수가 바뀌면 새로 만든다(`key`). 대화방에 가려진 동안 버튼이 하나에서 둘로 바뀌면 iOS 웹뷰가 버튼 자리만 다시 칠해 틈에 이전 버튼 색이 남았다.
+- **대화방** — 메뉴는 아래에서 올라오는 시트이고 출석이 그 안에 있다. 입력칸 위 값 줄은 「AI 대화 · 1회 N크라운」이다. 입력칸 위에 「추천 답장」과 「이어가기」를 따로 두고, 빈 글로는 전송 버튼이 눌리지 않는다. 「추천 답장」은 기존 「장면과 음성」 창을 연다. AI·광고·야간 안내와 약관·결제·동의 문장은 바꾸지 않았다.
+- **넣지 않은 것** — 권장 모델 규칙, 한 번 눌러 하는 출석, 알림함의 새 구조, Pretendard 글꼴.
+- **알려진 한계** — 웹뷰는 안전 영역 안쪽에만 깔린다. 대화방 메뉴 같은 시트가 열리면 위 상태 표시줄 자리는 어두워지지 않고, 아래 홈 표시줄 자리는 시트 색이 아니라 바탕색으로 남는다(빌드 8과 같은 구조). Android의 시스템 확인창은 앱 테마가 밝은 계열이라 어두운 벌에서도 밝게 뜰 수 있다.
+
+확인한 범위: iOS 26 시뮬레이터(iPhone 17 Pro)의 개발 빌드에서 어두운 벌·밝은 벌·기기 설정으로 네이티브 화면 전부와 탐색·상세·대화방·제작을 열어 보았다. 머리글 없는 조건(빌드 7·8·9)의 웹뷰는 Playwright로 390·360 폭에서 밝은 벌로 나오는 것을 확인했다. Android 에뮬레이터, 실물 기기, 스토어 서명본, 실제 로그인 제공자·결제·푸시는 확인하지 않았다.
