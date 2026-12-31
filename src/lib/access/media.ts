@@ -86,7 +86,7 @@ async function requestMedia(
             ? (["voice"] as const)
             : (["chat_memory"] as const);
       for (const topic of topics) {
-        const gate = await mobileGate(tx, userId, topic);
+        const gate = await mobileGate(tx, userId, topic, p.platform);
         if (gate) return response(403, gate);
       }
       jobId = randomUUID();

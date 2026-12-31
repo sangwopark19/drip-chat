@@ -307,7 +307,7 @@ export async function handleMobileAuth(
     const age = await declareAge(db, userId, input.data);
     return age ? ok(age) : stale();
   }
-  if (method === "GET" && path === "/consents") return ok({ items: await getConsents(db, userId) });
+  if (method === "GET" && path === "/consents") return ok({ items: await getConsents(db, userId, principal.platform) });
   if (method === "PUT" && path.startsWith("/consents/")) {
     const topic = z.enum(consentTopics).safeParse(path.slice("/consents/".length));
     const input = consentChoice.safeParse(body);

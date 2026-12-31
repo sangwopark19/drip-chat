@@ -98,7 +98,7 @@ test("기존 웹 방·기억 → 동의 → 생성 중 연결 종료 → 최근 
   };
   await call(room + "/turns", input, "POST", headers, 403);
   assert.equal(await getBalance(userId), 1000);
-  const consent = (await getConsents(db, userId))[0];
+  const consent = (await getConsents(db, userId, "ios"))[0];
   await setConsent(db, userId, "chat_memory", { action: "allow", manifestHash: consent.manifestHash, rev: 0 }, "web");
   const stream = await mobileRequest(request(room + "/turns", input, "POST", headers), (p) => pending.push(p));
   assert.equal(stream.status, 200);
@@ -156,7 +156,7 @@ test("분할 위험·보류·웹 철회는 잔액과 기억 복구, 새 메시�
           assert.equal(prompt.name, "나");
           assert.ok(!JSON.stringify(prompt).includes("PROFILE_PRIVATE"));
           if (kind === "revoked") {
-            const consent = (await getConsents(db, userId))[0];
+            const consent = (await getConsents(db, userId, "ios"))[0];
             await setConsent(
               db,
               userId,
@@ -216,7 +216,7 @@ test("재생성 실패는 원본과 비용을 보존하고 성공 시 같은 답
   const { userId, roomId } = fixture;
   const p = await mobilePrincipal(request("/me"), db, "dev");
   assert.ok(p);
-  const c = (await getConsents(db, userId))[0];
+  const c = (await getConsents(db, userId, "ios"))[0];
   await setConsent(db, userId, "chat_memory", { action: "allow", manifestHash: c.manifestHash, rev: c.rev }, "web");
   const path = "/rooms/" + roomId;
   const first = await call(path),
@@ -390,7 +390,7 @@ test("게임은 승인된 규칙과 현재 값만 모델에 주고 독자에게�
         status = input.status?.current ?? "";
         yield "책장에 걸린 리본이 보인다.\n<h";
         yield 'ud 경험치="100" 체력="80" ';
-        partial = (await turnStatus(fixture.userId, roomId, generationId))?.text ?? "";
+        partial = (await turnStatus(fixture.userId, roomId, generationId, "ios"))?.text ?? "";
         yield '회복약="0" 레벨="800" 추가값="숨긴 정보"/>';
       },
       async check() { return false; },

@@ -113,20 +113,21 @@ test("광고의 첫 답변은 250자, 후속 답변은 450자 이내로 요청�
   }
 });
 
-test("웹 회원의 AI 요청은 동의 기록이 없어도 보내고, 앱에서 시작한 요청은 동의가 있어야 보낸다", async t => {
+test("웹과 앱의 AI 요청은 동의 기록이 없어도 보내고, 앱에서 끈 기능만 막는다", async t => {
   const sent = mockVenice(t);
   const run = (revalidate?: () => Promise<void>) => inLive(() => generateTextWithUsage(
     { model: languageModel(model), prompt: "답장을 추천해 줘", maxRetries: 0 }, { kind: "memory", userId: "creator" }, revalidate));
   assert.equal((await run()).text, "추천 답장");
   assert.deepEqual(sent, [model]);
-  await assert.rejects(run(async () => {}), /provider_failure/);
-  assert.deepEqual(sent, [model]);
-  await inLive(async () => {
-    const chat = (await getConsents(db, "creator")).find(v => v.topic === "chat_memory")!;
-    assert.ok(await setConsent(db, "creator", "chat_memory", { action: "allow", manifestHash: chat.manifestHash, rev: chat.rev }, "native"));
-  });
   assert.equal((await run(async () => {})).text, "추천 답장");
   assert.deepEqual(sent, [model, model]);
+  await inLive(async () => {
+    const chat = (await getConsents(db, "creator")).find(v => v.topic === "chat_memory")!;
+    assert.ok(await setConsent(db, "creator", "chat_memory", { action: "revoke", manifestHash: chat.manifestHash, rev: chat.rev }, "native"));
+  });
+  await assert.rejects(run(async () => {}), /provider_failure/);
+  assert.equal((await run()).text, "추천 답장");
+  assert.deepEqual(sent, [model, model, model]);
 });
 
 test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 주소와 별명은 내보내지 않는다", async t => {

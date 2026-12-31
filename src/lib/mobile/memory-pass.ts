@@ -44,7 +44,7 @@ export async function changeMemory(p: Principal, id: string, change: z.infer<typ
     if (!state || state.webExtra !== change.webExtra) return "stale";
     if (change.enabled) {
       if (!state.active) return "stale";
-      const gate = await mobileGate(tx, uid, "chat_memory");
+      const gate = await mobileGate(tx, uid, "chat_memory", p.platform);
       if (gate) return gate;
     }
     await tx

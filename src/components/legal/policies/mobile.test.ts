@@ -44,7 +44,7 @@ test("현행과 예정 개인정보처리방침에만 앱 구매·AI·알림·�
   assert.equal(privacy.effectiveDate, FORTUNE_EFFECTIVE_DATE);
   assert.equal(current.effectiveDate, AD_MEASUREMENT_EFFECTIVE_DATE);
   const text = JSON.stringify(mobileSection(privacy, false));
-  for (const phrase of ["기기 알림 토큰", "거래 식별값", "팔로우", "APNs", "FCM", "Venice.ai", "철회", "야간", "파기", "기기 운영체제"]) {
+  for (const phrase of ["기기 알림 토큰", "거래 식별값", "팔로우", "APNs", "FCM", "Venice.ai", "iOS 앱에서는 처음 보내기 전에 동의", "기능마다 끌 수", "야간", "파기", "기기 운영체제"]) {
     assert.ok(text.includes(phrase), phrase);
   }
   assert.deepEqual(mobileSection(current, true), mobileSection(privacy, false));

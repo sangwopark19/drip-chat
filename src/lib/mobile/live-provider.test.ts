@@ -29,6 +29,9 @@ test("AI 전송 시 승인된 모델과 수신처가 모두 필요하고 기능�
   const changed = { ...policy, recipients: { ...policy.recipients, voice: { tts: "F" } } };
   assert.notDeepEqual(aiDisclosure(policy, "voice"), aiDisclosure(changed, "voice"));
   assert.deepEqual(aiDisclosure(policy, "image"), aiDisclosure(changed, "image"));
+  // 설정 화면에는 모델 이름 없이 업체만 한 번씩 보인다.
+  const chat_memory = { chat: "Google (Venice.ai 경유)", check: "Google (Venice.ai 경유)", own: "Venice.ai (DeepSeek V4 Flash 0423)", luna: "OpenAI (Venice.ai 경유)" };
+  assert.deepEqual(aiDisclosure({ ...policy, recipients: { ...policy.recipients, chat_memory } }, "chat_memory").recipients, ["Venice.ai", "Google", "OpenAI"]);
 });
 
 test("정밀 검사는 캐시·긴 문맥 단가를 포함해 선예약하고 단가 미확정 시 거절한다", () => {

@@ -5,7 +5,7 @@ import { z } from "zod";
 const id = z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/);
 const recipients = z.record(id, z.string().trim().min(1).max(150)).refine((v) => Object.keys(v).length > 0);
 
-// 승인받은 수신업체와 실제 사용 모델을 같은 설정에서 읽는다. 문안·업체·모델이 바뀌면 다시 동의받는다.
+// 승인받은 수신업체와 실제 사용 모델을 같은 설정에서 읽는다.
 const schema = z
   .strictObject({
     version: id,
@@ -45,10 +45,11 @@ export function aiPolicy(env: Record<string, string | undefined> = process.env) 
 
 /** 앱 대화의 기본 모델. 운영 정책이 없으면 null */
 export const chatModelId = () => (liveConsent() ? (aiPolicy()?.chat ?? null) : "gemini-3-8-flash");
-/** 앱 대화를 보내도 되는 모델인지. 운영에서는 이용자가 동의한 수신 목록에 있는 모델만 쓴다 */
+/** 앱 대화를 보내도 되는 모델인지. 운영에서는 승인한 수신 목록에 있는 모델만 쓴다 */
 export const chatModelAllowed = (id: string) =>
   !liveConsent() || Object.hasOwn(aiPolicy()?.recipients.chat_memory ?? {}, id);
 
+/** 앱 설정에 보여 줄 처리 목적과 받는 업체. 모델 이름은 빼고 업체만 한 번씩 적는다 */
 export function aiDisclosure(policy: AiPolicy, topic: AiTopic) {
   const scope = {
     chat_memory: {
@@ -61,10 +62,10 @@ export function aiDisclosure(policy: AiPolicy, topic: AiTopic) {
     },
     voice: { purposes: ["음성 합성"], fields: ["선택한 대사와 목소리 설정"] },
   }[topic];
-  const models = Object.entries(policy.recipients[topic]).sort(([a], [b]) => a.localeCompare(b, "en"));
+  const companies = Object.values(policy.recipients[topic]).map((name) => name.replace(/\s*\(.*$/, "")).sort((a, b) => a.localeCompare(b, "en"));
   return {
     copyVersion: "ai-v1-" + policy.version,
-    recipients: ["Venice.ai", ...models.map(([model, name]) => name + " (" + model + ")")],
+    recipients: [...new Set(["Venice.ai", ...companies])],
     ...scope,
   };
 }

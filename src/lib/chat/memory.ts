@@ -142,8 +142,8 @@ export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, forc
     if (mobile) {
       const [head] = await tx.select().from(consentHeads).where(and(eq(consentHeads.userId, room.userId),
         eq(consentHeads.topic, "chat_memory")));
-      if (allowed.versionId !== mobile.versionId || mobile.consentSeq !== head?.seq ||
-        await mobileGate(tx, room.userId, "chat_memory") || !await lockFamily(tx, mobile.principal)) return false;
+      if (allowed.versionId !== mobile.versionId || mobile.consentSeq !== (head?.seq ?? 0) ||
+        await mobileGate(tx, room.userId, "chat_memory", mobile.principal.platform) || !await lockFamily(tx, mobile.principal)) return false;
     }
     const byId = new Map(allowed.messages.map(m => [m.id, m]));
     return rows.every(row => byId.get(row.id)?.text === projectedText(row.role, row.content));

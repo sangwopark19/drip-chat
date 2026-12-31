@@ -187,7 +187,7 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
           error.message === "insufficient_balance"
             ? "이 기능에 쓸 수 있는 크라운이 부족해요."
             : error.message === "consent_required"
-              ? "마이에서 선택한 기능의 AI 전송 동의를 확인해 주세요."
+              ? "설정에서 이 기능을 켜 주세요."
               : "지금은 이 답변의 자료를 열 수 없어요.";
       } finally {
         buttons.forEach((control) => (control.disabled = false));

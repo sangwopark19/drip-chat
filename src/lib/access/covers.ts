@@ -65,14 +65,14 @@ export async function uploadCover(req: Request, db: Database, p: Principal, user
     if (
       !owner ||
       !creatorAccess(owner).canCreateCharacter ||
-      (await mobileGate(tx, userId, "image")) ||
+      (await mobileGate(tx, userId, "image", p.platform)) ||
       !(await lockFamily(tx, p))
     )
       return null;
-    return (await getConsents(tx, userId)).find((v) => v.topic === "image" && v.action === "allow")?.rev ?? null;
+    return (await getConsents(tx, userId, p.platform)).find((v) => v.topic === "image" && v.action === "allow")?.rev ?? null;
   }
   const rev = await db.transaction(check);
-  if (!rev) return response(403, "consent_required");
+  if (rev === null) return response(403, "consent_required");
   if (
     !(await rateLimit("feature:upload:" + userId, 120, 3600)) ||
     !(await rateLimit("mobile:cover:" + userId, 20, 86400))
