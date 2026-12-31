@@ -36,7 +36,7 @@ import { Login } from "../src/Login";
 import { forget, spots } from "../src/load";
 import { Me } from "../src/Me";
 import { Ready, Settings, type Option, type Profile } from "../src/Settings";
-import { Button, Icon, Toasts, sheet, useTheme, type IconName } from "../src/ui";
+import { Button, Icon, sheet, useTheme, useToast, useToastLift, type IconName } from "../src/ui";
 import { cancelBrowser, finishBrowser, takeReturn } from "../src/browser-auth";
 
 // 웹 하단 메뉴(nav-items.ts)와 같은 네 칸·순서다. 랭킹은 홈(탐색 웹 화면) 안의 탭으로 들어간다.
@@ -49,7 +49,7 @@ const isTab = (screen: Screen): screen is Tab => (tabs as readonly string[]).inc
 /** 뒤로 버튼 옆에 적는, 돌아갈 화면의 이름 */
 const names: Record<Screen, string> = {
   탐색: "홈", 최근: "채팅", 제작: "만들기", 마이: "마이", 방: "대화", 로그인: "로그인", 준비: "시작", 설정: "설정",
-  지갑: "지갑", 계정: "계정 관리", 출석: "출석", 알림함: "알림", "신작 알림": "신작 알림", "차단 관리": "차단 관리",
+  지갑: "지갑", 계정: "계정", 출석: "출석", 알림함: "알림", "신작 알림": "신작 알림", "차단 관리": "차단 목록",
 };
 /** 떠 있는 하단 메뉴의 높이와 화면 바닥(안전 영역 위)에서 띄운 거리. 웹 화면의 --app-nav(document.ts)와 맞춘다. */
 const NAV = 58, NAV_GAP = 12;
@@ -58,7 +58,7 @@ const canChat = ({ member, options }: Loaded) => member.canAct && options.find((
 
 export default function Home() {
   const s = useS(), { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), toast = useToast();
   const backAction = useRef<(() => boolean) | null>(null);
   const [screen, show] = useState<Screen>("탐색");
   // 하위 화면에서 돌아갈 곳. 하단 탭을 누르면 비운다.
@@ -372,6 +372,7 @@ export default function Home() {
       }
       await SecureStore.setItemAsync("areun.lock", on ? "on" : "off", { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
       setLock(on);
+      toast("저장했어요");
     });
   useEffect(() => {
     if (!returning || covered || busy) return;
@@ -419,6 +420,7 @@ export default function Home() {
   // 뒤로 버튼이 실제로 여는 화면. back()의 규칙과 같다.
   // eslint-disable-next-line react-hooks/refs -- trail은 화면을 바꾸는 호출과 늘 함께 바뀐다.
   const parent = status !== "member" ? "탐색" : trail.current.at(-1) ?? (screen === "준비" ? "탐색" : "마이");
+  useToastLift(insets.bottom + (floating ? NAV_GAP + NAV + 12 : 24));
   if (covered)
     return (
       <View collapsable={false} testID="areun-screen-covered" style={s.cover}>
@@ -437,7 +439,6 @@ export default function Home() {
   const view = { backAction, open, signIn, back, shade };
   return (
     <View collapsable={false} testID={"areun-screen-" + ready} style={s.page}>
-      <Toasts bottom={insets.bottom + (floating ? NAV_GAP + NAV + 12 : 24)}>
       <SafeAreaView style={s.page}>
         {!web && (
           <View style={s.header}>
@@ -537,11 +538,13 @@ export default function Home() {
                     if (on && option.topic === "ad") await registerPush(true);
                     await allow(option, on);
                     await load();
+                    toast("저장했어요");
                   })}
                   setReply={(on) => doTask(async () => {
                     if (on) await registerPush(true);
                     await call("/preferences/push", { reply: on }, "PUT");
                     setReply(on);
+                    toast("저장했어요");
                   })} />
               )}
               {screen === "출석" && <Attendance call={call} chats={() => navigate(rooms.length ? "최근" : "탐색")} />}
@@ -570,7 +573,6 @@ export default function Home() {
           </View>
         )}
       </SafeAreaView>
-      </Toasts>
       <Shade on={web && !!shaded?.top} edge="top" />
       <Shade on={web && !!shaded?.bottom} edge="bottom" />
     </View>

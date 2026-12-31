@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   AccessibilityInfo, ActivityIndicator, Alert, Animated, Image, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextInputProps, type ViewStyle,
@@ -273,15 +273,20 @@ export function RowBones({ count = 5, cover }: { count?: number; cover?: boolean
   );
 }
 
-const Toast = createContext<(message: string) => void>(() => {});
+const Toast = createContext<{ show: (message: string) => void; lift: (bottom: number) => void }>({ show: () => {}, lift: () => {} });
 /** 짧은 결과(“저장했어요”)를 화면 아래에 잠깐 띄운다. 사라지면 안 되는 안내에는 쓰지 않는다. */
-export const useToast = () => use(Toast);
-/** 토스트가 뜨는 자리. bottom은 화면 바닥에서 띄울 높이(하단 메뉴 위)다. */
-export function Toasts({ bottom, children }: { bottom: number; children: ReactNode }) {
+export const useToast = () => use(Toast).show;
+/** 토스트를 띄울 높이(화면 바닥에서). 하단 메뉴가 보이는 화면은 그 위로 올린다. */
+export function useToastLift(bottom: number) {
+  const { lift } = use(Toast);
+  useEffect(() => lift(bottom), [lift, bottom]);
+}
+/** 토스트가 뜨는 자리. 앱 맨 바깥에 한 번 둔다. */
+export function Toasts({ children }: { children: ReactNode }) {
   const s = useS();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(""), [bottom, lift] = useState(24);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const toast = useCallback((message: string) => {
+  const show = useCallback((message: string) => {
     clearTimeout(timer.current);
     setText(message);
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
@@ -289,7 +294,7 @@ export function Toasts({ bottom, children }: { bottom: number; children: ReactNo
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
-    <Toast value={toast}>
+    <Toast value={useMemo(() => ({ show, lift }), [show])}>
       {children}
       {!!text && (
         <View pointerEvents="none" style={[s.toastBox, { bottom }]}>
