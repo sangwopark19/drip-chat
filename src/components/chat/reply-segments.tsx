@@ -32,7 +32,8 @@ export function Face({ url, face, name, caption, className, children }: ReplyFac
         id={faceId}
         aria-label="캐릭터 이미지 크게 보기"
         aria-labelledby={children ? `${faceId}-name ${faceId}` : undefined}
-        className="relative shrink-0 self-start rounded-full after:absolute after:inset-x-0 after:top-1/2 after:h-full after:min-h-11 after:-translate-y-1/2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        // 작은 얼굴도 보이는 크기는 그대로 두고 누름 자리만 가로세로 44px로 넓힌다.
+        className="relative shrink-0 self-start rounded-full after:absolute after:inset-[min(0px,(100%-2.75rem)/2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {children ? <span id={`${faceId}-name`}>{children}</span> : <FaceImg src={url} face={face} name={name} className={className} />}
       </button>

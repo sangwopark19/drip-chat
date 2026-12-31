@@ -4,11 +4,11 @@ import { useEffect, useState, useTransition } from "react";
 import { Check, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { getMyCharacterDraft, listMyCharacterOptions, type MyCharacterOption } from "@/app/(main)/character/actions";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 
 /** 열릴 때 내 캐릭터 목록을 한 번 불러온다 */
@@ -80,15 +80,18 @@ function CharacterRow({
   );
 }
 
-/** 「캐릭터 불러오기」 (투킷 LoadCharacter): 내 다른 캐릭터를 골라 지금 폼을 덮어쓴다 */
+/** 「작품 불러오기」 (투킷 LoadCharacter): 내 다른 캐릭터를 골라 지금 폼을 덮어쓴다 */
 export function LoadCharacterDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   excludeId,
   onLoad,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 닫힌 뒤 초점을 돌려줄 곳을 정한다 (편집기가 연 버튼) */
+  onCloseAutoFocus?: (event: Event) => void;
   excludeId?: string;
   onLoad: (draft: CharacterDraft) => void;
 }) {
@@ -116,9 +119,9 @@ export function LoadCharacterDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="flex max-h-[88dvh] flex-col gap-3 sm:max-w-md">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="flex max-h-[88dvh] flex-col gap-3 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>캐릭터 불러오기</DialogTitle>
+          <DialogTitle>작품 불러오기</DialogTitle>
           <DialogDescription>내가 만든 캐릭터를 골라 지금 제작 중인 내용을 그 캐릭터 내용으로 채워요.</DialogDescription>
         </DialogHeader>
         {items === null ? (

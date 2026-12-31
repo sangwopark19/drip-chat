@@ -7,7 +7,7 @@ import { CAST_REASON_LABELS, type CastTrace } from "@/lib/ai/cast";
 import type { LorebookTrace } from "@/lib/ai/prompt";
 import { ArrowUp, Asterisk, Loader2, MapPin, MessageCircle, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { CHIP_BOX, ChipPill } from "@/components/ui/chip";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { CommandDocument } from "@/components/chat/command-document";
 import type { ReplyFormat, ReplyLayout } from "@/lib/reply-layout";
@@ -26,8 +26,10 @@ import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
 import { draftStatusWindow } from "@/lib/game";
-import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
+import { canPreview, scenarioStart, type CharacterDraft, type DraftProblem } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
+import type { MissingItem } from "./editor-frame";
 import { PreviewChecks } from "./preview-checks";
 import { previewPersona, previewTarget, type PreviewOptions } from "./scene-plan";
 
@@ -51,7 +53,7 @@ function CastTraceNote({ trace, scene }: { trace: CastTrace[]; scene?: string[] 
         {loaded.length ? loaded.map((t) => `${t.name}(${t.reason ? CAST_REASON_LABELS[t.reason] : "선택됨"})`).join(", ") : "없음"}
       </p>
       {dropped.length > 0 && (
-        <p className="text-amber-500">
+        <p className="text-amber-700 dark:text-amber-400">
           예산 때문에 빠진 인물:{" "}
           {dropped.map((t) => `${t.name}(${CAST_DROP_LABELS[t.dropped as keyof typeof CAST_DROP_LABELS]})`).join(", ")}
         </p>
@@ -127,7 +129,7 @@ type Suggestions = { at: number; sceneId?: string; items: string[] };
  * 제작 화면의 채팅 테스트 (투킷 채팅 테스트 패널). Chat 인스턴스는 편집기에서 하나만 만들고,
  * 데스크톱 패널과 모바일 시트가 같은 대화를 함께 본다.
  * 첫 대화 날짜·첫 상황·대표 이미지·이름·첫 대사는 입력하는 즉시 반영하고, 필수 항목(canPreview)을 모두 채워야 대화할 수 있다.
- * onScenarioChange·onOpenSettings는 예전 화면(시작 상황 선택·설정 채우기 버튼)용으로 남겨 둔 props다. 투킷처럼 시작 상황은 셸이 정한다.
+ * 못 채운 항목은 입력칸 위에 이름으로 보이고, 누르면 onOpenField로 그 칸에 간다. 투킷처럼 시작 상황은 셸이 정한다.
  */
 export function PreviewChat({
   chat,
@@ -136,6 +138,8 @@ export function PreviewChat({
   settings,
   onSettingsChange,
   userName,
+  missing,
+  onOpenField,
   onClose,
   className,
 }: {
@@ -144,10 +148,10 @@ export function PreviewChat({
   scenarioIndex: number;
   settings: PreviewOptions;
   onSettingsChange: (value: PreviewOptions) => void;
-  onScenarioChange: (index: number) => void;
   userName: string;
-  /** 테스트에 필요한 항목이 빠졌을 때 캐릭터 설정 단계로 이동 */
-  onOpenSettings?: () => void;
+  /** 테스트를 막고 있는 항목 (editor-frame.ts의 previewMissing). 다 채우면 빈 배열 */
+  missing: MissingItem[];
+  onOpenField: (problem: DraftProblem) => void;
   onClose?: () => void;
   className?: string;
 }) {
@@ -321,7 +325,7 @@ export function PreviewChat({
   }
 
   const placeholder = !ready
-    ? "필수 사항을 모두 입력해주세요."
+    ? "필수 항목을 채우면 보낼 수 있어요"
     : limitReached
       ? "테스트 횟수를 모두 사용했어요. 초기화해 주세요"
       : "메시지 보내기 · / 단축어";
@@ -348,7 +352,7 @@ export function PreviewChat({
           {userTurns} / {PREVIEW_CHAT_LIMIT}
         </span>
         {onClose && (
-          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label="채팅 테스트 닫기" className="-mr-1">
+          <Button type="button" variant="ghost" size="icon-lg" onClick={onClose} aria-label="채팅 테스트 닫기" className="-my-1.5 -mr-2">
             <X />
           </Button>
         )}
@@ -370,7 +374,7 @@ export function PreviewChat({
         <span
           className={cn(
             "self-center rounded-full px-3 py-1 text-xs font-medium",
-            dateLabel ? "bg-foreground text-background" : "bg-foreground/80 text-background/80",
+            dateLabel ? "bg-foreground text-background" : "bg-secondary text-muted-foreground",
           )}
         >
           {dateLabel || "첫 대화 날짜"}
@@ -428,7 +432,7 @@ export function PreviewChat({
             {scenario.replySuggestions.map((s, i) => s.trim() && (
               <button key={i} type="button" disabled={busy || !!input.trim()} aria-label={`첫 선택 ${i + 1} 입력`}
                 onClick={() => applySuggestion(fillOpening(s, names))}
-                className="rounded-xl border px-3 py-2 text-left text-sm break-words hover:border-primary disabled:opacity-50">
+                className="min-h-11 rounded-xl border px-3 py-2 text-left text-sm break-words hover:border-primary disabled:opacity-50">
                 {fillOpening(s, names)}
               </button>
             ))}
@@ -481,7 +485,7 @@ export function PreviewChat({
                 )}
                 {m.metadata?.lorebook && (
                   <details className="text-xs text-muted-foreground">
-                    <summary className="cursor-pointer py-1">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
+                    <summary className="min-h-11 cursor-pointer py-3">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
                     {m.metadata.lorebook.length === 0 ? <p>최근 메시지에 일치한 키워드가 없어요.</p> : (
                       <ul className="grid gap-1 py-1">
                         {m.metadata.lorebook.map((entry, i) => (
@@ -535,10 +539,10 @@ export function PreviewChat({
                 key={i}
                 type="button"
                 onClick={() => applySuggestion(s)}
-                className="flex items-start gap-2 rounded-xl px-2 py-1.5 text-left text-xs leading-relaxed text-foreground/90 transition-colors hover:bg-primary/10"
+                className="flex min-h-11 items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs leading-relaxed text-foreground/90 transition-colors hover:bg-primary/10"
                 aria-label={`추천답변 ${i + 1} 입력칸에 넣기`}
               >
-                <Pencil className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                <Pencil className="size-3.5 shrink-0 text-primary" />
                 <span className="min-w-0 whitespace-pre-wrap">{s}</span>
               </button>
             ))}
@@ -551,6 +555,19 @@ export function PreviewChat({
           </p>
         )}
       </div>
+
+      {missing.length > 0 && (
+        <section aria-label="채워야 할 필수 항목" className="shrink-0 border-t border-border px-3.5 pt-2.5">
+          <h3 className="text-xs font-semibold text-muted-foreground">채워야 할 필수 항목</h3>
+          <div className="-mx-1 flex max-h-28 flex-wrap gap-x-1 overflow-y-auto">
+            {missing.map(({ label, problem }) => (
+              <button key={label} type="button" onClick={() => onOpenField(problem)} className={CHIP_BOX}>
+                <ChipPill className="h-8 px-3 text-[13px] text-foreground">{label}</ChipPill>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <form
         className="relative flex flex-col gap-1.5 border-t border-border p-2.5"
@@ -574,10 +591,10 @@ export function PreviewChat({
           disabled={!ready || limitReached}
           placeholder={placeholder}
           rows={1}
-          className="field-sizing-content max-h-32 min-h-10 w-full resize-none rounded-lg bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+          className="field-sizing-content max-h-32 min-h-11 w-full resize-none rounded-lg bg-transparent px-2 py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           aria-label="테스트 메시지"
         />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="ghost"
@@ -617,6 +634,8 @@ export function PreviewChat({
             ) : (
               <Button
                 type="submit"
+                // 넓은 화면에서는 편집기의 하단 주 버튼과 나란히 보여 로즈로 채우지 않는다.
+                variant={onClose ? "default" : "secondary"}
                 size="icon-sm"
                 disabled={!canSend || !input.trim()}
                 aria-label="보내기"

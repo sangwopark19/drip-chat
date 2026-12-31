@@ -5,12 +5,13 @@ import Link from "next/link";
 import { Check, ImageIcon, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { listMyLibraryImages } from "@/app/(main)/ai-image/actions";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { IMAGE_STYLES, normalizeImageStyle } from "@/lib/image-styles";
 import type { LibraryImage } from "@/lib/queries/images";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
+import { OPTIONS } from "./tap";
 
 const STYLE_ALL = "__all";
 const STYLE_CHIPS = [{ id: STYLE_ALL, label: "전체" }, ...IMAGE_STYLES.map(({ id, label }) => ({ id, label }))];
@@ -126,17 +127,17 @@ export function AiLibraryDialog({
             {onGenerate ? (
               <Button
                 type="button"
-                size="sm"
+
                 onClick={() => {
                   close(false);
                   onGenerate();
                 }}
-                className="bg-primary mt-1 text-primary-foreground"
+                className="mt-1 h-11"
               >
                 <Sparkles /> AI 이미지 생성하기
               </Button>
             ) : (
-              <Button asChild size="sm" className="mt-1">
+              <Button asChild className="mt-1 h-11">
                 <Link href="/ai-image" target="_blank">
                   <Sparkles /> AI 이미지 생성하기
                 </Link>
@@ -150,10 +151,10 @@ export function AiLibraryDialog({
                 AI 생성 이미지 <span className="tabular-nums text-primary">{images.length}</span>
               </p>
               <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
-                <SelectTrigger size="sm" className="w-28" aria-label="정렬">
+                <SelectTrigger className="w-28 data-[size=default]:h-11" aria-label="정렬">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent align="end">
+                <SelectContent className={OPTIONS} align="end">
                   <SelectItem value="latest">최신순</SelectItem>
                   <SelectItem value="oldest">오래된순</SelectItem>
                 </SelectContent>
@@ -167,7 +168,7 @@ export function AiLibraryDialog({
                   onClick={() => setStyle(s.id)}
                   aria-pressed={style === s.id}
                   className={cn(
-                    "h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
+                    "h-11 shrink-0 rounded-full border px-3.5 text-[13px] font-medium transition-colors",
                     style === s.id
                       ? "border-foreground bg-foreground text-background"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -235,7 +236,7 @@ export function AiLibraryDialog({
                 onAdd(selected);
                 close(false);
               }}
-              className="bg-primary text-primary-foreground hover:bg-primary/90"
+              className="h-11"
             >
               선택 완료
             </Button>

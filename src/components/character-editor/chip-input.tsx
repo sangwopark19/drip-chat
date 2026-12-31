@@ -3,6 +3,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TAP } from "./tap";
 
 /**
  * 쉼표나 Enter로 항목을 추가하는 칩 입력. 한글 조합 중 Enter는 무시한다.
@@ -73,7 +74,7 @@ export function ChipInput({
     <div
       data-track-mask
       className={cn(
-        "flex min-h-10 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-input/30 px-2 py-1.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
+        "flex min-h-11 w-full flex-wrap items-center gap-x-1.5 rounded-lg border border-input bg-input/30 px-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
         disabled && "pointer-events-none opacity-50",
         invalid && "border-destructive ring-3 ring-destructive/20 dark:border-destructive/50 dark:ring-destructive/40",
         className,
@@ -82,7 +83,7 @@ export function ChipInput({
       {value.map((item) => (
         <span
           key={item}
-          className="flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary pl-2.5 pr-1 text-xs font-medium"
+          className="my-1.5 flex h-8 max-w-full items-center rounded-full bg-secondary pl-3 text-xs font-medium"
         >
           <span className="truncate">
             {prefix}
@@ -91,10 +92,10 @@ export function ChipInput({
           <button
             type="button"
             onClick={() => onChange(value.filter((v) => v !== item))}
-            className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+            className={cn(TAP, "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground")}
             aria-label={`${item} 삭제`}
           >
-            <X className="size-3" />
+            <X className="size-3.5" />
           </button>
         </span>
       ))}
@@ -111,7 +112,7 @@ export function ChipInput({
         disabled={disabled || full}
         maxLength={maxLength + 2}
         placeholder={full ? `최대 ${max}개까지 등록할 수 있어요` : placeholder}
-        className="h-7 min-w-28 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+        className="h-11 min-w-28 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
     </div>
   );

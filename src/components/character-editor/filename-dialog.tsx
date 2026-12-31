@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DRAFT_LIMITS, type DraftImage } from "@/lib/validation/character";
+import { Button } from "./button";
 import { applySuggestions, initialSuggestions, reviewSuggestions, type DeviceUpload, type Suggestion } from "./filename-suggestions";
+import { TAP } from "./tap";
 import type { TabProps } from "./types";
 
 export function FilenameDialog({ images, uploads, update, onClose }: {
@@ -27,21 +29,21 @@ export function FilenameDialog({ images, uploads, update, onClose }: {
         <DialogHeader>
           <DialogTitle>파일명으로 상황 채우기</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
-            선택한 빈칸만 채워요. 적용한 감정·상황은 AI가 참고하고 공개 이미지에는 독자도 볼 수 있어요. 확인이 필요한 칸은 건너뛰어요.
+            선택한 빈칸만 채워요. 감정·상황은 AI가 참고하고, 공개 이미지에서는 독자도 볼 수 있어요.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           {rows.map(row => (
-            <div className="flex items-center gap-2 border-b py-3 pr-1 last:border-0" key={row.id}>
-              <input type="checkbox" checked={row.selected} aria-label={row.filename + " 선택"} className="size-5 shrink-0 accent-primary"
-                onChange={e => patch(row.id, { selected: e.target.checked })} />
+            <div className="flex items-center gap-3 border-b px-3 py-3 last:border-0" key={row.id}>
+              <Checkbox checked={row.selected} aria-label={row.filename + " 선택"} className={TAP}
+                onCheckedChange={v => patch(row.id, { selected: v === true })} />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={row.url} alt="" className="size-12 rounded-lg object-cover" />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <label htmlFor={"suggest-" + row.id} className="truncate text-xs text-muted-foreground">
                   {hidden.has(row.id) && "비공개 · "}{row.filename}
                 </label>
-                <Input id={"suggest-" + row.id} value={row.value} placeholder="감정·상황 직접 입력"
+                <Input className="h-11" id={"suggest-" + row.id} value={row.value} placeholder="감정·상황 직접 입력"
                   onChange={e => patch(row.id, { value: e.target.value, selected: true })} />
                 <div className="flex items-start justify-between gap-1 text-xs text-muted-foreground">
                   <span className={row.problem && row.selected ? "text-destructive" : ""}>{row.problem || (row.selected ? "적용 예정" : "제외")}</span>
@@ -52,8 +54,8 @@ export function FilenameDialog({ images, uploads, update, onClose }: {
           ))}
         </div>
         <DialogFooter className="flex-row justify-end">
-          <Button type="button" variant="outline" onClick={onClose}>취소</Button>
-          <Button type="button" disabled={!count} onClick={() => {
+          <Button type="button" variant="outline" className="h-11" onClick={onClose}>취소</Button>
+          <Button type="button" className="h-11" disabled={!count} onClick={() => {
             const approved = rows.filter(row => row.selected && !row.problem);
             update(d => ({ images: applySuggestions(d.images, approved) }));
             onClose();

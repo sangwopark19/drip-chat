@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { AiLibraryDialog } from "@/components/character-editor/ai-library-dialog";
 import { UploadSourceDialog } from "@/components/character-editor/asset-upload-dialog";
 import { IMAGE_ACCEPT, uploadImage } from "@/components/character-editor/upload";
-import { IMAGE_PROMPT_MAX } from "./constants";
+import { cn } from "@/lib/utils";
+import { CHIP, IMAGE_PROMPT_MAX } from "./constants";
 
 /** 장면 설명에 덧붙이는 도움 칩: 누르면 끝에 「표정: 」처럼 붙이고 이어 쓰게 한다 */
 const HELPERS = ["표정", "옷차림", "배경"] as const;
@@ -62,23 +63,8 @@ export function SceneCard({
     });
   }
 
-  const referenceThumb = reference && (
-    <div className="relative size-full overflow-hidden rounded-xl bg-muted">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={reference} alt="참고 그림" className="size-full object-cover" />
-      <button
-        type="button"
-        onClick={() => onReferenceChange(null)}
-        className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
-        aria-label="참고 그림 빼기"
-      >
-        <X className="size-3.5" />
-      </button>
-    </div>
-  );
-
   return (
-    <div className="flex gap-3.5 rounded-2xl border border-border bg-card p-4">
+    <div className="flex gap-3.5 rounded-card border border-border bg-card p-4">
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
         <textarea
           ref={textRef}
@@ -96,19 +82,23 @@ export function SceneCard({
               key={h}
               type="button"
               onClick={() => addHelper(h)}
-              className="h-8 rounded-lg border border-border px-2.5 text-sm text-muted-foreground hover:text-foreground"
+              className={cn(CHIP, "border border-border text-muted-foreground hover:text-foreground")}
             >
               + {h}
             </button>
           ))}
           {reference ? (
-            <div className="size-8 lg:hidden">{referenceThumb}</div>
+            <button type="button" onClick={() => onReferenceChange(null)} aria-label="참고 그림 빼기" className="relative size-11 overflow-hidden rounded-xl bg-muted lg:hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={reference} alt="" className="size-full object-cover" />
+              <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white"><X aria-hidden className="size-4" /></span>
+            </button>
           ) : (
             <button
               type="button"
               onClick={() => setDialog("source")}
               disabled={uploading}
-              className="flex h-8 items-center gap-1 rounded-lg border border-dashed border-muted-foreground/40 px-2.5 text-sm text-muted-foreground lg:hidden"
+              className={cn(CHIP, "border border-dashed border-muted-foreground/40 text-muted-foreground lg:hidden")}
             >
               {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
               참고 그림
@@ -118,25 +108,31 @@ export function SceneCard({
             type="button"
             onClick={onWrite}
             disabled={writing}
-            className="flex h-8 items-center gap-1 rounded-lg bg-primary/15 px-2.5 text-sm font-semibold text-primary hover:bg-primary/25 disabled:opacity-60"
+            className={cn(CHIP, "bg-primary/15 font-semibold text-primary hover:bg-primary/10 disabled:opacity-60")}
           >
             {writing ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             {writeLabel}
           </button>
-          <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+          <span className="ml-auto text-label tabular-nums text-muted-foreground">
             {value.length.toLocaleString()} / {IMAGE_PROMPT_MAX.toLocaleString()}
           </span>
         </div>
       </div>
       <div className="hidden w-28 shrink-0 lg:block">
         {reference ? (
-          <div className="h-full min-h-32">{referenceThumb}</div>
+          <div className="relative h-full min-h-32 overflow-hidden rounded-xl bg-muted">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={reference} alt="참고 그림" className="absolute inset-0 size-full object-cover" />
+            <button type="button" onClick={() => onReferenceChange(null)} aria-label="참고 그림 빼기" className="absolute top-0 right-0 flex size-11 items-start justify-end p-1.5">
+              <span className="flex size-6 items-center justify-center rounded-full bg-black/60 text-white"><X aria-hidden className="size-3.5" /></span>
+            </button>
+          </div>
         ) : (
           <button
             type="button"
             onClick={() => setDialog("source")}
             disabled={uploading}
-            className="flex size-full min-h-32 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-muted-foreground/40 bg-background text-xs leading-snug text-muted-foreground hover:text-foreground"
+            className="flex size-full min-h-32 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-muted-foreground/40 bg-background text-label text-muted-foreground hover:text-foreground"
           >
             {uploading ? <Loader2 className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
             <span className="whitespace-pre-line text-center">{"참고 그림\n같은 인물로"}</span>

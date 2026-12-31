@@ -45,7 +45,7 @@ export function ProfileFields({ draft, update, problems, intro }: TabProps & { i
             한 줄 소개 (선택)
           </label>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            상세에서 이름 아래에 보여요. 비워 두면 작품 소개 첫 문단을 사용해요.
+            비워 두면 작품 소개 첫 문단이 이름 아래에 보여요.
           </p>
         </div>
         <InputBox count={draft.tagline.length} max={CHARACTER_TAGLINE_MAX} invalid={hasProblem(problems, "tagline")}>
@@ -67,13 +67,12 @@ export function ProfileFields({ draft, update, problems, intro }: TabProps & { i
             작품 소개
             <RequiredMark />
           </label>
-          <InfoTip>{"공개 화면에서 {{char}}는 작품 이름으로, {{user}}는 ‘당신’으로 보여요."}</InfoTip>
+          <InfoTip label="작품 소개 안내">
+            {"공개 화면에서 {{char}}는 작품 이름으로, {{user}}는 ‘당신’으로 보여요.\n\n따옴표 안의 말은 상세에서 대표 대사로 보일 수 있어요.\n" + QUOTE_RULE}
+          </InfoTip>
         </span>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          독자에게만 공개하며 대화용 AI에 전달하지 않아요. 따옴표 안의 말은 상세에서 대표 대사로 보일 수 있어요.
-          <InfoTip label="대표 대사 고르는 규칙" className="-my-1 ml-0.5 align-middle">
-            {QUOTE_RULE}
-          </InfoTip>
+          독자에게만 공개하며 대화용 AI에 전달하지 않아요.
         </p>
         {intro}
       </div>

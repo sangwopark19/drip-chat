@@ -53,7 +53,7 @@ export function FeedbackAttachments({ files, add, remove, disabled }: {
           <li key={`${file.name}-${index}`} className="flex min-w-0 items-center gap-2 rounded-xl border bg-background/50 p-2">
             <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted"><FilePreview file={file} /></span>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium">{file.name}</p><span className="text-xs text-muted-foreground">{fileSize(file.size)}</span></div>
-            <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`${file.name} 제거`} onClick={() => remove(index)}><X /></Button>
+            <Button type="button" variant="ghost" size="icon-lg" disabled={disabled} aria-label={`${file.name} 제거`} onClick={() => remove(index)}><X /></Button>
           </li>
         ))}
       </ul>}

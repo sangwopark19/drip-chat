@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "./button";
 
 const STAMP_FORMAT = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
@@ -47,10 +47,10 @@ export function RestoreDialog({
           {name.trim() || "이름 없는 캐릭터"} · {formatStamp(updatedAt, false)}
         </p>
         <DialogFooter className="grid grid-cols-2 gap-2 sm:grid-cols-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-10">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-11">
             새로 작성
           </Button>
-          <Button type="button" onClick={onLoad} className="h-10 font-semibold">
+          <Button type="button" onClick={onLoad} className="h-11 font-semibold">
             불러오기
           </Button>
         </DialogFooter>
@@ -97,7 +97,7 @@ export function RevisionDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-11">
               초안은 남겨 두고 등록본 열기
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setDiscard(true)} className="h-10 text-destructive">
+            <Button type="button" variant="ghost" onClick={() => setDiscard(true)} className="h-11 text-destructive">
               수정 초안 삭제
             </Button>
           </div>

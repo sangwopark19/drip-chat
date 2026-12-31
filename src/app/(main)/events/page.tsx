@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
+import { EmptyState } from "@/components/discover/section";
 import { CARD } from "@/components/home/home-sections";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { liveEvents } from "@/lib/event-store";
 import { listedEvents, type EventPhase } from "@/lib/events";
@@ -15,18 +17,16 @@ export const metadata: Metadata = { title: "이벤트" };
 
 export default function EventsPage() {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">이벤트</h1>
-        <p className="text-sm text-muted-foreground">제작자님과 이용자분께 드리는 혜택을 모았어요.</p>
-      </div>
+    <PageFrame>
+      <PageHeader title="이벤트" />
       <Suspense fallback={<EventsSkeleton />}>
         <EventList />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
+const GRID = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
 const PHASE_LABEL: Record<EventPhase, string> = { open: "진행 중", upcoming: "곧 열려요", ended: "끝남" };
 
 async function EventList() {
@@ -34,15 +34,15 @@ async function EventList() {
   await connection();
   const items = listedEvents(new Date(), await liveEvents());
   if (items.length === 0) {
-    return <p className="rounded-2xl bg-muted/50 p-6 text-center text-sm text-muted-foreground">지금 열린 이벤트가 없어요.</p>;
+    return <EmptyState title="지금 열린 이벤트가 없어요" />;
   }
   return (
-    <ul className="flex flex-col gap-4">
+    <ul className={GRID}>
       {items.map(({ event, phase }, index) => (
-        <li key={event.slug}>
+        <li key={event.slug} className="min-w-0">
           <Link
             href={`/events/${event.slug}`}
-            className={cn("group flex flex-col overflow-hidden rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring", CARD, phase === "ended" && "opacity-70")}
+            className={cn("group flex h-full flex-col overflow-hidden rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring", CARD, phase === "ended" && "opacity-70")}
           >
             <Image
               src={event.image.src}
@@ -53,13 +53,13 @@ async function EventList() {
               unoptimized={!event.image.src.startsWith("/images/events/")}
               className="aspect-[16/9] w-full object-cover"
             />
-            <div className="flex flex-col gap-1.5 px-5 py-4">
-              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-col gap-1.5 p-4">
+              <p className="flex items-center gap-2 text-label text-muted-foreground">
                 <span className={cn("rounded-full px-2 py-0.5 font-semibold", phase === "open" ? "bg-primary/10 text-primary" : "bg-muted")}>{PHASE_LABEL[phase]}</span>
                 <span>{event.audience === "모두" ? "모두" : `${event.audience}님께`}</span>
               </p>
-              <h2 className="text-base font-semibold group-hover:underline group-hover:underline-offset-4">{event.title}</h2>
-              <p className="text-sm text-muted-foreground">{event.periodLabel}</p>
+              <h2 className="text-body font-bold break-keep group-hover:underline group-hover:underline-offset-4">{event.title}</h2>
+              <p className="text-sub break-keep text-muted-foreground">{event.periodLabel}</p>
             </div>
           </Link>
         </li>
@@ -70,9 +70,9 @@ async function EventList() {
 
 function EventsSkeleton() {
   return (
-    <div className="flex flex-col gap-4">
+    <div className={GRID}>
       {[0, 1].map((i) => (
-        <Skeleton key={i} className="aspect-[16/9] w-full rounded-2xl" />
+        <Skeleton key={i} className="aspect-[16/9] w-full rounded-card" />
       ))}
     </div>
   );

@@ -14,9 +14,9 @@ import { WorkTags } from "@/components/character/work-tags";
 import { cardLine } from "@/lib/character-intro";
 import { pairingBadges } from "@/lib/pairing";
 import { CoverCardContent } from "@/components/home/home-sections";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { Button } from "./button";
 import { CoverChoices, type CoverSelection } from "./cover-choices";
 import { publicPreviewData, type PreviewMeta } from "./public-preview-data";
 
@@ -43,12 +43,12 @@ export default function PublicPreview({ draft, selection, userName, meta, catego
             key={label}
             aria-pressed={view === index}
             onClick={() => setView(index)}
-            className={cn("h-12 border-b-2 text-sm font-semibold", view === index ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}
+            className={cn("h-12 min-w-11 border-b-2 text-sm font-semibold", view === index ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             {label}
           </button>
         ))}
-        <Button type="button" className="ml-auto" variant="ghost" size="icon-sm" aria-label="공개 미리보기 닫기" onClick={onClose}>
+        <Button type="button" className="-mr-2 ml-auto lg:mr-0" variant="ghost" size="icon-lg" aria-label="공개 미리보기 닫기" onClick={onClose}>
           <X />
         </Button>
       </div>
@@ -113,7 +113,7 @@ export default function PublicPreview({ draft, selection, userName, meta, catego
                     <p className="line-clamp-2 text-xs font-medium text-primary">{[...pairingBadges(card.pairing), card.creatorName].filter(Boolean).join(" · ")}</p>
                     <h4 className="mt-1 text-xl font-bold tracking-tight">{name}</h4>
                     {line && <p className="mt-2 line-clamp-3 font-serif text-sm leading-relaxed text-muted-foreground">{line}</p>}
-                    <button type="button" onClick={() => setView(1)} className="mt-1 inline-flex min-h-10 items-center gap-1 text-sm font-bold text-primary">
+                    <button type="button" onClick={() => setView(1)} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-primary">
                       상세 보기 <ArrowRight className="size-4" />
                     </button>
                   </div>

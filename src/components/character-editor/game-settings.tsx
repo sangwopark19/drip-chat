@@ -3,11 +3,11 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Gamepad2, Plus, ScrollText, Store, Swords, Trash2 } from "lucide-react";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GAME_LIMITS as L, gameStatusWindow } from "@/lib/game";
 import { initialStatusWindow, statusWindowDisplay, statusWindowKeyId } from "@/lib/status-window";
 import { gameRequirements, gameSchema, type GameConfig } from "@/lib/validation/game";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, Field, InputBox } from "./field";
 import type { TabProps } from "./types";
@@ -34,7 +34,7 @@ function TextField({ label, value, onChange, max = L.hint, placeholder }: {
   label: string; value: string; onChange: (text: string) => void; max?: number; placeholder?: string;
 }) {
   return <Label text={label}>
-    <Input value={value} onChange={e => onChange(e.target.value)} className="h-10 bg-card text-foreground" maxLength={max} placeholder={placeholder} />
+    <Input value={value} onChange={e => onChange(e.target.value)} className="h-11 bg-card text-foreground" maxLength={max} placeholder={placeholder} />
   </Label>;
 }
 
@@ -45,7 +45,7 @@ function NumberField({ label, value, onChange, min = 0, max }: {
     <Input type="number" inputMode="numeric" min={min} max={max} step={1} value={value}
       onChange={e => onChange(Number(e.target.value))}
       aria-invalid={!Number.isInteger(value) || value < min || value > max}
-      className="h-10 bg-card px-2 text-foreground tabular-nums [&::-webkit-inner-spin-button]:appearance-none" />
+      className="h-11 bg-card px-2 text-foreground tabular-nums [&::-webkit-inner-spin-button]:appearance-none" />
   </Label>;
 }
 
@@ -53,7 +53,7 @@ function Remove({ name, onRemove }: { name: string; onRemove: () => void }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button type="button" variant="ghost" size="icon" aria-label={name + " 삭제"} onClick={() => setOpen(true)}
-      className="size-10 shrink-0 text-muted-foreground hover:text-destructive">
+      className="size-11 shrink-0 text-muted-foreground hover:text-destructive">
       <Trash2 />
     </Button>
     <ConfirmDialog open={open} onOpenChange={setOpen} title={`‘${name}’ 설정을 삭제할까요?`} confirmLabel="삭제" destructive onConfirm={onRemove} />
@@ -96,7 +96,7 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
       <div>
         <h2 id="game-heading" className="flex items-center gap-2 text-[17px] font-bold"><Gamepad2 className="size-5 text-primary" />게임 설정</h2>
         <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-          AI가 행동의 결과를 판정해요. 게임 현황에는 항목 이름과 수치만 보여요. 규칙 원문은 독자에게 공개되지 않아요.
+          독자에게는 항목 이름과 수치만 보여요. 규칙 원문은 공개되지 않아요.
         </p>
       </div>
       {messages.length > 0 && <p role="alert" className="text-sm text-destructive">{messages.join(" · ")}</p>}
@@ -111,7 +111,7 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
           <BoxedTextarea id="game-rules" value={game.rules} maxLength={L.rules}
             onChange={e => patch({ rules: e.target.value })} placeholder="성공과 실패를 가르는 조건, 경험치를 얻는 방법과 결말을 정해 주세요." />
         </InputBox>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-x-2 gap-y-3">
           {Object.entries(RULES).map(([label, text]) => {
             const rules = [game.rules.trimEnd(), text].filter(Boolean).join("\n");
             return <Button key={label} variant="outline" size="sm" type="button" disabled={game.rules.includes(text) || rules.length > L.rules}
@@ -133,7 +133,7 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
           <div className="w-28 shrink-0">
             <NumberField label="레벨당 경험치" value={game.xpPerLevel} min={1} max={L.xpPerLevel} onChange={xpPerLevel => patch({ xpPerLevel })} />
           </div>
-          <p className="pb-1 text-xs leading-relaxed text-muted-foreground">레벨 1에서 시작해요. 설정한 경험치를 모을 때마다 레벨이 올라요.</p>
+          <p className="pb-1 text-xs leading-relaxed text-muted-foreground">레벨 1에서 시작해 이만큼 모을 때마다 올라요.</p>
         </div>
         <section id="game-stats" tabIndex={-1} className="scroll-mt-32 space-y-3 border-t pt-4">
           <div className="flex items-center justify-between">
@@ -141,14 +141,14 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
             <Button variant="outline" size="sm" type="button" disabled={stats.length >= L.stats}
               onClick={() => patch({ stats: [...stats, { name: "", initial: 0, max: 100, hint: "" }] })}><Plus />능력치 추가</Button>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {STATS.map(s => <Button key={s.name} type="button" size="sm" variant="secondary"
+          <div className="flex flex-wrap gap-x-1.5 gap-y-3">
+            {STATS.map(s => <Button key={s.name} type="button" size="sm" variant="outline"
               disabled={stats.length >= L.stats || names.has(statusWindowKeyId(s.name))}
               onClick={() => patch({ stats: [...stats, s] })}>{s.name}</Button>)}
           </div>
           {stats.map((s, i) => <fieldset key={i} className="min-w-0 space-y-2 rounded-xl bg-muted/60 p-3">
             <legend className="sr-only">{i + 1}번째 능력치</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)_3.6rem_3.6rem_2.5rem] items-end gap-1 max-[370px]:grid-cols-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_2.5rem] sm:gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_3.6rem_3.6rem_2.75rem] items-end gap-1 max-[370px]:grid-cols-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_2.75rem] sm:gap-2">
               <TextField label="이름" value={s.name} max={12} onChange={name => stat(i, { name })} />
               <NumberField label="시작 값" value={s.initial} max={s.max} onChange={initial => stat(i, { initial })} />
               <NumberField label="최댓값" value={s.max} min={1} max={L.stat} onChange={max => stat(i, { max })} />
@@ -165,7 +165,7 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
           </div>
           {items.map((s, i) => <fieldset key={i} className="min-w-0 space-y-2 rounded-xl bg-muted/60 p-3">
             <legend className="sr-only">{i + 1}번째 아이템</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)_5rem_2.5rem] items-end gap-1 sm:gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_5rem_2.75rem] items-end gap-1 sm:gap-2">
               <TextField label="이름" value={s.name} max={12} onChange={name => item(i, { name })} />
               <NumberField label="시작 수량" value={s.initial} max={L.quantity} onChange={initial => item(i, { initial })} />
               <Remove name={s.name || "아이템"} onRemove={() => patch({ items: items.filter((_, j) => i !== j) })} />
@@ -175,7 +175,7 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
         </section>
         <div id="game-events" tabIndex={-1} className="scroll-mt-32 space-y-3 border-t pt-4">
           <h3 className="text-[15px] font-semibold">이벤트와 거래</h3>
-          {(!enemy || !shop || !quest) && <div className="flex flex-wrap gap-2">
+          {(!enemy || !shop || !quest) && <div className="flex flex-wrap gap-x-2 gap-y-3">
             {!enemy && <Button type="button" variant="outline" size="sm" onClick={() => patch({ enemy: { name: "그림자", condition: "어두운 곳에 혼자 들어갔을 때", traits: "빛을 두려워한다." } })}><Swords />적 추가</Button>}
             {!shop && <Button type="button" variant="outline" size="sm" onClick={() => patch({
               shop: { currency: names.has("골드") ? "" : "골드", initial: 100, location: "마을에 도착하면 상인이 상품을 소개한다." },
@@ -193,7 +193,7 @@ export function GameSettings({ draft, update, problems, compact }: TabProps & {
               <TextField label="화폐 이름" value={shop.currency} max={12} onChange={currency => patch({ shop: { ...shop, currency } })} />
               <NumberField label="시작 금액" value={shop.initial} max={L.money} onChange={initial => patch({ shop: { ...shop, initial } })} />
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">위에 추가한 아이템 중 판매할 상품에 가격을 적어 주세요. 0으로 두면 판매하지 않아요.</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">0으로 두면 판매하지 않아요.</p>
             <div className="grid grid-cols-2 gap-2">
               {items.map((s, i) => <NumberField key={i} label={`${s.name || (i + 1) + "번째 아이템"} 가격`} value={s.price ?? 0} max={L.money} onChange={price => item(i, { price })} />)}
             </div>

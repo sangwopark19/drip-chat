@@ -7,6 +7,7 @@ import { isCustomTemplate } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft, DraftScenario } from "@/lib/validation/character";
 import { Field } from "./field";
+import { OPTIONS } from "./tap";
 
 /*
  * 시작 상황 탭의 시작 설정마다 고르는 「시작 장면 등장인물」과 「첫 대사 화자」.
@@ -71,14 +72,14 @@ export function ScenarioCastField({
     <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
       <Field
         label="시작 장면 등장인물"
-        description="첫 장면에 함께 있는 인물을 골라 주세요. 대화를 시작할 때 이 인물들의 카드를 먼저 불러와요"
+        description="첫 장면에 함께 있는 인물을 골라 주세요."
         action={
           <span className="text-xs tabular-nums text-muted-foreground">
             {present.size}/{members.length}
           </span>
         }
       >
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {members.map((m) => {
             const on = present.has(m.id);
             const image = m.imageId ? draft.images.find((img) => img.id === m.imageId) : undefined;
@@ -89,11 +90,11 @@ export function ScenarioCastField({
                 onClick={() => toggle(m.id)}
                 aria-pressed={on}
                 className={cn(
-                  "flex h-9 max-w-full items-center gap-1.5 rounded-full border pl-1 pr-3 text-sm transition-colors",
+                  "flex h-11 max-w-full items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-sm transition-colors",
                   on ? "border-primary bg-primary/10 font-medium text-foreground" : "border-border text-muted-foreground hover:bg-accent/50",
                 )}
               >
-                <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-muted-foreground">
+                <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {image ? <img src={image.url} alt="" className="size-full object-cover" /> : <UserRound className="size-3.5" />}
                 </span>
@@ -109,15 +110,15 @@ export function ScenarioCastField({
         htmlFor={`scenario-speaker-${scenario.id}`}
         description={
           speakerOptions.length
-            ? "첫 대사를 말하는 인물이에요. 고르면 첫 대사 말풍선에 그 인물의 이름과 얼굴이 보여요"
-            : "첫 대사를 말하는 인물이에요. 위에서 시작 장면 등장인물을 고르면 그 인물도 고를 수 있어요"
+            ? "첫 대사 말풍선에 이 인물의 이름과 얼굴이 보여요."
+            : "위에서 시작 장면 등장인물을 고르면 그 인물도 고를 수 있어요."
         }
       >
         <Select value={speaker?.id ?? MAIN_SPEAKER} onValueChange={setSpeaker}>
-          <SelectTrigger id={`scenario-speaker-${scenario.id}`} className="w-full data-[size=default]:h-10">
+          <SelectTrigger id={`scenario-speaker-${scenario.id}`} className="w-full data-[size=default]:h-11">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent position="popper">
+          <SelectContent className={OPTIONS} position="popper">
             <SelectItem value={MAIN_SPEAKER}>{mainLabel}</SelectItem>
             {speakerOptions.map((m) => (
               <SelectItem key={m.id} value={m.id}>

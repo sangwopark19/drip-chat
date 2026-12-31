@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { CommandDocument } from "@/components/chat/command-document";
-import { Button } from "@/components/ui/button";
 import { NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import { COMMAND_TEMPLATE_MAX, compileCommand, templateInstruction } from "@/lib/command-template";
+import { Button } from "./button";
 import { BoxedTextarea, InputBox } from "./field";
 
 export const TEMPLATE_EXAMPLES = [
@@ -42,7 +42,7 @@ export function CommandTemplateField({ id, source, onChange }: { id: string; sou
   return (
     <div className="mb-3 flex min-w-0 flex-col gap-2 text-xs leading-relaxed" data-track-mask>
       <p>표시할 모양은 여기서 정하고 AI는 내용만 써요. 큰따옴표를 대사나 음성으로 바꾸지 않아요.</p>
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-x-1.5 gap-y-3">
         {TEMPLATE_EXAMPLES.map(({ label, html }) => (
           <Button type="button" size="sm" variant={source === html ? "secondary" : "outline"} key={label}
             onClick={() => {
@@ -63,7 +63,7 @@ export function CommandTemplateField({ id, source, onChange }: { id: string; sou
       {template && (
         <>
           <details>
-            <summary className="cursor-pointer text-muted-foreground">AI에 전달할 형식과 예시 내용 수정</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center text-muted-foreground">AI에 전달할 형식과 예시 내용 수정</summary>
             <p className="my-2">{templateInstruction(template)}</p>
             <textarea aria-label="미리보기용 예시 내용" className="min-h-28 w-full rounded-lg border p-2 text-base sm:text-sm"
               value={example ?? sample} onChange={e => setExample(e.target.value)} />

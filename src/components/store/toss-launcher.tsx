@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { CARD } from "@/components/home/home-sections";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics/track";
 import type { PayMethod } from "@/lib/pay-methods";
 import type { TossCheckout } from "@/lib/toss-checkout";
-import { cn } from "@/lib/utils";
 import { openTossPayment, tossError } from "./toss";
 
 const OPENED = "areun:toss-opened";
@@ -94,25 +93,25 @@ export function TossLauncher({ checkout, method, label, inApp, test, children }:
   }, [state]);
 
   return (
-    <section className={cn("flex flex-col items-center gap-5 rounded-3xl p-6 text-center sm:p-8", CARD)}>
-      <div className="flex flex-col gap-1.5" role="status">
-        <h1 className="text-xl font-bold tracking-tight">{state === "opening" ? `${label} 결제창을 여는 중이에요` : `${label}로 결제할까요?`}</h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {state === "opening" ? slow ? "결제창이 열리지 않았다면 다시 열거나 취소할 수 있어요." : "결제를 마칠 때까지 이 화면을 닫지 말아 주세요." : "아직 결제되지 않았어요. 결제창을 다시 열거나 취소할 수 있어요."}
-        </p>
+    <section className="flex flex-col gap-4 pt-2">
+      <div role="status">
+        <PageHeader
+          title={state === "opening" ? `${label} 결제창을 여는 중이에요` : `${label}로 결제할까요?`}
+          description={state === "opening" ? slow ? "결제창이 열리지 않았다면 다시 열거나 취소할 수 있어요." : "결제를 마칠 때까지 이 화면을 닫지 말아 주세요." : "아직 결제되지 않았어요. 결제창을 다시 열거나 취소할 수 있어요."}
+        />
       </div>
       {children}
-      {error && <p role="alert" className="text-sm leading-relaxed text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sub text-destructive">{error}</p>}
       {inApp && (
-        <p className="rounded-2xl bg-muted/50 px-4 py-3 text-left text-xs leading-relaxed text-muted-foreground">
+        <p className="rounded-poster bg-muted/50 px-4 py-3 text-label leading-relaxed text-muted-foreground">
           앱 안에서 연 화면에서는 결제 앱으로 넘어가지 않을 수 있어요. 결제창이 열리지 않으면 Chrome이나 Safari에서 아른에 로그인해 결제해 주세요.
         </p>
       )}
-      {state === "opening" && <Loader2 className="size-6 animate-spin text-muted-foreground" aria-hidden />}
+      {state === "opening" && <Loader2 className="size-6 animate-spin self-center text-muted-foreground" aria-hidden />}
       {(state === "idle" || slow) && (
         <div className="flex w-full flex-col gap-2 sm:flex-row-reverse">
-          <Button className="h-12 font-semibold sm:flex-1" onClick={() => void open()}>결제창 다시 열기</Button>
-          <Button variant="outline" className="h-12 font-semibold sm:flex-1" onClick={() => leave("PAY_PROCESS_CANCELED")}>결제 취소</Button>
+          <Button size="cta" className="sm:flex-1" onClick={() => void open()}>결제창 다시 열기</Button>
+          <Button size="cta" variant="outline" className="sm:flex-1" onClick={() => leave("PAY_PROCESS_CANCELED")}>결제 취소</Button>
         </div>
       )}
     </section>

@@ -1,5 +1,7 @@
 "use client";
 
+import { settingSaved } from "@/components/settings/save";
+import { SWITCH_HIT } from "@/components/settings/settings-shell";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -34,13 +36,13 @@ export function AnalyticsSettings({ className }: { className?: string }) {
   const allowed = pending ? true : isAnalyticsAllowed(stored, canUseLocalStorage());
 
   return (
-    <div className={cn("flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4", className)}>
+    <div className={cn("flex flex-col gap-3 rounded-card border border-border/70 bg-card p-4", className)}>
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor="analytics-allowed" className="text-sm font-semibold">
+          <Label htmlFor="analytics-allowed" className="text-body font-semibold">
             방문 분석
           </Label>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="text-sub break-keep text-muted-foreground">
             어떤 경로로 들어와 어떤 화면을 보고 무엇을 눌렀는지 기록해 화면을 고치는 데 써요. 광고를 보고 들어온 방문이 가입·결제로 이어졌는지 광고 사업자(Meta·Google)와 확인하는 데도 써요. 입력한 글과 대화 내용은 담지 않아요.
           </p>
         </div>
@@ -48,10 +50,14 @@ export function AnalyticsSettings({ className }: { className?: string }) {
           id="analytics-allowed"
           checked={allowed}
           disabled={pending}
-          onCheckedChange={(on) => saveAnalyticsChoice(on ? "all" : "essential")}
+          onCheckedChange={(on) => {
+            saveAnalyticsChoice(on ? "all" : "essential");
+            settingSaved();
+          }}
+          className={SWITCH_HIT}
         />
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">
+      <p className="text-sub break-keep text-muted-foreground">
         {pending
           ? "확인하는 중…"
           : allowed

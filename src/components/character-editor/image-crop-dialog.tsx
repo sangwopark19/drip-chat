@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Crop, RotateCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { canCropUpload, CENTER, cropRect, pan, type Frame } from "@/lib/image-crop";
 import { isAnimatedImage } from "@/lib/image-compress";
 import { DEFAULT_FACE, faceRect } from "@/lib/face-frame";
+import { Button } from "./button";
 import type { TabProps } from "./types";
 import { uploadImage } from "./upload";
 
@@ -50,7 +50,7 @@ export function CropButton({ draft, update, target }: Props) {
   return (
     <>
       <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} disabled={blocked}>
-        <Crop />{url ? label + " 위치 조정" : "대표 그림으로 썸네일 만들기"}
+        <Crop />{url ? label + " 위치 조정" : "대표 이미지로 썸네일 만들기"}
       </Button>
       {open && !blocked && (
         <CropDialog key={source} source={source} initial={crop} label={label} main={main}
@@ -164,11 +164,11 @@ function CropDialog({ source, initial, main, label, onClose, onApply }: {
           {main && <canvas ref={face} width={120} height={120} aria-label="대화방 얼굴 미리보기" className="size-14 shrink-0 rounded-full border bg-muted" />}
         </div>
         <label className="flex items-center gap-3 text-sm">확대
-          <input type="range" min="1" max="4" step="0.01" disabled={busy} value={frame.zoom} className="min-w-0 flex-1 accent-primary"
+          <input type="range" min="1" max="4" step="0.01" disabled={busy} value={frame.zoom} className="h-11 min-w-0 flex-1 cursor-pointer accent-primary"
             onChange={e => setFrame({ ...frame, zoom: Number(e.target.value) })} />
           <span className="w-12 text-right tabular-nums">{Math.round(frame.zoom * 100)}%</span>
         </label>
-        <div className="flex flex-wrap justify-center gap-1">
+        <div className="flex flex-wrap justify-center gap-x-1 gap-y-3 py-1.5">
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setFrame({ ...CENTER, turn: (frame.turn + 1) % 4 })}><RotateCw />90° 회전</Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setFrame(CENTER)}>초기화</Button>
           {initial && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onApply(source)}>원본으로 복원</Button>}
@@ -176,8 +176,8 @@ function CropDialog({ source, initial, main, label, onClose, onApply }: {
         {error ? <p role="alert" className="text-xs text-destructive">{error}</p> :
           <p className="text-xs leading-relaxed text-muted-foreground">{image ? "업로드한 원본은 남겨요. 적용한 그림은 별도 파일로 업로드 한도에 포함돼요." : "원본을 불러오는 중이에요."}</p>}
         <div className="grid grid-cols-2 gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>취소</Button>
-          <Button type="button" disabled={busy || !image} onClick={save}>{busy ? "적용 중…" : "적용"}</Button>
+          <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={onClose}>취소</Button>
+          <Button type="button" className="h-11" disabled={busy || !image} onClick={save}>{busy ? "적용 중…" : "적용"}</Button>
         </div>
       </DialogContent>
     </Dialog>

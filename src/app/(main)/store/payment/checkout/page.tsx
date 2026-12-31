@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { PageFrame } from "@/components/layout/page-header";
 import { won } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
 import { TossLauncher } from "@/components/store/toss-launcher";
@@ -17,11 +18,11 @@ export const metadata: Metadata = { title: "결제하기", robots: { index: fals
 
 export default function PaymentCheckoutPage(props: PageProps<"/store/payment/checkout">) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col px-4 py-8 sm:py-12">
+    <PageFrame width="read">
       <Suspense fallback={<PaymentResultSkeleton />}>
         <CheckoutContent searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 

@@ -33,8 +33,8 @@ export const metadata: Metadata = { title: "마이페이지" };
 
 /*
  * 마이페이지. 위에서부터 프로필, 크라운과 오늘 받을 출석, 하던 대화, 관심 캐릭터, 메뉴 묶음이다.
- * 메뉴는 독자가 쓰는 것, 제작, 안내 순서다. 머리줄에 늘 있는 충전·알림함은 되풀이하지 않는다.
- * 제작자 수익과 받은 후원은 만든 캐릭터·임시 저장·등급·플로린 중 하나라도 있을 때만 보인다 (lib/me-menu.ts).
+ * 메뉴는 독자가 쓰는 것, 제작, 안내 순서이고, 제작자에게는 제작이 먼저 온다. 머리줄에 늘 있는 충전·알림함은 되풀이하지 않는다.
+ * 제작자 수익과 받은 후원은 만든 작품·임시 저장·등급·플로린 중 하나라도 있을 때만 보인다 (lib/me-menu.ts).
  */
 export default function MePage() {
   return (
@@ -89,7 +89,7 @@ async function MeContent() {
     ...(saju || fortune.usable ? [{ href: "/me/saju", label: "내 사주", icon: MoonStar }] : []),
   ];
   const making: MeLink[] = [
-    { href: "/my/characters", label: "내 캐릭터", icon: Sparkles, value: work.characters ? `${work.characters.toLocaleString()}개` : undefined },
+    { href: "/my/characters", label: "내 작품", icon: Sparkles, value: work.characters ? `${work.characters.toLocaleString()}개` : undefined },
     { href: "/my/worlds", label: "내 세계관", icon: Globe },
     { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
     { href: "/creator-club", label: "제작자 클럽", icon: Crown, value: gradeLabel ?? undefined },
@@ -122,8 +122,9 @@ async function MeContent() {
         <CoverRow title="관심 캐릭터" href="/likes" items={liked} />
         <CoverRow title="첫 대화 추천" items={picks} />
         <div className="grid gap-[1.875rem] lg:grid-cols-3 lg:gap-12">
+          {creator && <MenuGroup title="제작" links={making} />}
           <MenuGroup title="내 활동" links={reading} />
-          <MenuGroup title="제작" links={making} />
+          {!creator && <MenuGroup title="제작" links={making} />}
           <MenuGroup title="안내" links={help}>
             <InstallRow />
           </MenuGroup>

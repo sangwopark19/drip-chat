@@ -9,6 +9,7 @@ import type { EditorImageConfig, TabProps } from "./types";
 type SimpleProps = TabProps & {
   imageConfig: EditorImageConfig;
   characterId?: string;
+  introNote?: ReactNode;
   active: number;
   onActiveChange: (index: number) => void;
   children?: ReactNode;

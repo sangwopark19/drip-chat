@@ -4,9 +4,9 @@ import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { requestTag } from "@/app/(main)/character/actions";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { Button } from "./button";
 import { BoxedTextarea, boxedInputClass, Field, InfoTip, InputBox } from "./field";
 
 /** 제안할 수 없는 해시태그 기준 (자체 작성) */
@@ -95,7 +95,7 @@ export function TagRequestDialog({
           </Field>
         </div>
         <DialogFooter>
-          <Button type="button" onClick={submit} disabled={pending} className="w-full sm:w-auto">
+          <Button type="button" onClick={submit} disabled={pending} className="h-11 w-full sm:w-auto">
             {pending && <Loader2 className="animate-spin" />}
             완료
           </Button>

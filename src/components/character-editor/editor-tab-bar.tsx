@@ -68,14 +68,14 @@ export function EditorTabBar({
       className="relative overflow-x-auto px-4 scrollbar-none lg:px-0"
       style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
     >
-      <TabsList ref={listRef} variant="line" className="h-12 w-max gap-5 p-0 group-data-horizontal/tabs:h-12 lg:gap-6">
+      <TabsList ref={listRef} variant="line" className="h-12 w-max gap-5 p-0 group-data-horizontal/tabs:h-12">
         {tabs.map((t) => (
           <TabsTrigger
             key={t}
             value={t}
             data-tab={t}
             className={cn(
-              "h-full flex-none rounded-none px-0 text-sm text-muted-foreground data-active:font-bold data-active:text-primary dark:data-active:text-primary after:bg-primary",
+              "h-full min-w-11 flex-none rounded-none px-0 text-sm text-muted-foreground data-active:font-bold data-active:text-primary dark:data-active:text-primary after:bg-primary",
               "group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px]",
             )}
           >

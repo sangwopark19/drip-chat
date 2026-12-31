@@ -1,22 +1,22 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, UsersRound } from "lucide-react";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ChevronRight, UsersRound } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
 import { CHARACTER_AI_SUMMARY_MAX, CHARACTER_PROMPT_MAX } from "@/lib/config";
 import { pendingCastBlocks } from "@/lib/cast-import";
-import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
 import { ChipInput } from "./chip-input";
 import { BoxedTextarea, InfoTip, InputBox, RequiredMark } from "./field";
+import { Fold } from "./fold";
 import { GameSettings } from "./game-settings";
 import { StatusWindowCard } from "./status-window-card";
 import { SystemTemplateDialog } from "./system-template-dialog";
+import { TAP } from "./tap";
 import { hasProblem, type TabProps } from "./types";
 
 const PLACEHOLDER_TIP = "내용에 {{char}}를 쓰면 캐릭터의 이름으로 {{user}}를 쓰면 유저의 이름으로 대체됩니다.";
@@ -31,10 +31,10 @@ type TagKey = "jobs" | "interestTags" | "likeTags" | "dislikeTags";
 type TextKey = "height" | "weight";
 
 const TAG_FIELDS: { key: TagKey; label: string; placeholder: string }[] = [
-  { key: "jobs", label: "직업", placeholder: "직업을 입력해 주세요" },
-  { key: "interestTags", label: "관심사", placeholder: "관심사를 입력해 주세요" },
-  { key: "likeTags", label: "좋아하는 것", placeholder: "좋아하는 것을 입력해 주세요" },
-  { key: "dislikeTags", label: "싫어하는 것", placeholder: "싫어하는 것을 입력해 주세요" },
+  { key: "jobs", label: "직업", placeholder: "직업을 적고 엔터" },
+  { key: "interestTags", label: "관심사", placeholder: "관심사를 적고 엔터" },
+  { key: "likeTags", label: "좋아하는 것", placeholder: "좋아하는 것을 적고 엔터" },
+  { key: "dislikeTags", label: "싫어하는 것", placeholder: "싫어하는 것을 적고 엔터" },
 ];
 
 /** 자동 생성 결과를 입력 한도에 맞춘다. 날짜·장소는 시작 상황 탭의 값이라 따로 돌려준다 */
@@ -59,7 +59,7 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
   return out;
 }
 
-/** 2. 캐릭터 설정: 시스템 템플릿 + 상세 프롬프트 + 상세 정보 (투킷과 같다) */
+/** 2. 캐릭터 설정: 상세 프롬프트(위에 시스템 템플릿 줄) + 세계관 연결 + 상세 정보. 휴대폰 첫 화면에서 바로 쓰도록 프롬프트가 맨 위다 */
 export function DetailsFields({ draft, update, problems, onOpenCast, world, guideline, allowDesign }: TabProps & {
   onOpenCast: () => void;
   world?: ReactNode;
@@ -85,42 +85,18 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
     if (draft.chatSettings.game) label = "세계관과 등장인물";
     description = (
       <>
-        시뮬레이션을 풍부하게 만들 세계관과 캐릭터 정보를 추가해주세요
-        <br />
-        {guideline}을 지켜주세요
+        세계관과 캐릭터 정보를 적어 주세요. {guideline}을 지켜주세요
       </>
     );
     placeholder = SIMULATION_PLACEHOLDER;
   } else if (custom) {
     label = "프롬프트";
-    description = "AI에게 원하는 상황이나 대화 등을 자유롭게 작성해주세요.";
+    description = "원하는 상황이나 대화를 자유롭게 적어 주세요.";
     placeholder = "자유롭게 작성해주세요";
   }
 
   return (
     <div className="flex flex-col gap-6">
-      {draft.chatSettings.game ? <GameSettings draft={draft} update={update} problems={problems} /> : (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-col gap-1">
-            <span className="flex items-center gap-1 text-[15px] font-semibold">
-              시스템 템플릿
-              <RequiredMark />
-            </span>
-            <p className="text-xs text-muted-foreground">원하는 템플릿을 선택해 주세요</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setTemplateOpen(true)}
-            className="flex h-12 items-center justify-between gap-2 rounded-lg border border-input px-3.5 text-left text-sm font-medium transition-colors hover:bg-accent/50 dark:bg-input/30"
-          >
-            {templateLabel(template)}
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </button>
-        </div>
-      )}
-
-      {world}
-
       <div className="flex flex-col gap-2">
         <div className="flex flex-col gap-1">
           <span className="flex items-center gap-1">
@@ -136,6 +112,17 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
           count={draft.systemPrompt.length}
           max={max}
           invalid={promptInvalid}
+          header={!draft.chatSettings.game && (
+            <button
+              type="button"
+              onClick={() => setTemplateOpen(true)}
+              className="flex h-11 items-center gap-2 rounded-t-xl border-b border-border px-3 text-left text-sm transition-colors hover:bg-accent/50"
+            >
+              <span className="text-muted-foreground">시스템 템플릿</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{templateLabel(template)}</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          )}
           footer={
             custom ? undefined : (
               <AiGenerateButton
@@ -167,17 +154,17 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
         )}
       </div>
 
-      <details className="group rounded-xl border border-border" open={hasProblem(problems, "aiSummary") || undefined}>
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3.5 text-[15px] font-semibold">
-          AI용 인물 요약
-          <span className="text-xs font-normal text-muted-foreground">비공개 · 선택</span>
-          <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" />
-        </summary>
-        <div className="flex flex-col gap-2 px-4 pb-4">
+      {draft.chatSettings.game && <GameSettings draft={draft} update={update} problems={problems} />}
+
+      {world}
+
+      <Fold title="AI용 인물 요약" open={hasProblem(problems, "aiSummary")} summary={draft.aiSummary.trim()}
+        badge={<span className="text-xs font-normal text-muted-foreground">비공개 · 선택</span>}>
+        <div className="flex flex-col gap-2">
           <p className="text-xs leading-relaxed text-muted-foreground">
             {custom
-              ? "커스텀 템플릿에서는 이 요약을 보관만 해요. 대화할 때는 위 프롬프트를 사용해요."
-              : "대화할 때 AI가 참고하는 인물 설정이에요. 상세 프롬프트로 충분하면 비워 두세요."}
+              ? "커스텀 템플릿에서는 보관만 해요. 대화할 때는 위 프롬프트를 사용해요."
+              : "대화할 때 AI가 참고해요. 상세 프롬프트로 충분하면 비워 두세요."}
           </p>
           <InputBox count={draft.aiSummary.length} max={CHARACTER_AI_SUMMARY_MAX} invalid={hasProblem(problems, "aiSummary")}>
             <BoxedTextarea
@@ -191,7 +178,7 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
             />
           </InputBox>
         </div>
-      </details>
+      </Fold>
 
       <button
         type="button"
@@ -203,8 +190,8 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
           <span className="text-[15px] font-semibold">여러 인물이 나오는 작품인가요?</span>
           <span className="text-xs leading-relaxed text-muted-foreground">
             {legacyCast > 0
-              ? `상세 프롬프트에 적어 둔 등장인물 ${legacyCast}명을 「등장인물」 탭에서 인물 카드로 옮길 수 있어요. 옮기기 전에는 프롬프트를 바꾸지 않아요.`
-              : "인물별 설정은 「등장인물」 탭의 인물 카드에 따로 적어 주세요. 상세 프롬프트 글자 수를 쓰지 않고, 장면에 있는 인물 것만 불러와요."}
+              ? `상세 프롬프트에 적어 둔 ${legacyCast}명을 「등장인물」 탭에서 인물 카드로 옮길 수 있어요.`
+              : "「등장인물」 탭에서 인물마다 카드를 만들어 주세요."}
           </span>
         </span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -213,13 +200,12 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
       {custom && (
         <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-4 py-3.5">
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="flex items-center gap-1">
-              <Label htmlFor="custom-images" className="text-[15px] font-semibold">채팅에서 캐릭터 이미지 표시</Label>
-            </span>
+            <Label htmlFor="custom-images" className="text-[15px] font-semibold">채팅에서 캐릭터 이미지 표시</Label>
             <p className="text-xs text-muted-foreground">감정 이미지와 본문 이미지 코드를 사용할 수 있어요.</p>
           </div>
           <Switch
             id="custom-images"
+            className={TAP}
             checked={template === "custom"}
             onCheckedChange={(on) => update({ systemTemplate: on ? "custom" : "custom_plus" })}
           />
@@ -245,7 +231,6 @@ export function DetailsFields({ draft, update, problems, onOpenCast, world, guid
  * 날짜·장소는 AI에 전달되는 값이라 2026-12부터 시작 상황 탭에서 시작 설정마다 받는다(scenario-start-fields.tsx).
  */
 function DetailsCard({ draft, update }: TabProps) {
-  const [open, setOpen] = useState(false);
   const details = draft.details;
 
   function setText(key: TextKey, value: string) {
@@ -256,72 +241,57 @@ function DetailsCard({ draft, update }: TabProps) {
     update((d) => ({ details: { ...d.details, [key]: value } }));
   }
 
+  const filled = [details.height, details.weight, ...TAG_FIELDS.flatMap(({ key }) => details[key] ?? [])].filter(Boolean).join(" · ");
   const blankBasics = !draft.name.trim() || !draft.description.trim() || !draft.systemPrompt.trim();
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rounded-2xl border border-border bg-card/60">
-      <CollapsibleTrigger asChild>
-        <button type="button" className="flex w-full items-start justify-between gap-3 px-4 py-4 text-left">
-          <span className="flex min-w-0 flex-col gap-1">
-            <span className="text-[15px] font-semibold">상세 정보</span>
-            <span className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-              {"작품 상세에서 독자에게 보여 주는 정보예요.\nAI에는 전달되지 않고, 입력하지 않은 항목은 보이지 않아요"}
-            </span>
-          </span>
-          <ChevronDown className={cn("mt-1 size-5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-        </button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-5 border-t border-border px-4 pb-4 pt-4">
-        <div className="grid grid-cols-2 gap-3">
-          <TextField id="detail-height" label="키" value={details.height} placeholder="키를 입력해 주세요" onChange={(v) => setText("height", v)} />
-          <TextField
-            id="detail-weight"
-            label="몸무게"
-            value={details.weight}
-            placeholder="몸무게를 입력해 주세요"
-            onChange={(v) => setText("weight", v)}
+    <Fold title="상세 정보" summary={filled} hint="작품 상세에서 독자에게 보여 줘요. AI에는 전달하지 않아요.">
+      <div className="grid grid-cols-2 gap-3">
+        <TextField id="detail-height" label="키" value={details.height} placeholder="키를 입력해 주세요" onChange={(v) => setText("height", v)} />
+        <TextField
+          id="detail-weight"
+          label="몸무게"
+          value={details.weight}
+          placeholder="몸무게를 입력해 주세요"
+          onChange={(v) => setText("weight", v)}
+        />
+      </div>
+
+      {TAG_FIELDS.map(({ key, label, placeholder }) => (
+        <div key={key} className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={`detail-${key}`} className="text-sm font-semibold">
+            {label}
+          </Label>
+          <ChipInput
+            id={`detail-${key}`}
+            value={details[key] ?? []}
+            onChange={(next) => setTags(key, next)}
+            max={DRAFT_LIMITS.detailTags}
+            maxLength={DRAFT_LIMITS.detailTag}
+            prefix="#"
+            placeholder={placeholder}
           />
         </div>
+      ))}
 
-        {TAG_FIELDS.map(({ key, label, placeholder }) => (
-          <div key={key} className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor={`detail-${key}`} className="text-sm font-semibold">
-                {label}
-              </Label>
-              <p className="text-xs text-muted-foreground">단어 입력 후 엔터를 눌러주세요</p>
-            </div>
-            <ChipInput
-              id={`detail-${key}`}
-              value={details[key] ?? []}
-              onChange={(next) => setTags(key, next)}
-              max={DRAFT_LIMITS.detailTags}
-              maxLength={DRAFT_LIMITS.detailTag}
-              prefix="#"
-              placeholder={placeholder}
-            />
-          </div>
-        ))}
-
-        <AiGenerateButton
-          kind="details"
-          draft={draft}
-          disabledReason={blankBasics ? "이름·소개·프롬프트를 먼저 입력해 주세요" : undefined}
-          successMessage="상세 정보를 자동 생성했어요"
-          onResult={({ details: generated }) => {
-            const { date, location, ...next } = sanitizeDetails(generated);
-            update((d) => ({
-              details: { ...d.details, ...next },
-              // 자동 생성한 첫 대화 날짜·장소는 비어 있는 기본 시작 설정에만 넣는다.
-              scenarios: d.scenarios.map((s, i) =>
-                i === 0 ? { ...s, date: s.date?.trim() ? s.date : (date ?? s.date), location: s.location?.trim() ? s.location : (location ?? s.location) } : s,
-              ),
-            }));
-          }}
-          className="h-10 w-full"
-        />
-      </CollapsibleContent>
-    </Collapsible>
+      <AiGenerateButton
+        kind="details"
+        draft={draft}
+        disabledReason={blankBasics ? "이름·소개·프롬프트를 먼저 입력해 주세요" : undefined}
+        successMessage="상세 정보를 자동 생성했어요"
+        onResult={({ details: generated }) => {
+          const { date, location, ...next } = sanitizeDetails(generated);
+          update((d) => ({
+            details: { ...d.details, ...next },
+            // 자동 생성한 첫 대화 날짜·장소는 비어 있는 기본 시작 설정에만 넣는다.
+            scenarios: d.scenarios.map((s, i) =>
+              i === 0 ? { ...s, date: s.date?.trim() ? s.date : (date ?? s.date), location: s.location?.trim() ? s.location : (location ?? s.location) } : s,
+            ),
+          }));
+        }}
+        className="h-11 w-full"
+      />
+    </Fold>
   );
 }
 
@@ -349,7 +319,7 @@ function TextField({
         maxLength={DRAFT_LIMITS.detailShort}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-10"
+        className="h-11"
       />
     </div>
   );

@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { CommandList, commandOptions } from "@/components/chat/command-palette";
 import { commandNameProblem, CREATOR_COMMAND_LIMITS, creatorCommands, normalizeCommandName, publicCommands } from "@/lib/chat-commands";
+import { Button } from "./button";
 import { CommandTemplateField, TEMPLATE_EXAMPLES } from "./command-template-field";
 import { FORMAT_LABEL, REPLY_FORMATS, commandFormat } from "@/lib/reply-layout";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,8 @@ import { hasProblem, type TabProps } from "./types";
 
 const LIMITS = CREATOR_COMMAND_LIMITS;
 
-const INFO = `독자가 입력창에 /를 치면 '이 작품 단축어'로 보여요.
+const INFO = `챕터 이동·엔딩·상태창처럼 작품만의 장치를 만들 수 있어요.
+독자가 입력창에 /를 치면 '이 작품 단축어'로 보여요.
 단축어를 붙여 보낸 그 답변에만 지시가 적용되고, 다음 답변부터는 적용되지 않아요.
 지시는 기본 단축어처럼 캐릭터 설정·시작 상황·로어북보다 앞서지 않아요.
 지시 내용은 독자에게 보이지 않아요.`;
@@ -67,7 +68,7 @@ export function CommandsCard({ draft, update, problems, allowTemplate = true }: 
       <Field
         label="단축어"
         info={INFO}
-        description={"독자가 /이름으로 부르면 이번 답변에만 적용할 지시를 정해요\n챕터 이동·엔딩·상태창처럼 작품만의 장치를 만들 수 있어요"}
+        description="독자가 /이름으로 부르면 이번 답변에만 지시를 적용해요."
         action={
           <span className={cn("text-xs tabular-nums text-muted-foreground", full && "text-primary")}>
             {commands.length}/{LIMITS.count}
@@ -94,7 +95,7 @@ export function CommandsCard({ draft, update, problems, allowTemplate = true }: 
                   nameInvalid || instructionInvalid ? "border-destructive/70" : "border-border",
                 )}
               >
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span>
                   <Button
                     type="button"
@@ -182,7 +183,7 @@ export function CommandsCard({ draft, update, problems, allowTemplate = true }: 
                         const format = commandFormat(e.target.value);
                         patch(c.id, { format, ...(format === "custom" && !c.template && { template: TEMPLATE_EXAMPLES[0].html }) });
                       }}
-                      className="min-h-10 rounded-lg border border-border bg-background px-3"
+                      className="min-h-11 rounded-lg border border-border bg-background px-3"
                     >
                       {REPLY_FORMATS.filter(f => allowTemplate || f !== "custom").map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
                     </select>

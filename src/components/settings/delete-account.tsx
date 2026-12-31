@@ -101,7 +101,7 @@ export function DeleteAccount({
         }}
       >
         <DialogTrigger asChild>
-          <Button type="button" variant="destructive" className="h-9 w-fit">
+          <Button type="button" variant="destructive" size="lg" className="w-fit px-4">
             <UserX /> 회원 탈퇴
           </Button>
         </DialogTrigger>
@@ -132,7 +132,7 @@ export function DeleteAccount({
                 <Label
                   key={r.value}
                   htmlFor={`withdraw-${r.value}`}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2.5 text-[13px] font-normal hover:bg-muted/60"
+                  className="flex cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 min-h-11 px-3 text-sub font-normal hover:bg-muted/60"
                 >
                   <RadioGroupItem id={`withdraw-${r.value}`} value={r.value} />
                   {r.label}
@@ -158,7 +158,6 @@ export function DeleteAccount({
                 maxLength={PASSWORD_MAX}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-10"
               />
             </div>
           ) : (
@@ -170,7 +169,7 @@ export function DeleteAccount({
                 onChange={(e) => setConfirmText(e.target.value)}
                 placeholder={WITHDRAWAL_CONFIRM_TEXT}
                 autoComplete="off"
-                className="h-10 rounded-xl px-3"
+                className="h-11 rounded-xl px-3"
               />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 소셜 로그인 계정은 보안을 위해 로그인한 지 24시간이 지나지 않았을 때만 탈퇴할 수 있어요.
@@ -178,26 +177,27 @@ export function DeleteAccount({
             </div>
           )}
 
-          <label htmlFor="withdraw-agree" className="flex cursor-pointer items-start gap-2.5 text-sm">
-            <Checkbox id="withdraw-agree" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" />
+          <label htmlFor="withdraw-agree" className="-ml-3.5 flex min-h-11 cursor-pointer items-center gap-2.5 pl-3.5 text-sm">
+            <Checkbox id="withdraw-agree" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
             안내 내용을 모두 확인했고, 탈퇴에 동의해요.
           </label>
 
           {needRelogin && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 p-3 text-xs">
               <span className="text-muted-foreground">보안을 위해 다시 로그인한 뒤 탈퇴해 주세요.</span>
-              <Button type="button" size="sm" variant="outline" onClick={relogin}>
+              <Button type="button" size="lg" variant="outline" className="px-4" onClick={relogin}>
                 다시 로그인
               </Button>
             </div>
           )}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+            <Button type="button" variant="outline" size="lg" onClick={() => setOpen(false)} disabled={pending}>
               취소
             </Button>
             <Button
               type="button"
+              size="lg"
               onClick={submit}
               disabled={!ready || pending}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"

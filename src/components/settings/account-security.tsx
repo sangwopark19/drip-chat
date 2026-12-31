@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, LogOut, MailCheck, MailWarning, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { authErrorMessage } from "@/components/auth/auth-error";
 import { PasswordInput } from "@/components/auth/password-input";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/components/me/limits";
+import { SettingsCard } from "@/components/settings/settings-shell";
 import { couponCode, couponHref } from "@/components/store/coupon-link";
 import {
   AlertDialog,
@@ -38,7 +39,7 @@ function useCooldown() {
 
 function DevMailNotice() {
   return (
-    <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+    <p className="flex items-start gap-2 rounded-card border border-border/60 bg-muted/40 p-3 text-label leading-relaxed text-muted-foreground">
       <Terminal className="mt-px size-3.5 shrink-0" />
       <span>개발 모드: 메일 발송(RESEND_API_KEY)이 꺼져 있어 링크는 개발 서버 로그에 [mail]로 찍혀요.</span>
     </p>
@@ -59,15 +60,15 @@ export function EmailVerification({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs text-muted-foreground">로그인 이메일</span>
-          <span className="truncate text-sm font-medium">{email}</span>
+          <span className="text-sub text-muted-foreground">로그인 이메일</span>
+          <span className="truncate text-body font-medium">{email}</span>
         </div>
         {verified ? (
-          <span className="flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-xs font-medium text-emerald-400">
+          <span className="flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-label font-semibold">
             <MailCheck className="size-3.5" /> 인증 완료
           </span>
         ) : (
-          <span className="flex items-center gap-1 rounded-full bg-amber-500/12 px-2.5 py-1 text-xs font-medium text-amber-300">
+          <span className="flex items-center gap-1 rounded-full bg-amber-500/12 px-2.5 py-1 text-label font-semibold text-amber-300">
             <MailWarning className="size-3.5" /> 인증 전
           </span>
         )}
@@ -119,7 +120,7 @@ export function VerificationRequest({ email, coupon, gift }: { email: string; co
 
   return (
     <>
-      <p className="break-keep text-[13px] leading-relaxed text-muted-foreground">
+      <p className="break-keep text-sub text-muted-foreground">
         {forCoupon ? (
           <>
             <span data-track-mask className="break-all font-medium text-foreground">{email}</span> 주소로 받은 메일에서 인증하면 {gift ? "쿠폰이 바로 들어와요." : "쿠폰 등록 화면으로 돌아와요."}
@@ -131,7 +132,8 @@ export function VerificationRequest({ email, coupon, gift }: { email: string; co
       <Button
         type="button"
         variant={forCoupon ? "default" : "outline"}
-        className={forCoupon ? "h-11 font-semibold" : "h-9 w-fit"}
+        size="lg"
+        className={forCoupon ? undefined : "w-fit px-4"}
         onClick={send}
         data-track={forCoupon ? "coupon_verify" : undefined}
         disabled={disabled}
@@ -140,7 +142,7 @@ export function VerificationRequest({ email, coupon, gift }: { email: string; co
         {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : sent ? "인증 메일 다시 보내기" : "인증 메일 보내기"}
       </Button>
       {sent && forCoupon && (
-        <Button type="button" variant="outline" className="h-11" onClick={() => router.refresh()}>
+        <Button type="button" variant="outline" size="lg" onClick={() => router.refresh()}>
           다른 창에서 인증했다면 다시 확인
         </Button>
       )}
@@ -148,8 +150,30 @@ export function VerificationRequest({ email, coupon, gift }: { email: string; co
   );
 }
 
-/** 비밀번호 변경 (현재 비밀번호 확인 + 다른 기기 로그아웃 선택) */
-export function ChangePasswordForm() {
+/** 비밀번호 카드. 입력칸은 「비밀번호 변경」을 눌러야 펼친다 */
+export function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  // 다른 화면으로 가면 접는다. 떠난 화면도 남아 있어서(Activity) 그대로 두면 쓰던 비밀번호가 입력칸에 남는다.
+  useLayoutEffect(() => () => setOpen(false), []);
+
+  return (
+    <SettingsCard
+      title="비밀번호"
+      action={
+        !open && (
+          <Button type="button" variant="outline" size="lg" className="-my-1.5 shrink-0 px-4" onClick={() => setOpen(true)}>
+            비밀번호 변경
+          </Button>
+        )
+      }
+    >
+      {open ? <ChangePasswordForm onClose={() => setOpen(false)} /> : undefined}
+    </SettingsCard>
+  );
+}
+
+/** 현재 비밀번호를 확인하고 바꾼다. 다른 기기 로그아웃을 고를 수 있다 */
+function ChangePasswordForm({ onClose }: { onClose: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -179,10 +203,7 @@ export function ChangePasswordForm() {
     });
     setPending(false);
     if (error) return void toast.error(authErrorMessage(error));
-    setCurrent("");
-    setNext("");
-    setConfirm("");
-    setSubmitted(false);
+    onClose();
     toast.success(revokeOthers ? "비밀번호를 바꾸고 다른 기기에서 로그아웃했어요" : "비밀번호를 바꿨어요");
   }
 
@@ -197,7 +218,7 @@ export function ChangePasswordForm() {
           maxLength={PASSWORD_MAX}
           onChange={(e) => setCurrent(e.target.value)}
           aria-invalid={submitted && !current}
-          className="h-10"
+          autoFocus
         />
         {submitted && !current && <p className="text-xs text-destructive">현재 비밀번호를 입력해 주세요.</p>}
       </div>
@@ -211,7 +232,6 @@ export function ChangePasswordForm() {
           maxLength={PASSWORD_MAX}
           onChange={(e) => setNext(e.target.value)}
           aria-invalid={submitted && Boolean(nextError)}
-          className="h-10"
         />
         {submitted && nextError && <p className="text-xs text-destructive">{nextError}</p>}
       </div>
@@ -224,16 +244,18 @@ export function ChangePasswordForm() {
           maxLength={PASSWORD_MAX}
           onChange={(e) => setConfirm(e.target.value)}
           aria-invalid={submitted && Boolean(confirmError)}
-          className="h-10"
         />
         {submitted && confirmError && <p className="text-xs text-destructive">{confirmError}</p>}
       </div>
-      <label htmlFor="pw-revoke" className="flex cursor-pointer items-center gap-2.5 text-sm">
+      <label htmlFor="pw-revoke" className="-ml-3.5 flex min-h-11 cursor-pointer items-center gap-2.5 pl-3.5 text-body">
         <Checkbox id="pw-revoke" checked={revokeOthers} onCheckedChange={(v) => setRevokeOthers(v === true)} />
         다른 기기에서 모두 로그아웃
       </label>
-      <div className="flex justify-end">
-        <Button type="submit" disabled={pending} className="h-9 px-4">
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
+          취소
+        </Button>
+        <Button type="submit" size="lg" disabled={pending}>
           {pending && <Loader2 className="size-4 animate-spin" />}
           비밀번호 변경
         </Button>
@@ -258,10 +280,10 @@ export function SetPasswordByEmail({ email, devMailNotice }: { email: string; de
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm leading-relaxed text-muted-foreground">
+      <p className="text-sub break-keep text-muted-foreground">
         소셜 계정으로 가입해 아직 비밀번호가 없어요. 메일로 받은 링크에서 비밀번호를 만들면 이메일로도 로그인할 수 있어요.
       </p>
-      <Button type="button" variant="outline" className="h-9 w-fit" onClick={send} disabled={pending || cooldown > 0}>
+      <Button type="button" variant="outline" size="lg" className="w-fit px-4" onClick={send} disabled={pending || cooldown > 0}>
         {pending && <Loader2 className="size-4 animate-spin" />}
         {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : "비밀번호 설정 메일 받기"}
       </Button>
@@ -291,12 +313,12 @@ export function SignOutEverywhere() {
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <p className="min-w-0 text-sm leading-relaxed text-muted-foreground sm:flex-1">
+      <p className="min-w-0 text-sub break-keep text-muted-foreground sm:flex-1">
         다른 사람이 내 계정을 쓰는 것 같다면 모든 기기에서 로그아웃한 뒤 비밀번호를 바꿔 주세요.
       </p>
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button type="button" variant="outline" className="h-9 w-fit shrink-0" disabled={pending}>
+          <Button type="button" variant="outline" size="lg" className="w-fit shrink-0 px-4" disabled={pending}>
             {pending ? <Loader2 className="size-4 animate-spin" /> : <LogOut />}
             모든 기기에서 로그아웃
           </Button>
@@ -309,8 +331,8 @@ export function SignOutEverywhere() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={run}>로그아웃</AlertDialogAction>
+            <AlertDialogCancel className="h-11">취소</AlertDialogCancel>
+            <AlertDialogAction className="h-11" onClick={run}>로그아웃</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

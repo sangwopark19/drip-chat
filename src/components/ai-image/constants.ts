@@ -1,5 +1,8 @@
 /** AI 이미지 화면 공용 상수 (서버·클라이언트 공용) */
 
+/** 보이는 높이는 36px로 두고 누름 자리만 위아래로 44px까지 넓힌다. 여러 줄로 놓일 때는 간격 8px(gap-2)을 함께 쓴다 */
+export const CHIP = "relative inline-flex h-9 items-center gap-1 rounded-full px-3 text-sub after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2";
+
 export const IMAGE_PROMPT_MAX = 1000;
 export const IMAGE_KEYWORDS_MAX = 20;
 export const IMAGE_KEYWORD_MAX_LENGTH = 30;

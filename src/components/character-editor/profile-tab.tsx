@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, ImagePlus } from "lucide-react";
 import { CoverChoices, type CoverSelection } from "./cover-choices";
 import { CoverImageField } from "./cover-image-field";
@@ -17,7 +17,8 @@ export function ProfileTab({
   problems,
   imageConfig,
   characterId,
-}: TabProps & { imageConfig: EditorImageConfig; characterId?: string; selection: CoverSelection }) {
+  introNote,
+}: TabProps & { imageConfig: EditorImageConfig; characterId?: string; selection: CoverSelection; introNote?: ReactNode }) {
   const [imagesOpen, setImagesOpen] = useState(!draft.images.length);
   const imageProblem = hasProblem(problems, "image") || hasProblem(problems, "coverImage");
   return (
@@ -36,7 +37,7 @@ export function ProfileTab({
           </div>
         </details>
       </div>
-      <ProfileFields draft={draft} update={update} problems={problems} intro={<IntroField draft={draft} update={update} problems={problems} />} />
+      <ProfileFields draft={draft} update={update} problems={problems} intro={<>{introNote}<IntroField draft={draft} update={update} problems={problems} /></>} />
     </div>
   );
 }

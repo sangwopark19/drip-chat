@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import type { IdeaDraft } from "@/lib/ai/transfer";
 import { AI_IDEA_LIMIT } from "@/lib/creation";
+import { Button } from "./button";
 import { useEditorRequest } from "./editor-request";
 import { ideaChanges } from "./simple-draft";
 import type { TabProps } from "./types";
@@ -56,7 +56,7 @@ export function IdeaDialog({ draft, update }: Pick<TabProps, "draft" | "update">
   return (
     <Dialog open={open} onOpenChange={value => value ? setOpen(true) : close()}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" className="h-9"><Sparkles aria-hidden />AI 초안</Button>
+        <Button type="button" variant="outline" size="sm" className="h-9 text-primary"><Sparkles aria-hidden />AI 초안</Button>
       </DialogTrigger>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" data-track-mask>
         <DialogTitle>아이디어로 {game ? "게임" : "캐릭터"} 만들기</DialogTitle>

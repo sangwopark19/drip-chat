@@ -114,3 +114,12 @@ V 번호는 연결되는 시험 항목을 가리킨다. 한 행에 적힌 범위
 - **브리지 메시지** — 웹뷰는 첫 화면을 그리면 `PAINTED`, 창을 열고 닫으면 `SHADE`(상태 표시줄까지 어둡게), 글자 크기를 바꾸면 `TEXT_SIZE`를 보낸다. 앱은 크기를 기기에 저장했다가 다음 `INIT`의 `size`로 돌려준다. 빌드 7은 새 메시지를 버리므로 그대로 동작한다.
 - **키보드** — iOS 웹뷰는 키보드가 뜨면 `innerHeight`까지 줄어든다. `documentElement.clientHeight`와 비교해 판정하고 `--view-top`·`--view-height`·`--view-bottom`으로 머리와 창을 맞춘다.
 - **대화방** — 보낸 글을 답변 완료 전에 바로 말풍선으로 보이고, 실패하면 입력칸으로 되돌린다. 다시 생성하는 동안 이전 답변을 가린다. 출석 안내가 늦게 와 입력칸이 커져도 대화 끝을 보고 있었으면 끝을 따라간다.
+
+### 2026-12-31 · 웹 편집기 개편이 앱 제작 화면에 닿는 범위
+
+웹 편집기를 고치면서 앱 쪽 파일은 바꾸지 않았다. [앱 제작](../src/components/mobile/studio.tsx)은 편집기의 탭 내용 컴포넌트를 같이 쓰므로 서버를 배포하면 탭 **안**이 함께 바뀐다.
+
+- **함께 바뀌는 것** — 캐릭터 설정은 상세 프롬프트가 맨 위에 오고 인물 요약과 상세 정보가 접힌다. 시작 상황은 시작 시간과 장소·추천 페르소나·독자의 역할과 첫 선택이 접히고, 접혀도 적은 값이 한 줄로 보인다. 등장인물은 순서와 삭제가 ⋮ 메뉴로 들어간다. 로어북은 「추가」와 「가져오기」 두 버튼이다. 카테고리는 로맨스·로맨스판타지가 앞에 온다. 문제 목록과 가이드가 접힌 칸을 가리키면 펼친다([problem-target](../src/components/character-editor/problem-target.ts)).
+- **앱이 따로 그리는 것** — 머리, 탭 바, 하단 버튼, 심사 상태와 사유 줄. 웹의 머리 한 줄·단계 한 줄([step-bar](../src/components/character-editor/step-bar.tsx))과 어느 탭에서나 누르는 「수정 완료」는 앱에 오지 않는다. 사진은 [studio-images](../src/components/mobile/studio-images.tsx)가 그리므로 웹 에셋 탭의 ⋮ 메뉴도 오지 않는다.
+- **새 공용 파일** — 접는 묶음 [fold](../src/components/character-editor/fold.tsx)와 누름 자리를 44px로 넓히는 [tap](../src/components/character-editor/tap.ts)은 Next 라우터를 쓰지 않아 웹뷰에서 그대로 돈다. `tap`은 보이는 크기를 두고 `::after`로 넓히므로 상자 크기로 재면 틀린다.
+- **저장 전 판정** — 웹은 저장본과 견주고 비어 있거나 없는 권장 모델을 기본 모델로 본다. 앱은 손댄 적이 있는지만 기억하고, 권장 모델은 값이 없을 때만 기본 모델로 채운다([studio-data](../src/components/mobile/studio-data.ts)).

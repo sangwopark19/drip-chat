@@ -26,11 +26,11 @@ export async function generateMetadata(props: PageProps<"/tags/[tag]">) {
   return publicCollectionMetadata(title, description, url);
 }
 
-/** 태그 하나의 작품. 탭에 없는 이름이라 고르기 줄 맨 앞에 보인다 */
+/** 태그 하나의 작품. 탭에 없는 이름이라 고르기 줄 위에 제목으로 보인다 */
 export default function TagPage(props: PageProps<"/tags/[tag]">) {
   return (
     <DiscoverPage>
-      <Suspense fallback={<CoverGridSkeleton row />}>
+      <Suspense fallback={<CoverGridSkeleton title row />}>
         <TagList params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </DiscoverPage>

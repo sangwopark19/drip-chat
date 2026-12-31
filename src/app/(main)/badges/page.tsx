@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { BadgeGrid } from "@/components/badges/badge-grid";
 import { UserBadge } from "@/components/badges/user-badge";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BADGES, checkBadges, type BadgeTrigger } from "@/lib/badges";
 import { badgeView, listUserBadges } from "@/lib/queries/social";
@@ -17,15 +18,12 @@ const BACKFILL_TRIGGERS: BadgeTrigger[] = ["signup", "chat", "character", "follo
 
 export default function BadgesPage() {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">활동 배지</h1>
-        <p className="text-sm text-muted-foreground">활동하며 모은 배지예요. 하나를 대표 배지로 고르면 닉네임 옆에 보여요.</p>
-      </div>
+    <PageFrame className="gap-5">
+      <PageHeader title="활동 배지" description="활동하며 모은 배지예요. 하나를 대표 배지로 고르면 닉네임 옆에 보여요." />
       <Suspense fallback={<BadgesSkeleton />}>
         <BadgesContent />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
@@ -47,7 +45,7 @@ async function BadgesContent() {
     <>
       <Link
         href={`/creator/${me.id}`}
-        className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 transition-colors hover:border-primary/40"
+        className="group flex items-center gap-3 rounded-card border border-border/70 bg-card p-4 transition-colors hover:border-primary/40"
       >
         <AvatarImg src={me.image} name={me.name} className="size-11" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -69,10 +67,10 @@ async function BadgesContent() {
 function BadgesSkeleton() {
   return (
     <>
-      <Skeleton className="h-20 w-full rounded-2xl" />
+      <Skeleton className="h-20 w-full rounded-card" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {Array.from({ length: 8 }, (_, i) => (
-          <Skeleton key={i} className="h-44 rounded-2xl" />
+          <Skeleton key={i} className="h-44 rounded-card" />
         ))}
       </div>
     </>

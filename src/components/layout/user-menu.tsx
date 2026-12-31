@@ -63,7 +63,7 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild className={ITEM}>
           <Link href="/my/characters">
-            <Sparkles /> 내 캐릭터
+            <Sparkles /> 내 작품
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild className={ITEM}>

@@ -5,6 +5,7 @@ import { Info } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { TAP } from "./tap";
 
 /** 필수 항목 표시 (투킷의 파란 *) */
 export function RequiredMark() {
@@ -27,6 +28,7 @@ export function InfoTip({ children, label = "설명 보기", className }: { chil
           type="button"
           aria-label={label}
           className={cn(
+            TAP,
             "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground",
             className,
           )}
@@ -113,6 +115,7 @@ export function InputBox({
   count,
   max,
   invalid,
+  header,
   footer,
   className,
   children,
@@ -120,6 +123,8 @@ export function InputBox({
   count?: number;
   max?: number;
   invalid?: boolean;
+  /** 입력칸 위에 붙는 도구 줄 */
+  header?: ReactNode;
   /** 글자 수 오른쪽에 둘 것 (자동 생성 버튼 등) */
   footer?: ReactNode;
   className?: string;
@@ -134,6 +139,7 @@ export function InputBox({
         className,
       )}
     >
+      {header}
       {children}
       {(count !== undefined || footer) && (
         <div className="flex min-h-7 items-center justify-between gap-2 px-3 pb-2">
@@ -148,7 +154,7 @@ export function InputBox({
 /** InputBox 안에 넣는 테두리 없는 한 줄 입력 */
 export function boxedInputClass(className?: string) {
   return cn(
-    "h-10 w-full min-w-0 bg-transparent px-3 pt-2 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-[15px]",
+    "h-11 w-full min-w-0 bg-transparent px-3 pt-2 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-[15px]",
     className,
   );
 }

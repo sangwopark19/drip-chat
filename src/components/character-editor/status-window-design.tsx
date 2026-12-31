@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { Plus, Slash, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,6 +16,7 @@ import {
 } from "@/lib/status-template";
 import { cn } from "@/lib/utils";
 import { newStatusFieldId, type DraftStatusWindow } from "@/lib/validation/status-window";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { InfoTip } from "./field";
 
@@ -66,7 +66,7 @@ export function StatusButtonGroupsEditor({
           단축어 버튼 (선택)
           <InfoTip>
             {
-              "상태창을 펼치면 고른 단축어가 버튼으로 보여요. 독자가 누르면 입력창에 그 단축어가 들어가고, 보내기를 눌러야 보내져요.\n단축어는 기타 설정 탭의 '단축어'에서 만들어요."
+              "상태창을 펼치면 고른 단축어가 버튼으로 보여요. 독자가 누르면 입력창에 그 단축어가 들어가고, 보내기를 눌러야 보내져요.\n기록·이동·시간처럼 묶음으로 나눠 보여 줄 수 있어요.\n단축어는 기타 설정 탭의 '단축어'에서 만들어요."
             }
           </InfoTip>
         </span>
@@ -74,9 +74,6 @@ export function StatusButtonGroupsEditor({
           {groups.length}/{LIMITS.groups}
         </span>
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        독자가 단축어 이름을 몰라도 상태창에서 바로 고를 수 있어요. 기록·이동·시간처럼 묶음으로 나눠 보여 줄 수 있어요.
-      </p>
       {commands.length === 0 ? (
         <p className="rounded-xl border border-dashed border-border px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
           아직 이 작품 단축어가 없어요. 기타 설정 탭의 &apos;단축어&apos;에서 이름과 AI 지시를 채우면 여기서 고를 수 있어요.
@@ -96,7 +93,7 @@ export function StatusButtonGroupsEditor({
                     maxLength={LIMITS.label}
                     onChange={(e) => setGroups((list) => list.map((g) => (g.id === group.id ? { ...g, label: e.target.value } : g)))}
                     placeholder={`묶음 ${index + 1} 이름 (예: 기록)`}
-                    className="h-9"
+                    className="h-11"
                   />
                   <Button
                     type="button"
@@ -108,7 +105,7 @@ export function StatusButtonGroupsEditor({
                     <Trash2 />
                   </Button>
                 </div>
-                <div role="group" aria-label={`묶음 ${index + 1}에 넣을 단축어`} className="flex flex-wrap gap-1.5">
+                <div role="group" aria-label={`묶음 ${index + 1}에 넣을 단축어`} className="flex flex-wrap gap-2">
                   {commands.map((command) => {
                     const on = group.commands.includes(command.id);
                     return (
@@ -118,7 +115,7 @@ export function StatusButtonGroupsEditor({
                         aria-pressed={on}
                         onClick={() => toggle(group.id, command.id)}
                         className={cn(
-                          "inline-flex h-7 items-center gap-0.5 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          "inline-flex h-11 min-w-11 items-center gap-0.5 rounded-full border px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           on ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground",
                         )}
                       >
@@ -132,7 +129,7 @@ export function StatusButtonGroupsEditor({
               </li>
             ))}
           </ol>
-          <Button type="button" variant="outline" onClick={add} disabled={full} className="h-10 text-sm">
+          <Button type="button" variant="outline" onClick={add} disabled={full} className="h-11 text-sm">
             <Plus /> {full ? `묶음은 ${LIMITS.groups}개까지 만들 수 있어요` : "버튼 묶음 추가"}
           </Button>
         </>
@@ -272,9 +269,9 @@ export function StatusTemplateEditor({
           {notes.length > 12 && <li>· 그 밖에 {notes.length - 12}건</li>}
         </ul>
       )}
-      <details className="rounded-xl border border-border px-3 py-2 text-xs">
-        <summary className="cursor-pointer select-none font-medium">쓰는 법</summary>
-        <dl className="mt-2 grid gap-x-3 gap-y-1.5 sm:grid-cols-[auto_1fr]">
+      <details className="rounded-xl border border-border px-3 text-xs">
+        <summary className="flex min-h-11 cursor-pointer select-none items-center font-medium">쓰는 법</summary>
+        <dl className="grid pb-3 gap-x-3 gap-y-1.5 sm:grid-cols-[auto_1fr]">
           {GUIDE.map(([code, text]) => (
             <div key={code} className="contents">
               <dt className="font-mono text-foreground">{code}</dt>

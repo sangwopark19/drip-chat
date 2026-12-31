@@ -2,12 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, FileUp, Gamepad2, LockKeyhole, MessagesSquare, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { AI_TRANSFER_LIMIT } from "@/lib/creation";
 import { initialTransferChoices, reviewTransfer, transferPatch, TRANSFER_MAX_BYTES, type TransferMode } from "@/lib/character-transfer";
+import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { OptionButton } from "./form-parts";
+import { TAP } from "./tap";
 import type { TabProps } from "./types";
 
 const example = [
@@ -188,11 +191,11 @@ export function TransferFields({ draft, update, onDone, onDirtyChange, requestAi
           TXT · MD · JSON (UTF-8, 최대 1MB) · 항목 구분이 없는 글은 비공개 설정으로 옮겨요.
           링크와 이미지 주소는 원문에서 먼저 빼 주세요.
         </p>
-        <label id="transfer-names" className="flex cursor-pointer items-start gap-2 py-2">
-          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={fixNames}
-            onChange={e => {
-              setFixNames(e.target.checked);
-              if (preview) review(preview.raw, preview.kind, e.target.checked);
+        <label id="transfer-names" className="flex min-h-11 cursor-pointer items-center gap-2.5">
+          <Checkbox className={TAP} checked={fixNames}
+            onCheckedChange={v => {
+              setFixNames(v === true);
+              if (preview) review(preview.raw, preview.kind, v === true);
             }} disabled={sending} />
           <span>이름 표기를 {"{{user}}"} · {"{{char}}"}로 바꾸기</span>
         </label>
@@ -265,12 +268,12 @@ export function TransferFields({ draft, update, onDone, onDirtyChange, requestAi
             </p>
           )}
           <ul className="divide-y rounded-xl border px-3">
-            {preview.rows.map((row, index) => <li key={index} className="min-w-0 py-3">
-              <label className="flex items-start gap-2 font-semibold wrap-anywhere">
-                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" disabled={Boolean(row.error)
+            {preview.rows.map((row, index) => <li key={index} className="min-w-0 pt-1 pb-3">
+              <label className="flex min-h-11 items-start gap-2.5 py-2.5 font-semibold wrap-anywhere">
+                <Checkbox className={cn(TAP, "mt-0.5")} disabled={Boolean(row.error)
                   || (row.key === "game" && mode !== "game") || (row.key === "scene" && !choices[index] && sceneCount >= preview.slots)}
-                  checked={choices[index] && (row.key !== "game" || mode === "game")} onChange={e => {
-                    setChoices(choices.map((value, i) => i === index ? e.target.checked : value));
+                  checked={choices[index] && (row.key !== "game" || mode === "game")} onCheckedChange={v => {
+                    setChoices(choices.map((value, i) => i === index ? v === true : value));
                     setError("");
                   }} />
                 <span>{row.label}
@@ -279,7 +282,7 @@ export function TransferFields({ draft, update, onDone, onDirtyChange, requestAi
                   </span>
                 </span>
               </label>
-              <div className="ml-6 grid min-w-0 gap-1 pt-1">
+              <div className="ml-6.5 grid min-w-0 gap-1">
                 {row.previous && <p className="text-xs text-primary">{row.previous === row.text ? "이미 같은 내용이 있어요." : "선택하면 기존 내용을 바꿔요."}</p>}
                 {row.key === "game" && <p className="text-xs font-medium text-primary">
                   {mode !== "game" ? "캐릭터챗에서는 이 설정이 제외돼요." : choices[index]

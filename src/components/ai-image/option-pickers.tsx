@@ -16,6 +16,7 @@ import {
   type ImageStyleId,
 } from "@/lib/image-styles";
 import { cn } from "@/lib/utils";
+import { CHIP } from "./constants";
 
 /*
  * AI 이미지 만들기의 단계 카드 부품 (2026-11 단계 카드형): 번호 붙은 단계 제목, 인물 성별, 그림체 카드, 구도, 장수.
@@ -25,11 +26,11 @@ import { cn } from "@/lib/utils";
 /** 「1 그림체를 골라 주세요」처럼 번호 붙은 단계 제목. 오른쪽(aside)에 그 단계의 보조 선택을 둔다 */
 export function StepHeader({ step, title, id, aside }: { step: number; title: string; id: string; aside?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <span aria-hidden className="flex size-7 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+      <span aria-hidden className="flex size-7 items-center justify-center rounded-full bg-secondary text-sub font-bold text-foreground">
         {step}
       </span>
-      <h2 id={id} className="text-lg font-bold">
+      <h2 id={id} className="text-title">
         {title}
       </h2>
       {aside && <div className="ml-auto">{aside}</div>}
@@ -50,7 +51,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-lg bg-secondary p-[3px]">
+    <div role="radiogroup" aria-label={label} className="flex h-11 items-center rounded-full bg-secondary p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -59,8 +60,9 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "h-8 rounded-md px-3.5 text-sm transition-colors",
-            value === o.value ? "bg-accent font-semibold text-foreground" : "text-muted-foreground hover:text-foreground",
+            CHIP,
+            "px-2.5 transition-colors",
+            value === o.value ? "bg-background font-semibold text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {o.label}
@@ -115,7 +117,7 @@ export function StyleCards({
             >
               <span
                 className={cn(
-                  "relative block aspect-[4/5] w-full overflow-hidden rounded-2xl bg-secondary outline-offset-2",
+                  "relative block aspect-[4/5] w-full overflow-hidden rounded-poster bg-secondary outline-offset-2",
                   active ? "outline outline-[3px] outline-primary" : "outline-none",
                 )}
               >
@@ -127,14 +129,14 @@ export function StyleCards({
                   </span>
                 )}
               </span>
-              <span className={cn("text-sm font-bold", active && "text-primary")}>{s.label}</span>
-              {!compact && <span className="text-xs leading-snug text-muted-foreground">{s.hint}</span>}
+              <span className={cn("text-sub font-bold", active && "text-primary")}>{s.label}</span>
+              {!compact && <span className="text-label text-muted-foreground">{s.hint}</span>}
             </button>
           );
         })}
       </div>
       {compact && visible.length < IMAGE_STYLES.length && (
-        <button type="button" onClick={() => setMore(true)} className="h-9 rounded-lg bg-card text-sm text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={() => setMore(true)} className="h-11 rounded-full border border-border text-sub text-muted-foreground hover:text-foreground">
           그림체 {IMAGE_STYLES.length - visible.length}개 더 보기
         </button>
       )}
@@ -154,7 +156,7 @@ export function RatioPills({ value, onChange }: { value: ImageRatio; onChange: (
           aria-checked={value === r}
           onClick={() => onChange(r)}
           className={cn(
-            "h-10 rounded-lg border px-3 text-sm transition-colors",
+            "h-11 rounded-full border px-4 text-sub transition-colors",
             value === r
               ? "border-primary bg-primary/15 font-semibold text-foreground"
               : "border-transparent bg-secondary text-muted-foreground hover:text-foreground",
@@ -170,17 +172,17 @@ export function RatioPills({ value, onChange }: { value: ImageRatio; onChange: (
 /** 장수: − n장 + */
 export function CountStepper({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (
-    <div className="flex items-center gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="장수">
+    <div className="flex items-center rounded-full bg-secondary" role="group" aria-label="장수">
       <button
         type="button"
         onClick={() => onChange(Math.max(1, value - 1))}
         disabled={value <= 1}
         aria-label="한 장 줄이기"
-        className="flex size-9 items-center justify-center rounded-lg hover:bg-accent disabled:opacity-40"
+        className="flex size-11 items-center justify-center rounded-full hover:bg-accent disabled:opacity-40"
       >
         <Minus className="size-4" />
       </button>
-      <span className="min-w-11 text-center text-[15px] font-semibold tabular-nums" aria-live="polite">
+      <span className="min-w-11 text-center text-body font-semibold tabular-nums" aria-live="polite">
         {value}장
       </span>
       <button
@@ -188,7 +190,7 @@ export function CountStepper({ value, onChange }: { value: number; onChange: (v:
         onClick={() => onChange(Math.min(IMAGE_MAX_COUNT, value + 1))}
         disabled={value >= IMAGE_MAX_COUNT}
         aria-label="한 장 늘리기"
-        className="flex size-9 items-center justify-center rounded-lg hover:bg-accent disabled:opacity-40"
+        className="flex size-11 items-center justify-center rounded-full hover:bg-accent disabled:opacity-40"
       >
         <Plus className="size-4" />
       </button>
@@ -199,13 +201,13 @@ export function CountStepper({ value, onChange }: { value: number; onChange: (v:
 /** 성인 그림 (노골적 수위에서 성인 인증 사용자에게만 보인다) */
 export function AdultSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-xl bg-secondary px-3.5 py-2.5">
-      <Label htmlFor="ai-image-adult" className="gap-1.5">
+    <div className="flex items-center justify-between gap-4 rounded-xl bg-secondary px-3.5 py-1">
+      <Label htmlFor="ai-image-adult" className="min-h-11 flex-1 flex-wrap gap-1.5">
         성인 그림
-        <span className="rounded bg-red-600 px-1 py-px text-xs font-bold text-white">19</span>
-        <span className="text-xs font-normal text-muted-foreground">미성년자로 보이는 인물은 그리지 않아요</span>
+        <span className="rounded bg-red-600 px-1 py-px text-label font-bold text-white">19</span>
+        <span className="text-label font-normal text-muted-foreground">미성년자로 보이는 인물은 그리지 않아요</span>
       </Label>
-      <Switch id="ai-image-adult" checked={checked} onCheckedChange={onChange} />
+      <Switch id="ai-image-adult" checked={checked} onCheckedChange={onChange} className="after:-inset-y-3.5" />
     </div>
   );
 }
