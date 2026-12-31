@@ -26,7 +26,7 @@ const icons = {
   trash: require("../assets/ui/trash.png"), image: require("../assets/ui/image.png"), voice: require("../assets/ui/voice.png"),
   devices: require("../assets/ui/devices.png"), link: require("../assets/ui/link.png"), info: require("../assets/ui/info.png"),
   home: require("../assets/ui/home.png"), plus: require("../assets/ui/plus.png"), more: require("../assets/ui/more.png"),
-  gift: require("../assets/ui/gift.png"),
+  gift: require("../assets/ui/gift.png"), gear: require("../assets/ui/gear.png"),
   kakao: require("../assets/ui/kakao.png"), apple: require("../assets/ui/apple.png"), google: require("../assets/ui/google.png"),
 } as const;
 export type IconName = keyof typeof icons;

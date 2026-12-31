@@ -16,6 +16,8 @@ const icons = {
   voice: "Volume2", devices: "MonitorSmartphone", link: "Link2",
   // 하단 메뉴(웹 nav-items.ts와 같은 그림: 홈·채팅(chat)·만들기·마이(user))와 줄 메뉴, 도장 보너스
   home: "House", plus: "Plus", more: "MoreVertical", gift: "Gift",
+  // 알림함 제목 옆의 톱니(웹 알림 화면과 같은 그림). settings는 조절 막대다.
+  gear: "Settings",
 };
 await mkdir(out, { recursive: true });
 async function save(name, svg, size) {
