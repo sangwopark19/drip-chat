@@ -1,23 +1,22 @@
 import type { IntroDesign, IntroFormat } from "@/lib/intro-design";
 import { fillPlaceholders } from "@/lib/chat-format";
+import { READER_WORD } from "@/lib/reader-word";
+
+export { READER_WORD };
 
 /*
  * 캐릭터 페이지의 「작품 소개」: 공개 소개(description)와 예전 상세 정보의 캐릭터 정보(info)를
  * 한 덩어리로 이어 보여 준다. 소개가 먼저, 캐릭터 정보가 다음이다.
  */
 
-/** 공개 화면에서 독자를 가리키는 말 (대화에서는 독자가 정한 이름으로 바뀐다) */
-export const READER_WORD = "당신";
-
 /**
  * 공개 화면(상세·카드·검색 미리보기)에 보일 제작자 글(소개·상세 정보·등장인물 역할·제작자 코멘트):
  * {{user}}는 '당신', {{char}}는 캐릭터 이름으로 바꾼다.
  * 공개 화면은 누가 볼지 모르니 '당신'으로 부른다.
- * 바로 뒤의 조사는 '당신'·이름 받침에 맞춘다 ("{{user}}가" → "당신이").
+ * 바로 뒤의 조사는 '당신'·이름 받침에 맞추고, '{{user}}님'은 '당신'으로 쓴다 (fillPlaceholders).
  */
 export function publicText(text: string, name: string) {
-  // '{{user}}님'은 '당신님'이 아니라 '당신'으로 부른다. 님·당신 모두 받침이 있어 뒤의 조사는 그대로 맞는다.
-  return fillPlaceholders(text.replace(/\{\{\s*user\s*\}\}\s*님/gi, READER_WORD), { user: READER_WORD, char: name });
+  return fillPlaceholders(text, { user: READER_WORD, char: name });
 }
 
 /** 보여 줄 문단 (빈 글은 뺀다). name을 넘기면 화면에 보일 글로 다듬는다: 이름 자리({{user}}·{{char}})를 채우고 앞뒤 꾸밈 줄을 거른다 */

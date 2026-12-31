@@ -3,12 +3,15 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { roomClassifications } from "@/db/mobile-access";
 import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes, type StatusWindowConfig } from "@/db/schema";
 import { notBlockedRoom, notBlockedWork } from "@/lib/access/blocks";
 import { canUseEarlyModel } from "@/lib/club";
 import { roomLine } from "@/lib/chat-list";
+import { storyStart } from "@/lib/chat/story-start";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
+import { roomReaderWord } from "@/lib/reader-word";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 import { parseFace } from "@/lib/face-frame";
 import { characterAccess, coverImageUrl, faceImageFrame, faceImageUrl } from "@/lib/queries/characters";
@@ -99,31 +102,42 @@ export const roomPreviewColumns = {
   // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
   characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
   /**
-   * 미리보기의 {{user}}를 채울 이름: 방에 고른 페르소나 → 기본 페르소나 (lib/chat/context.ts resolvePersona와 같은 순서).
-   * 둘 다 없으면 null이고, 화면이 이용자 이름으로 채운다.
+   * 미리보기의 {{user}}를 채울 이름: 방에 고른 페르소나 → 기본 페르소나 → 방 호칭 (lib/chat/context.ts resolvePersona와 같은 순서).
+   * 모두 없으면 null이고, previewUser가 방 안과 같은 말(lib/reader-word.ts)로 채운다.
    */
   previewUserName: sql<string | null>`coalesce(
     (select ${personas.name} from ${personas}
       where ${personas.id} = ${chatRooms.personaId} and ${personas.userId} = ${chatRooms.userId}),
     (select ${personas.name} from ${personas}
-      where ${personas.userId} = ${chatRooms.userId} and ${personas.isDefault} limit 1)
+      where ${personas.userId} = ${chatRooms.userId} and ${personas.isDefault} limit 1),
+    (select nullif(btrim(${roomClassifications.alias}), '') from ${roomClassifications}
+      where ${roomClassifications.roomId} = ${chatRooms.id})
   )`,
+  previewAdScene: storyStart.adScene,
+  previewRoomAt: storyStart.createdAt,
+  previewFirstAt: storyStart.firstMessageAt,
 };
 
-type RoomPreview = {
+type PreviewUser = { previewUserName: string | null; previewAdScene: string | null; previewRoomAt: Date; previewFirstAt: Date | null };
+type RoomPreview = PreviewUser & {
   characterName: string; lastMessage: string | null; lastRole: string | null; lastFormat: string | null; lastCommandName: string | null;
-  characterSpeakers: { name: string; aliases: string[] | null }[] | null; characterStatusWindow: StatusWindowConfig | null; previewUserName: string | null;
+  characterSpeakers: { name: string; aliases: string[] | null }[] | null; characterStatusWindow: StatusWindowConfig | null;
 };
+
+/** 목록·홈 미리보기에서 독자를 부르는 말. 방 안(resolvePersona)과 같다 */
+export function previewUser(r: PreviewUser) {
+  return r.previewUserName || roomReaderWord({ adScene: r.previewAdScene, createdAt: r.previewRoomAt, firstMessageAt: r.previewFirstAt });
+}
 
 /** 채팅 목록과 홈이 같은 규칙으로 고르는 마지막 한 줄 */
-export function previewLine(r: RoomPreview, userName: string | null) {
+export function previewLine(r: RoomPreview) {
   return roomLine(r.lastMessage, r.lastRole, {
     format: r.lastFormat,
     commandName: r.lastCommandName,
     cast: r.characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
     characterName: r.characterName,
     statusWindow: Boolean(activeStatusWindow(r.characterStatusWindow)),
-    names: { user: r.previewUserName || userName || "나", char: r.characterName },
+    names: { user: previewUser(r), char: r.characterName },
   });
 }
 
@@ -134,7 +148,7 @@ export async function roomLastLine(viewer: CurrentUser, roomId: string) {
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
     .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, viewer.id), currentRoomMode(viewer.id), eq(characters.isAdult, false)));
-  return row ? previewLine(row, viewer.name) : null;
+  return row ? previewLine(row) : null;
 }
 
 /** 채팅 목록: 방마다 작품 표지, 마지막 메시지 미리보기, 캐릭터 상태 포함 */

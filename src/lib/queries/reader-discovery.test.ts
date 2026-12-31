@@ -5,10 +5,12 @@ import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { categories, characters, characterTags, chatRooms, checkIns, contentBlocks, homeSections, messages, tags, user, userBlocks } from "@/db/schema";
+import { roomClassifications } from "@/db/mobile-access";
+import { categories, characters, characterTags, chatRooms, checkIns, contentBlocks, homeSections, messages, personas, tags, user, userBlocks } from "@/db/schema";
 import { genreFilter, visibleTopic } from "@/lib/genre";
 import type { CurrentUser } from "@/lib/session";
 import { kstDay } from "@/lib/points";
+import { READER_WORD_SINCE } from "@/lib/reader-word";
 
 // Next 요청 바깥에서도 조회·권한 조건은 실제 SQL로 검사한다.
 export async function connection() {}
@@ -204,4 +206,32 @@ test("홈·마이의 출석 버튼은 오늘 받을 크라운을 보이고, 이�
   assert.equal(await wallet.todayReward({ ...me, suspendedUntil: new Date(Date.now() + 60_000) }), null);
   await db.insert(checkIns).values({ userId: me.id, day: kstDay(), reward });
   assert.equal(await wallet.todayReward(me), null);
+});
+
+test("대화 목록과 홈 미리보기는 방 안과 같은 말로 독자를 부른다 (lib/chat/context.ts resolvePersona)", async () => {
+  const since = READER_WORD_SINCE.getTime();
+  const [persona] = await db.insert(personas).values({ userId: "muted", name: "민준" }).returning({ id: personas.id });
+  const cases: { at: number; adScene?: string; alias?: string; messageAt?: number; personaId?: string; word: string }[] = [
+    { at: -1, word: "나" },
+    { at: 1000, word: "당신" },
+    { at: 1000, messageAt: -5000, word: "나" },
+    { at: 1000, adScene: "wish", word: "나" },
+    { at: -1000, alias: "선배", word: "선배" },
+    { at: 1000, alias: "  ", word: "당신" },
+    { at: 1000, alias: "선배", personaId: persona.id, word: "민준" },
+  ];
+  for (const item of cases) {
+    const [room] = await db.insert(chatRooms).values({
+      userId: "muted", characterId: workIds.get("표제")!, adScene: item.adScene, personaId: item.personaId, createdAt: new Date(since + item.at),
+    }).returning({ id: chatRooms.id });
+    if (item.alias !== undefined) await db.insert(roomClassifications).values({ roomId: room.id, adultSeen: false, alias: item.alias });
+    if (item.messageAt !== undefined) {
+      await db.insert(messages).values({ id: "word-" + room.id, roomId: room.id, role: "user", content: "안녕", createdAt: new Date(since + item.messageAt) });
+    }
+    const [row] = await db.select(chats.roomPreviewColumns).from(chatRooms)
+      .innerJoin(characters, eq(characters.id, chatRooms.characterId)).where(eq(chatRooms.id, room.id));
+    assert.equal(chats.previewUser(row), item.word, JSON.stringify(item));
+    await db.delete(chatRooms).where(eq(chatRooms.id, room.id));
+  }
+  await db.delete(personas).where(eq(personas.id, persona.id));
 });

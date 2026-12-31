@@ -2,7 +2,8 @@ import type { CastMember, MessageMeta } from "@/db/schema";
 import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import { documentText, type ReplyLayout } from "@/lib/reply-layout";
 import { NO_BODY_IMAGES, plainText, type BodyImages } from "@/lib/chat-markdown";
-import { fixJosaAfter } from "@/lib/josa";
+import { fixJosaAfter, fixReaderWordAfter } from "@/lib/josa";
+import { READER_WORD } from "@/lib/reader-word";
 import { stripStatusWindow } from "@/lib/status-window";
 
 /*
@@ -258,14 +259,16 @@ export function extractDialogue(body: string) {
 /**
  * {{user}}, {{char}} 치환. 바로 뒤에 붙은 조사는 이름 받침에 맞춘다.
  *   "{{user}}가 들어선다" → "민준이 들어선다" / "지우가 들어선다", "{{user}}(이)랑" → "민준이랑" / "지우랑"
+ * 독자를 이름 없이 '당신'으로 부를 때는 '당신님'·'당신 씨'·'당신아'가 되지 않게 높임말과 부르는 말도 뗀다.
  */
 export function fillPlaceholders(text: string, names: { user: string; char: string }) {
   // split의 홀수 칸은 자리표시 이름(user·char), 짝수 칸은 그 사이 글이다.
   const parts = text.split(/\{\{\s*(user|char)\s*\}\}/i);
   let filled = parts[0];
   for (let i = 1; i < parts.length; i += 2) {
-    const name = parts[i].toLowerCase() === "user" ? names.user : names.char;
-    filled += name + fixJosaAfter(name, parts[i + 1]);
+    const reader = parts[i].toLowerCase() === "user";
+    const name = reader ? names.user : names.char;
+    filled += name + (reader && name === READER_WORD ? fixReaderWordAfter : fixJosaAfter)(name, parts[i + 1]);
   }
   return filled;
 }

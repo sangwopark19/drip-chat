@@ -12,7 +12,7 @@ import { FEW_ROOMS } from "@/lib/chat-list";
 import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import { characterAccess } from "@/lib/queries/characters";
-import { listRooms, previewLine } from "@/lib/queries/chats";
+import { listRooms, previewLine, previewUser } from "@/lib/queries/chats";
 import { firstChatPicks } from "@/lib/queries/home";
 import { getCurrentUser, requireUser } from "@/lib/session";
 
@@ -88,13 +88,13 @@ async function Rooms() {
     const hidden = access !== "ok";
     const last = hidden
       ? { line: "", quoted: false, mine: false }
-      : previewLine(r, me.name);
+      : previewLine(r);
     return {
       id: r.id,
       title: hidden ? "" : r.title,
       resumeHint: hidden ? null : r.resumeHint,
       scenario: !hidden && r.scenarioTitle
-        ? fillPlaceholders(r.scenarioTitle, { user: r.previewUserName || me.name || "나", char: r.characterName }) : "",
+        ? fillPlaceholders(r.scenarioTitle, { user: previewUser(r), char: r.characterName }) : "",
       characterName: hidden ? "가려진 대화" : r.characterName,
       characterImage: hidden ? null : r.characterImage,
       lastMessageAt: r.lastMessageAt,

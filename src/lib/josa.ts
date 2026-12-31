@@ -124,9 +124,38 @@ export function withJosa(word: string, particle: string) {
  * 조사가 아니면 그대로 돌려준다 (지우의, 지우다운, 민준아저씨).
  */
 export function fixJosaAfter(word: string, rest: string) {
+  const josa = leadingJosa(rest);
+  return josa ? pick(word, josa.particle) + josa.after : rest;
+}
+
+/** 글 맨 앞의 조사와 그 뒤의 글 */
+function leadingJosa(rest: string) {
   const written = LEADING.exec(rest)?.[0];
-  if (!written) return rest;
+  if (!written) return null;
   const after = rest.slice(written.length);
-  const particle = written === "야" && CALLING.test(after) ? VOCATIVE : SPELLINGS.get(written)!;
-  return pick(word, particle) + after;
+  return { particle: written === "야" && CALLING.test(after) ? VOCATIVE : SPELLINGS.get(written)!, after };
+}
+
+/** 받침과 무관한 조사와 '이다' 꼴. '씨' 뒤에 이것이 오면 높임말로 본다 (씨앗·씨름·씨익은 거른다) */
+const PLAIN_JOSA = /^(?:의|에|께|한테|하고|도|만|까지|부터|보다|처럼|같|조차|마저|밖에|인|입)/;
+
+/**
+ * 이름 대신 부르는 말('당신') 뒤에서는 높임말(님·씨)과 부르는 말(아·야)을 떼고 조사를 맞춘다. rest는 fixJosaAfter와 같다.
+ *   ("당신", " 씨는 웃는다") → "은 웃는다", ("당신", "야, 일어나") → ", 일어나", ("당신", "야말로") → "이야말로"
+ */
+export function fixReaderWordAfter(word: string, rest: string): string {
+  // 님은 '당신'처럼 받침이 있어 뒤의 조사가 그대로 맞는다.
+  const nim = /^\s*님/.exec(rest);
+  if (nim) return rest.slice(nim[0].length);
+  const ssi = /^[ \t]*씨/.exec(rest);
+  if (ssi) {
+    const after = rest.slice(ssi[0].length);
+    if (!/^[가-힣]/.test(after) || LEADING.test(after) || PLAIN_JOSA.test(after)) {
+      // 씨는 받침이 없어 닫는 따옴표 뒤의 조사까지 다시 맞춘다 ('당신'이라고).
+      const quote = /^["'”’」』]*/.exec(after)![0];
+      return quote + fixJosaAfter(word, after.slice(quote.length));
+    }
+  }
+  const josa = leadingJosa(rest);
+  return josa?.particle === VOCATIVE ? josa.after : fixJosaAfter(word, rest);
 }

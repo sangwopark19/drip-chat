@@ -197,6 +197,8 @@ test("V02 게스트 장면 선택을 같은 설치에서 한 번만 인수하고
   const [a, b] = await Promise.all([post("/rooms", input, "A"), post("/rooms", input, "A")]);
   assert.equal(a.status, 200);
   assert.equal(a.data.roomId, b.data.roomId);
+  const [opened] = await db.select({ alias: roomClassifications.alias }).from(roomClassifications).where(eq(roomClassifications.roomId, a.data.roomId));
+  assert.equal(opened.alias, "당신", "호칭을 정하지 않고 앱에서 연 방");
   assert.equal((await post("/rooms", input, "B")).status, 410);
   assert.equal((await post("/rooms", { ...input, alias: "다른 호칭" }, "A")).status, 409);
   const [previous] = await db.insert(chatRooms).values({ userId: "B", characterId: workId }).returning();

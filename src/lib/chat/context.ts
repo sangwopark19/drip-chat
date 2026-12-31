@@ -19,8 +19,10 @@ import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
 import { roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
+import { storyStart } from "@/lib/chat/story-start";
 import { ROOM_MESSAGES_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
+import { roomReaderWord, SELF_WORD } from "@/lib/reader-word";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import {
   activeStatusWindow, readStatusWindow, statusWindowTag, stripStatusWindow, withStatusWindowOpening,
@@ -45,11 +47,11 @@ export type ResolvedPersona = {
   description: string;
   /** male · female · ""(정하지 않음). 정하면 프롬프트가 그 성별로만 부르고 묘사하게 한다 */
   gender: string;
-  /** persona: 방에 고른 페르소나, default: 기본 페르소나, alias: 방 호칭 */
+  /** persona: 방에 고른 페르소나, default: 기본 페르소나, alias: 방 호칭 (정하지 않았으면 '당신', 예전 이야기는 '나') */
   source: "persona" | "default" | "alias";
 };
 
-/** 방에 연결된 페르소나 → 기본 페르소나 → 방별 호칭 순으로 사용자 정체성을 정한다. */
+/** 방에 연결된 페르소나 → 기본 페르소나 → 방별 호칭 → 독자를 부르는 말(lib/reader-word.ts) 순으로 사용자 정체성을 정한다. */
 export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId" | "id">): Promise<ResolvedPersona> {
   if (room.personaId) {
     const [p] = await db
@@ -63,10 +65,10 @@ export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId"
     .from(personas)
     .where(and(eq(personas.userId, room.userId), eq(personas.isDefault, true)));
   if (def) return { name: def.name, description: describe(def), gender: def.gender, source: "default" };
-  const [choice] = await db.select({ alias: roomClassifications.alias }).from(roomClassifications)
-    .innerJoin(chatRooms, eq(chatRooms.id, roomClassifications.roomId))
+  const [story] = await db.select({ alias: roomClassifications.alias, ...storyStart }).from(chatRooms)
+    .leftJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id))
     .where(and(eq(chatRooms.id, room.id), eq(chatRooms.userId, room.userId)));
-  return { name: choice?.alias?.trim() || "나", description: "", gender: "", source: "alias" };
+  return { name: story?.alias?.trim() || (story ? roomReaderWord(story) : SELF_WORD), description: "", gender: "", source: "alias" };
 }
 
 /** 방에 적용할 유저노트: 라이브러리에서 고른 노트 → 방 전용 메모 순 */

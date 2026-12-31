@@ -25,6 +25,7 @@ import { mobilePrincipal } from "./auth/session";
 import { mobileRequest } from "./http";
 import { startTurn, turnStatus } from "./turns";
 import { patchAffinity } from "@/components/character-editor/simple-draft";
+import { READER_WORD_SINCE } from "@/lib/reader-word";
 import { currentStatusWindow } from "@/lib/status-window";
 import { reserveCall, settleCall } from "./budget";
 import { local, prepareLocal, reader, webFixture } from "../../../scripts/mobile/local";
@@ -69,6 +70,8 @@ async function call(path: string, body?: unknown, method?: string, headers?: Rec
 before(async () => {
   await prepareLocal();
   fixture = await webFixture();
+  // 독자를 부르는 말이 시작 시각으로 갈리므로, 돌리는 날짜와 무관하게 예전에 시작한 방으로 둔다.
+  await db.update(chatRooms).set({ createdAt: new Date(READER_WORD_SINCE.getTime() - 1) }).where(eq(chatRooms.id, fixture.roomId));
   const guest = await call("/bootstrap", { platform: "ios", build: 1, nonce: randomUUID(), bridgeVersions: [1] });
   token = guest.access;
   const login = await call("/auth/email", { mode: "login", ...reader });
@@ -596,6 +599,15 @@ test("앱의 첫 장면은 키가 일치하는 승인본의 공개 평문만 실
     playGuide: "나의 책을 찾아보세요.", replySuggestions: ["함께 찾아요."],
   });
   assert.doesNotMatch(JSON.stringify(view), /직전 수정 미승인|표시 금지|PROFILE_PRIVATE/);
+  // 기준 시각 뒤에 시작한 이야기는 웹처럼 '당신'으로 부른다.
+  const since = { createdAt: READER_WORD_SINCE };
+  const [room] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId));
+  const lines = await db.select().from(messages).where(eq(messages.roomId, roomId));
+  await db.update(chatRooms).set(since).where(eq(chatRooms.id, roomId));
+  await db.update(messages).set(since).where(eq(messages.roomId, roomId));
+  assert.equal((await call(path)).opening.situation, "당신의 책이 있다.");
+  await db.update(chatRooms).set({ createdAt: room.createdAt }).where(eq(chatRooms.id, roomId));
+  for (const line of lines) await db.update(messages).set({ createdAt: line.createdAt }).where(eq(messages.id, line.id));
   for (const text of ["금지표식", "판정보류", "/files/u/hidden", "<a>mac</a>"]) {
     await submit(text);
     assert.equal((await call(path)).opening, undefined);
