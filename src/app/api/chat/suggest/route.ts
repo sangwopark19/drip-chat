@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
-import { parseReplySuggestions, replySuggestionInstruction } from "@/lib/ai/reply-suggestions";
+import { MOCK_REPLY_SUGGESTIONS, parseReplySuggestions, replySuggestionInstruction } from "@/lib/ai/reply-suggestions";
 import { generateTextWithUsage } from "@/lib/ai/usage";
 import { buildChatContext, resolvePersona } from "@/lib/chat/context";
 import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
 
   if (isMockMode()) {
     return parsed.data.mode === "suggest"
-      ? Response.json({ suggestions: ["*조용히 고개를 끄덕인다* 계속 얘기해 줘.", "그게 무슨 뜻이야?", "*주변을 둘러본다* 여긴 어디지?"] })
+      ? Response.json({ suggestions: MOCK_REPLY_SUGGESTIONS })
       : Response.json({ text: "*잠시 망설이다 입을 연다* 저기, 나도 하고 싶은 말이 있어." });
   }
 

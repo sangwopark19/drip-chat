@@ -9,7 +9,8 @@ import { browserEntryPath, withGuestPass } from "@/components/auth/auth-entry";
 import { db, closeDb, getDb } from "@/db";
 import { characters, chatRooms, guestChats, messages, roomClassifications, user, userBlocks } from "@/db/schema";
 import { COMMUNITY_SOURCES } from "@/lib/community-entry";
-import { AD_START, AD_WORK, advertisedScene, chosenScene, communityScene, guestEligible, guestPath, guestResumeId, guestScenario, openings, roomScenario, trialPath } from "./scenes";
+import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
+import { AD_START, AD_WORK, GUEST_CONTINUE, advertisedScene, chosenScene, communityScene, guestEligible, guestPath, guestResumeId, guestScenario, openings, roomScenario, trialPath } from "./scenes";
 import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
 let store: typeof import("./store");
 export async function connection() {}
@@ -195,6 +196,51 @@ test("성인 인증을 안내한 답변은 새로고침하거나 가입한 뒤�
   assert.deepEqual([entered.roomId, other.roomId].map(room => rooms.find(r => r.roomId === room)?.adultSeen), [true, false]);
   const moved = await db.select().from(messages).where(eq(messages.roomId, entered.roomId)).orderBy(asc(messages.createdAt));
   assert.deepEqual(moved.map(m => m.content), ["질문 0", saved!.turns[0].answer.replace(/[\uE000\uE001]/g, "@"), "질문 1", "답변 1"]);
+});
+
+test("고를 답장은 마지막 답변에 한 번만 적고 무료 횟수를 쓰지 않는다", async () => {
+  const a = await publish("가");
+  const id = await talk(a.id, 2);
+  const start = await store.guestState(token, a.id);
+  assert.equal(start.view?.next, undefined);
+  // 지나간 턴, 아직 없는 턴, 다른 브라우저의 요청은 적지 않는다.
+  assert.equal(await store.saveNext(token, id, 1, ["지난 턴"]), false);
+  assert.equal(await store.saveNext(token, id, 3, ["없는 턴"]), false);
+  assert.equal(await store.saveNext(randomUUID(), id, 2, ["남의 대화"]), false);
+  assert.equal(await store.guestTrial(randomUUID(), id), null);
+  assert.equal(await store.saveNext(token, id, 2, ["응", "왜?"]), true);
+  // 같은 턴에 먼저 적은 목록을 바꾸지 않는다.
+  assert.equal(await store.saveNext(token, id, 2, ["다른 답장"]), false);
+  const saved = await store.guestState(token, a.id);
+  assert.deepEqual(saved.view?.next, ["응", "왜?"]);
+  assert.deepEqual([saved.left, saved.view?.turns], [start.left, start.view?.turns]);
+  assert.deepEqual((await store.guestTrial(token, id))?.turns.map(turn => turn.next), [undefined, ["응", "왜?"]]);
+
+  // 대화가 이어지면 앞 답변의 목록은 보내지 않는다. 쓸 답장이 없었던 것도 적어 두어 다시 만들지 않는다.
+  const hold = await store.reserveTurn(token, { id, work: a.id, scene: scene.id }, 2);
+  const view = await store.finishTurn(id, hold.pending!, { ...answer(2), text: GUEST_CONTINUE });
+  assert.deepEqual([view?.next, view?.left], [undefined, 2]);
+  assert.equal(await store.saveNext(token, id, 3, []), true);
+  assert.deepEqual((await store.guestState(token, a.id)).view?.next, []);
+});
+
+test("말없이 이어간 턴은 가입한 뒤의 방에 답변만 옮긴다", async () => {
+  assert.equal(GUEST_CONTINUE, CONTINUE_STORY_TURN);
+  const a = await publish("가");
+  const id = await talk(a.id, 1);
+  for (const [i, text] of [GUEST_CONTINUE, "질문 2"].entries()) {
+    const hold = await store.reserveTurn(token, { id, work: a.id, scene: scene.id }, i + 1);
+    await store.finishTurn(id, hold.pending!, { ...answer(i + 1), text });
+  }
+  assert.equal(await store.saveNext(token, id, 3, ["고를 답장"]), true);
+  const result = await store.enterTrialRoom("reader", { id, token });
+  assert.ok("roomId" in result && result.first);
+  const moved = await db.select().from(messages).where(eq(messages.roomId, result.roomId)).orderBy(asc(messages.createdAt));
+  assert.deepEqual(moved.map(m => [m.role, m.content]), [
+    ["user", "질문 0"], ["assistant", name(a.id, 0).replace(/[\uE000\uE001]/g, "@")], ["assistant", "답변 1"], ["user", "질문 2"], ["assistant", "답변 2"],
+  ]);
+  const [room] = await db.select().from(chatRooms).where(eq(chatRooms.id, result.roomId));
+  assert.deepEqual([room.messageCount, room.guestTurns, room.lastMessageAt.getTime()], [5, 3, moved[4].createdAt.getTime()]);
 });
 
 test("이관하기 전의 번호로 작품과 장면만 알 수 있고 대화 내용은 읽을 수 없다", async () => {

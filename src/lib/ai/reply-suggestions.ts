@@ -10,11 +10,14 @@ import { withJosa } from "@/lib/josa";
  */
 
 const REPLY_COUNT = 3;
+/** AI 공급자 키가 없는 개발 환경에서 돌려주는 답장 */
+export const MOCK_REPLY_SUGGESTIONS = ["*조용히 고개를 끄덕인다* 계속 얘기해 줘.", "그게 무슨 뜻이야?", "*주변을 둘러본다* 여긴 어디지?"];
 const DIRECTIONS = ["호응", "질문", "돌발 행동"];
 
-export function replySuggestionInstruction(userName: string) {
+/** maxChars는 답변 하나의 길이다. 누르면 바로 보내는 체험방은 좁은 화면에서 두 줄을 넘지 않게 더 짧게 받는다. */
+export function replySuggestionInstruction(userName: string, maxChars = 60) {
   return [
-    `위 대화에서 ${withJosa(userName, "가")} 다음에 할 법한 답변 ${REPLY_COUNT}개를 서로 다른 방향(${DIRECTIONS.join("/")})으로 만들어라. 각 답변은 60자 이내, 행동은 *별표*로 감싼다.`,
+    `위 대화에서 ${withJosa(userName, "가")} 다음에 할 법한 답변 ${REPLY_COUNT}개를 서로 다른 방향(${DIRECTIONS.join("/")})으로 만들어라. 각 답변은 ${maxChars}자 이내, 행동은 *별표*로 감싼다.`,
     "아래처럼 답변마다 번호를 붙여 한 줄씩, 세 줄만 출력한다. 답변 안에서 줄을 바꾸지 않고, 방향 이름이나 설명은 쓰지 않는다.",
     "1. …\n2. …\n3. …",
   ].join("\n");
