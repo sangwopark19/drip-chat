@@ -15,7 +15,6 @@ import {
   RefreshControl,
   ScrollView,
   type ScrollViewProps,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -37,31 +36,36 @@ import { Login } from "../src/Login";
 import { forget, spots } from "../src/load";
 import { Me } from "../src/Me";
 import { Ready, Settings, type Option, type Profile } from "../src/Settings";
-import { Button, c } from "../src/ui";
+import { Button, Icon, Toasts, sheet, useTheme, type IconName } from "../src/ui";
 import { cancelBrowser, finishBrowser, takeReturn } from "../src/browser-auth";
 
-const tabs = ["탐색", "랭킹", "제작", "최근", "마이"] as const;
-const nav = {
-  탐색: ["홈", require("../assets/home.png")],
-  랭킹: ["랭킹", require("../assets/rank.png")],
-  제작: ["제작", require("../assets/create.png")],
-  최근: ["채팅", require("../assets/chat.png")],
-  마이: ["마이", require("../assets/me.png")],
-} as const;
+// 웹 하단 메뉴(nav-items.ts)와 같은 네 칸·순서다. 랭킹은 홈(탐색 웹 화면) 안의 탭으로 들어간다.
+// 코드 안의 이름은 이동·알림 처리에 쓰여 그대로 두고, 화면에 보이는 이름만 웹과 맞춘다.
+const tabs = ["탐색", "최근", "제작", "마이"] as const;
+const nav: Record<Tab, [string, IconName]> = { 탐색: ["홈", "home"], 최근: ["채팅", "chat"], 제작: ["만들기", "plus"], 마이: ["마이", "user"] };
 type Tab = (typeof tabs)[number];
 type Screen = Tab | "방" | "로그인" | "준비" | "설정" | "지갑" | "계정" | "출석" | "알림함" | "신작 알림" | "차단 관리";
 const isTab = (screen: Screen): screen is Tab => (tabs as readonly string[]).includes(screen);
+/** 뒤로 버튼 옆에 적는, 돌아갈 화면의 이름 */
+const names: Record<Screen, string> = {
+  탐색: "홈", 최근: "채팅", 제작: "만들기", 마이: "마이", 방: "대화", 로그인: "로그인", 준비: "시작", 설정: "설정",
+  지갑: "지갑", 계정: "계정 관리", 출석: "출석", 알림함: "알림", "신작 알림": "신작 알림", "차단 관리": "차단 관리",
+};
+/** 떠 있는 하단 메뉴의 높이와 화면 바닥(안전 영역 위)에서 띄운 거리. 웹 화면의 --app-nav(document.ts)와 맞춘다. */
+const NAV = 58, NAV_GAP = 12;
 type Loaded = { rooms: RoomItem[]; options: Option[]; member: Profile };
 const canChat = ({ member, options }: Loaded) => member.canAct && options.find((o) => o.topic === "chat_memory")?.action === "allow";
 
 export default function Home() {
+  const s = useS(), { c } = useTheme();
+  const insets = useSafeAreaInsets();
   const backAction = useRef<(() => boolean) | null>(null);
   const [screen, show] = useState<Screen>("탐색");
   // 하위 화면에서 돌아갈 곳. 하단 탭을 누르면 비운다.
   const trail = useRef<Screen[]>([]);
   const [explore, setExplore] = useState({ detail: false, ranking: false });
   const [editing, setEditing] = useState(false);
-  const [landing, land] = useState({ rank: false, seq: 0 });
+  const [landing, land] = useState(0);
   const [visit, revisit] = useState(0);
   const page = useRef<ScrollView>(null);
   const [shaded, shade] = useState<Shaded>();
@@ -155,7 +159,7 @@ export default function Home() {
     setReturning(null);
     setAge(null);
     setExplore({ detail: false, ranking: false });
-    land((now) => ({ rank: false, seq: now.seq + 1 }));
+    land((now) => now + 1);
     setRoom("");
     setRooms([]);
     setList("loading");
@@ -255,18 +259,19 @@ export default function Home() {
       sub.remove();
     };
   }, [resume, signOut]);
-  const toExplore = useCallback((rank: boolean) => {
+  /** 탐색의 첫 목록(홈)으로 돌려보낸다. */
+  const toExplore = useCallback(() => {
     trail.current = [];
-    setExplore({ detail: false, ranking: rank });
-    land((now) => ({ rank, seq: now.seq + 1 }));
-    show(rank ? "랭킹" : "탐색");
+    setExplore({ detail: false, ranking: false });
+    land((now) => now + 1);
+    show("탐색");
   }, []);
-  const discovering = screen === "탐색" || screen === "랭킹";
+  const discovering = screen === "탐색";
   function navigate(tab: Tab) {
     setError("");
-    if (tab === "탐색" || tab === "랭킹") {
-      // 다른 탭에서 돌아올 때는 보던 자리를 그대로 두고, 지금 탭을 다시 누르면 맨 위로 올린다.
-      if (discovering || explore.detail || explore.ranking !== (tab === "랭킹")) return toExplore(tab === "랭킹");
+    if (tab === "탐색") {
+      // 다른 탭에서 돌아올 때는 보던 자리(랭킹 포함)를 그대로 두고, 지금 탭을 다시 누르면 홈 맨 위로 올린다.
+      if (discovering || explore.detail) return toExplore();
       trail.current = [];
       return show(tab);
     }
@@ -289,20 +294,20 @@ export default function Home() {
     setError("");
     const to = trail.current.pop();
     // 비회원이 로그인에서 돌아오면 보던 목록이나 작품이 그대로 있다.
-    if (status !== "member") return show(explore.ranking ? "랭킹" : "탐색");
+    if (status !== "member") return show("탐색");
     if (screen === "방" || !to || to === "마이" || to === "최근") void refresh();
     // 탐색에서 연 대화는 보던 목록과 상세로 돌아간다.
     show(to ?? (screen === "방" ? "최근" : screen === "준비" ? "탐색" : "마이"));
-  }, [refresh, screen, status, explore.ranking]);
+  }, [refresh, screen, status]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (covered || status === "withdrawal") return false;
       if (backAction.current?.()) return true;
-      if (screen === "탐색" || screen === "랭킹") {
+      if (screen === "탐색") {
         if (explore.detail || !explore.ranking) return false;
-        toExplore(false);
+        toExplore();
       } else if (screen === "방" || !isTab(screen)) back();
-      else toExplore(false);
+      else toExplore();
       return true;
     });
     return () => subscription.remove();
@@ -317,14 +322,14 @@ export default function Home() {
         const data = z.object({ roomId: z.uuid() }).parse(await call("/rooms", { intent: chosen, mode: "resume" }));
         open(data.roomId);
       } catch {
-        toExplore(false);
+        toExplore();
         setError("장면을 다시 골라 주세요.");
       }
       return;
     }
     const tab = next.current;
     next.current = "탐색";
-    if (tab === "탐색" && !loaded.rooms.length) toExplore(false);
+    if (tab === "탐색" && !loaded.rooms.length) toExplore();
     else show(tab === "탐색" ? "최근" : tab);
   }, [keepScene, open, toExplore]);
   const proceed = useCallback(async (loaded: Loaded) => {
@@ -403,18 +408,26 @@ export default function Home() {
   useStoreRecovery(member && !covered && screen !== "지갑", call);
   const stale = useCallback(() => revisit((value) => value + 1), []);
   const web = screen === "방" || discovering || screen === "제작";
-  const selected = discovering ? (explore.ranking ? "랭킹" : "탐색") : screen;
+  // 랭킹은 홈 안의 탭이라 보는 동안에도 홈 칸이 켜진다.
+  const selected = screen;
   // 웹처럼 작품 상세와 작품 편집에서는 하단 탭을 숨긴다. 쓰던 작품을 두고 탭으로 나가는 일도 막는다.
   const bar = status !== "withdrawal" && isTab(screen) && !(discovering ? explore.detail : screen === "제작" && editing);
+  // 로고 글자는 벌마다 색이 다른 그림을 쓴다. tintColor를 쓰면 표식까지 한 색이 된다.
+  const wordmark = c.dark ? require("../assets/wordmark-dark.png") : require("../assets/wordmark.png");
+  // 웹 화면에서 창이 열리면 하단 메뉴가 창 위에 뜨지 않게 숨긴다.
+  const floating = bar && !(web && (shaded?.top || shaded?.bottom));
+  // 뒤로 버튼이 실제로 여는 화면. back()의 규칙과 같다.
+  // eslint-disable-next-line react-hooks/refs -- trail은 화면을 바꾸는 호출과 늘 함께 바뀐다.
+  const parent = status !== "member" ? "탐색" : trail.current.at(-1) ?? (screen === "준비" ? "탐색" : "마이");
   if (covered)
     return (
       <View collapsable={false} testID="areun-screen-covered" style={s.cover}>
-        <Image accessibilityLabel="아른" style={s.mark} source={require("../assets/wordmark.png")} />
+        <Image accessibilityLabel="아른" style={s.mark} source={wordmark} />
         {error ? (
           <View style={s.retry}>
             <Text style={s.coverText}>{error}</Text>
             <Button title="다시 시도" press={() => void resume()} />
-            <Button kind="soft" title="로그아웃" press={signOut} />
+            <Button kind="text" title="로그아웃" press={signOut} />
           </View>
         ) : (
           <ActivityIndicator color={c.brand} />
@@ -424,20 +437,27 @@ export default function Home() {
   const view = { backAction, open, signIn, back, shade };
   return (
     <View collapsable={false} testID={"areun-screen-" + ready} style={s.page}>
+      <Toasts bottom={insets.bottom + (floating ? NAV_GAP + NAV + 12 : 24)}>
       <SafeAreaView style={s.page}>
         {!web && (
           <View style={s.header}>
             {isTab(screen) || status === "withdrawal" ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="아른 홈" disabled={status === "withdrawal"} onPress={() => navigate("탐색")}>
-                <Image style={s.logo} source={require("../assets/wordmark.png")} />
+              <Pressable accessibilityRole="button" accessibilityLabel="아른 홈" disabled={status === "withdrawal"} style={s.home} onPress={() => navigate("탐색")}>
+                <Image style={s.logo} source={wordmark} />
               </Pressable>
             ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" hitSlop={6} style={({ pressed }) => [s.backButton, pressed && s.dim]} onPress={back}>
-                <Image style={s.icon} source={require("../assets/back.png")} />
+              <Pressable accessibilityRole="button" accessibilityLabel={names[parent] + "(으)로 돌아가기"} hitSlop={2} style={({ pressed }) => [s.backButton, pressed && s.dim]} onPress={back}>
+                <Icon name="left" size={20} />
+                <Text numberOfLines={1} style={s.backText}>{names[parent]}</Text>
               </Pressable>
             )}
             <View style={s.space} />
             {process.env.EXPO_PUBLIC_AREUN_PROFILE !== "production" && <Text style={s.badge}>개발용 · 모의 결제</Text>}
+            {member && isTab(screen) && (
+              <Pressable accessibilityRole="button" accessibilityLabel="알림" style={({ pressed }) => [s.bell, pressed && s.dim]} onPress={() => go("알림함")}>
+                <Icon name="bell" size={20} color={c.ink} />
+              </Pressable>
+            )}
           </View>
         )}
         {!!error && (
@@ -457,6 +477,7 @@ export default function Home() {
               asleep={screen === "방" || screen === "제작"}
               landing={landing}
               stale={stale}
+              inbox={() => go("알림함")}
               onExplore={(detail, ranking) => setExplore({ detail, ranking })}
             />
           )}
@@ -478,7 +499,7 @@ export default function Home() {
               key={screen}
               ref={page}
               name={isTab(screen) ? screen : undefined}
-              contentContainerStyle={s.body}
+              contentContainerStyle={[s.body, bar && s.above]}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               refreshControl={
@@ -493,10 +514,10 @@ export default function Home() {
               {screen === "로그인" && <Login intent={!!intent} busy={busy} run={doTask} signedIn={signedIn} />}
               {screen === "준비" && age && (
                 <Ready age={age} chat={options.find((o) => o.topic === "chat_memory")} intent={!!intent} busy={busy} begin={begin} call={call}
-                  later={() => { keepScene(undefined); toExplore(false); }} />
+                  later={() => { keepScene(undefined); toExplore(); }} />
               )}
               {screen === "최근" && (
-                <Chats rooms={rooms} loaded={list === "ready"} busy={busy || list === "loading"} open={open} reload={() => void refresh()} explore={() => toExplore(false)}
+                <Chats rooms={rooms} loaded={list === "ready"} busy={busy || list === "loading"} open={open} reload={() => void refresh()} explore={toExplore}
                   remove={(ids, done) => doTask(async () => {
                     // 나눠 지우다 중간에 끊겨도 이미 지운 방은 목록에서 빠진다.
                     for (let from = 0; from < ids.length; from += ROOM_REMOVAL_MAX) {
@@ -525,7 +546,7 @@ export default function Home() {
               )}
               {screen === "출석" && <Attendance call={call} chats={() => navigate(rooms.length ? "최근" : "탐색")} />}
               {screen === "알림함" && <Inbox call={call} open={open} settings={() => go("설정")} />}
-              {screen === "신작 알림" && <Following call={call} explore={() => toExplore(false)} />}
+              {screen === "신작 알림" && <Following call={call} explore={toExplore} />}
               {screen === "차단 관리" && <Blocks call={call} />}
               {/* 인증 완료 직후 서버에서 구매 자격을 다시 읽고 이전 구매 선택은 이어받지 않는다. */}
               {screen === "지갑" && <Wallet key={age?.rev} call={call} />}
@@ -533,7 +554,7 @@ export default function Home() {
             </Page>
           )}
         </KeyboardAvoidingView>
-        {bar && (
+        {floating && (
           <View accessibilityRole="tablist" style={s.tabs}>
             {tabs.map((tab) => {
               const [label, icon] = nav[tab];
@@ -541,14 +562,15 @@ export default function Home() {
               return (
                 <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
                   style={({ pressed }) => [s.tab, pressed && s.dim]} onPress={() => navigate(tab)}>
-                  <Image source={icon} style={[s.icon, active && s.activeIcon]} />
-                  <Text style={[s.tabLabel, active && s.selected]}>{label}</Text>
+                  <Icon name={icon} size={22} color={active ? c.brand : c.sub} />
+                  <Text maxFontSizeMultiplier={1.3} style={[s.tabLabel, active && s.selected]}>{label}</Text>
                 </Pressable>
               );
             })}
           </View>
         )}
       </SafeAreaView>
+      </Toasts>
       <Shade on={web && !!shaded?.top} edge="top" />
       <Shade on={web && !!shaded?.bottom} edge="bottom" />
     </View>
@@ -556,6 +578,7 @@ export default function Home() {
 }
 /** 웹 화면의 창 바탕(document.ts의 dialog::backdrop)과 같은 색으로 상태 표시줄과 홈 막대 자리를 덮는다. */
 function Shade({ on, edge }: { on: boolean; edge: "top" | "bottom" }) {
+  const s = useS();
   const height = useSafeAreaInsets()[edge];
   const [opacity] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -579,26 +602,34 @@ function Page({ name, ref, ...props }: ScrollViewProps & { name?: string; ref: R
     }}
     onScroll={mark} onScrollEndDrag={mark} onMomentumScrollEnd={mark} />;
 }
-const s = StyleSheet.create({
+const useS = sheet((c) => ({
   page: { flex: 1, backgroundColor: c.bg },
+  // 웹 화면의 창 덮개(document.ts의 dialog::backdrop)와 늘 같은 값이어야 한다. 이미 깔린 앱이 이 값을 쓰므로 벌에 따라 바꾸지 않는다.
   shade: { position: "absolute", left: 0, right: 0, backgroundColor: "rgba(20,14,18,0.45)" },
   cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 28, paddingHorizontal: 28, backgroundColor: c.bg },
   mark: { width: 157, height: 28 },
   retry: { alignSelf: "stretch", gap: 10 },
   coverText: { marginBottom: 8, fontSize: 15, lineHeight: 22, textAlign: "center", color: c.sub },
+  home: { minHeight: 44, justifyContent: "center" },
   logo: { width: 112.4, height: 20 },
   space: { flex: 1 },
-  backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginLeft: -11 },
-  icon: { width: 22, height: 22, tintColor: c.sub },
-  activeIcon: { tintColor: c.brand },
-  tabLabel: { fontSize: 11, fontWeight: "500", color: c.sub },
-  selected: { color: c.brand, fontWeight: "700" },
-  header: { paddingHorizontal: 18, minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12 },
-  badge: { fontSize: 11, color: c.hint },
-  body: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 48 },
-  warn: { marginHorizontal: 18, marginVertical: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: "#fbedf0" },
+  backButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 2, marginLeft: -6, paddingRight: 10 },
+  backText: { maxWidth: 180, fontSize: 13, lineHeight: 19, fontWeight: "600", color: c.sub },
+  bell: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginRight: -12 },
+  tabLabel: { fontSize: 12, lineHeight: 16, fontWeight: "600", color: c.sub },
+  selected: { color: c.brand },
+  header: { paddingHorizontal: 16, minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12 },
+  badge: { fontSize: 12, lineHeight: 16, color: c.hint },
+  body: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 },
+  // 떠 있는 하단 메뉴에 마지막 줄이 가리지 않게 비운다.
+  above: { paddingBottom: NAV_GAP + NAV + 24 },
+  warn: { marginHorizontal: 16, marginVertical: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, borderWidth: 1, borderColor: c.dangerLine, backgroundColor: c.card },
   warnText: { fontSize: 14, lineHeight: 20, color: c.danger },
   dim: { opacity: 0.6 },
-  tabs: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line },
-  tab: { flex: 1, minHeight: 60, gap: 4, alignItems: "center", justifyContent: "center" },
-});
+  tabs: {
+    position: "absolute", left: 16, right: 16, bottom: NAV_GAP, height: NAV, flexDirection: "row", paddingHorizontal: 8,
+    borderRadius: NAV / 2, borderWidth: 1, borderColor: c.line, backgroundColor: c.card,
+    shadowColor: "#000", shadowOpacity: c.shadow, shadowRadius: 15, shadowOffset: { width: 0, height: 10 }, elevation: 8,
+  },
+  tab: { flex: 1, gap: 3, alignItems: "center", justifyContent: "center", borderRadius: NAV / 2 },
+}));

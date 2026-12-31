@@ -8,12 +8,14 @@ import { mkdir, readFile } from "node:fs/promises";
 // 새 아이콘은 이름을 더하고 `node scripts/mobile/icons.mjs`를 실행한 뒤 만들어진 PNG를 함께 커밋한다.
 const out = "apps/mobile/assets/ui/";
 const icons = {
-  search: "Search", close: "X", right: "ChevronRight", down: "ChevronDown", left: "ArrowLeft", bell: "Bell",
+  search: "Search", close: "X", right: "ChevronRight", down: "ChevronDown", left: "ChevronLeft", bell: "Bell",
   settings: "Settings2", coins: "Coins", clock: "CalendarClock", stamp: "CalendarCheck", user: "UserRound",
   mail: "Mail", eye: "Eye", eyeOff: "EyeOff", check: "Check", shield: "ShieldCheck", lock: "LockKeyhole",
   ban: "Ban", heart: "Heart", megaphone: "Megaphone", file: "FileText", logout: "LogOut", receipt: "ReceiptText",
   chat: "MessageCircle", info: "Info", restore: "RotateCcw", pen: "PenLine", trash: "Trash2", image: "Image",
   voice: "Volume2", devices: "MonitorSmartphone", link: "Link2",
+  // 하단 메뉴(웹 nav-items.ts와 같은 그림: 홈·채팅(chat)·만들기·마이(user))와 줄 메뉴, 도장 보너스
+  home: "House", plus: "Plus", more: "MoreVertical", gift: "Gift",
 };
 await mkdir(out, { recursive: true });
 async function save(name, svg, size) {
@@ -41,8 +43,16 @@ const value = (name) => {
   return found;
 };
 const [, a, arc] = brand.match(/a: "(#\w+)", arc: "(#\w+)"/);
-const wordmark = `<svg xmlns="http://www.w3.org/2000/svg" width="112.4" height="20" viewBox="0 0 112.4 20">
-<svg width="20" height="20" viewBox="${value("MARK_VIEWBOX")}"><path fill-rule="evenodd" fill="${a}" d="${value("MARK_A_PATH")}"/><path fill="${arc}" d="${value("MARK_ARC_PATH")}"/></svg>
-<svg x="26" y="4" width="86.4" height="16" viewBox="${value("WORDMARK_VIEWBOX")}"><path fill-rule="evenodd" fill="#241f26" d="${value("WORDMARK_PATH")}"/></svg></svg>`;
-await sharp(Buffer.from(wordmark), { density: 72 * 8 }).resize(674, 120).png({ compressionLevel: 9 }).toFile("apps/mobile/assets/wordmark.png");
-console.log("[icons]", Object.keys(icons).length + 3);
+const mark = `<path fill-rule="evenodd" fill="${a}" d="${value("MARK_A_PATH")}"/><path fill="${arc}" d="${value("MARK_ARC_PATH")}"/>`;
+// 글자색은 웹의 본문 글색(--foreground)이다. 표식의 두 로즈색은 어느 벌에서나 같다. 앱에서 tintColor를 쓰면 표식까지 한 색이 된다.
+for (const [file, ink] of [["wordmark", "#1f1221"], ["wordmark-dark", "#efe6ea"]]) {
+  const wordmark = `<svg xmlns="http://www.w3.org/2000/svg" width="112.4" height="20" viewBox="0 0 112.4 20">
+<svg width="20" height="20" viewBox="${value("MARK_VIEWBOX")}">${mark}</svg>
+<svg x="26" y="4" width="86.4" height="16" viewBox="${value("WORDMARK_VIEWBOX")}"><path fill-rule="evenodd" fill="${ink}" d="${value("WORDMARK_PATH")}"/></svg></svg>`;
+  await sharp(Buffer.from(wordmark), { density: 72 * 8 }).resize(674, 120).png({ compressionLevel: 9 }).toFile(`apps/mobile/assets/${file}.png`);
+}
+// 시작 화면의 표식. 바탕이 투명해 어두운 시작 화면에 흰 네모가 생기지 않는다. 앱 아이콘(icon.png)과 같은 자리·크기다.
+const splash = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg x="120" y="139" width="785" height="740" viewBox="${value("MARK_VIEWBOX")}">${mark}</svg></svg>`;
+await sharp(Buffer.from(splash), { density: 72 }).resize(1024, 1024).png({ compressionLevel: 9 }).toFile("apps/mobile/assets/splash.png");
+console.log("[icons]", Object.keys(icons).length + 6);

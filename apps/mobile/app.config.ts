@@ -13,6 +13,8 @@ const config: ExpoConfig = {
   version: "1.0.0",
   scheme: release ? "areun" : "areun-dev",
   updates: { enabled: false },
+  // 기기 확인창·키보드가 두 벌을 다 쓸 수 있게 연다. 처음 값(어두운 벌)과 고른 값은 앱이 정한다(src/theme.tsx).
+  userInterfaceStyle: "automatic",
   platforms: ["ios", "android"],
   ios: {
     bundleIdentifier: id, buildNumber: build, supportsTablet: false,
@@ -46,7 +48,8 @@ const config: ExpoConfig = {
     ...(release ? ["./plugins/distribution"] : []),
     ["expo-dev-client", { addGeneratedScheme: !release }],
     "expo-router",
-    ["expo-splash-screen", { image: "./assets/icon.png", imageWidth: 128, backgroundColor: "#fffcfa" }],
+    // 시작 화면은 저장한 테마를 읽기 전에 뜬다. 기기 설정과 관계없이 처음 값인 어두운 벌의 바탕색으로 고정한다.
+    ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 128, backgroundColor: "#18151a", dark: { image: "./assets/splash.png", backgroundColor: "#18151a" } }],
     "expo-secure-store",
     ["expo-notifications", { defaultChannel: "updates" }],
     ["expo-local-authentication", { faceIDPermission: "잠근 대화를 열 때 Face ID를 사용해요." }],

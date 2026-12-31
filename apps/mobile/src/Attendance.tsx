@@ -83,7 +83,7 @@ const s = StyleSheet.create({
   slot: { flex: 1 },
   stamp: { aspectRatio: 1, borderRadius: 9, borderWidth: 1, borderColor: c.line, backgroundColor: c.bg, alignItems: "center", justifyContent: "center" },
   bonus: { borderColor: "#dca7c2", borderStyle: "dashed" },
-  done: { backgroundColor: c.tint, borderColor: "#dca7c2", borderStyle: "solid" },
+  done: { backgroundColor: c.muted, borderColor: "#dca7c2", borderStyle: "solid" },
   day: { fontSize: 12, color: c.sub },
   extra: { fontSize: 10, fontWeight: "600", color: c.brand },
 });

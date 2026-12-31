@@ -108,7 +108,7 @@ const s = StyleSheet.create({
   balance: { fontSize: 28, lineHeight: 35, fontWeight: "800", letterSpacing: -0.8, color: c.ink, fontVariant: ["tabular-nums"] },
   split: { fontSize: 12, lineHeight: 18, color: c.sub, fontVariant: ["tabular-nums"] },
   boneTop: { marginTop: 5 },
-  stamp: { marginTop: -12, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, backgroundColor: c.tint },
+  stamp: { marginTop: -12, flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, backgroundColor: c.muted },
   stampText: { flex: 1, gap: 2 }, stampTitle: { fontSize: 15, fontWeight: "600", color: c.ink },
   recent: { gap: 12 }, section: { fontSize: 16, fontWeight: "700", color: c.ink },
   more: { flexDirection: "row", alignItems: "center", gap: 2 }, moreText: { fontSize: 13, color: c.sub },

@@ -82,7 +82,7 @@ export function Chats({ rooms, loaded, busy, open, reload, explore, remove }: {
           <Text style={s.editText}>{editing ? "완료" : "편집"}</Text>
         </Pressable>
       )}>채팅</Heading>
-      {!loaded ? (busy ? <RowBones avatar /> : (
+      {!loaded ? (busy ? <RowBones cover /> : (
         <Empty icon="chat" title="대화 목록을 불러오지 못했어요"><Button small kind="line" icon="restore" title="다시 불러오기" press={reload} /></Empty>
       )) : !rooms.length ? (
         <Empty icon="chat" title="아직 시작한 대화가 없어요"><Button title="캐릭터 둘러보기" press={explore} style={s.wide} /></Empty>
