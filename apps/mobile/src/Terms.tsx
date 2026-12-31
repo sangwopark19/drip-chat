@@ -1,6 +1,6 @@
 import { Fragment } from "react";
-import { Linking, Platform, StyleSheet, Text } from "react-native";
-import { c } from "./ui";
+import { Linking, Platform, Text } from "react-native";
+import { sheet } from "./ui";
 
 const items = [
   ["이용약관", "https://areun.ai/policy/terms"],
@@ -11,6 +11,7 @@ const items = [
 
 /** 약관 전문은 앱에 펼치지 않고 작은 링크로만 둔다. 누르면 Safari 같은 기본 브라우저에서 웹 약관이 열린다. */
 export function Terms({ lead = "", tail = "" }: { lead?: string; tail?: string }) {
+  const s = useS();
   return (
     <Text lineBreakStrategyIOS="hangul-word" style={s.terms}>
       {lead}
@@ -25,7 +26,7 @@ export function Terms({ lead = "", tail = "" }: { lead?: string; tail?: string }
   );
 }
 
-const s = StyleSheet.create({
+const useS = sheet((c) => ({
   terms: { fontSize: 12, lineHeight: 20, color: c.sub },
   link: { textDecorationLine: "underline" },
-});
+}));

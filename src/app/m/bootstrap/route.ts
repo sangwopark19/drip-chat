@@ -10,5 +10,5 @@ export async function GET(request: Request) {
     return new Response(null, { status: 404 });
   }
   const build = request.headers.get("x-app-build") ?? "1";
-  return webViewDocument(build);
+  return webViewDocument(build, request.headers.get("x-app-theme"));
 }

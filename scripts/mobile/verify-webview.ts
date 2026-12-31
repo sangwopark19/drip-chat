@@ -103,15 +103,18 @@ async function verify() {
         await page.getByText("어서 와요.").waitFor();
         // 하단 탭을 누르면 상세를 닫고 그 목록을 보인다.
         await dispatch("LAND", "rank");
-        await page.getByRole("heading", { name: "캐릭터 랭킹" }).waitFor();
-        assert.equal(await page.getByText("작품 상세").count(), 0);
+        await page.getByRole("heading", { name: "랭킹", exact: true }).waitFor();
+        assert.equal(await page.getByRole("region", { name: "작품 상세" }).count(), 0);
+        await page.getByRole("button", { name: "1위 시계 공방 상세 보기" }).waitFor();
         await page.getByRole("button", { name: "태그", exact: true }).click();
-        await page.getByRole("button", { name: /^#시계/ }).click();
-        await page.getByText("캐릭터 1개").waitFor();
+        await page.getByRole("button", { name: "#시계", exact: true }).click();
+        await page.getByRole("button", { name: "#시계", pressed: true }).waitFor();
         assert.equal(await page.getByRole("button", { name: "겨울 등대 상세 보기" }).count(), 0);
         assert.ok(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Hahmlet") && font.status === "loaded")));
         await page.getByRole("button", { name: "시계 공방 상세 보기" }).click();
-        await page.getByRole("radio", { name: /밤의 공방/ }).click();
+        await page.getByRole("button", { name: "밤의 공방", exact: true }).click();
+        await page.getByText("종이 울렸다.").waitFor();
+        assert.equal(await page.getByText("어서 와요.").count(), 0);
         await page.getByRole("button", { name: "대화 시작하기" }).click();
         await page.locator("html[data-room=test]").waitFor();
       } else if (screen === "room") {
@@ -119,10 +122,10 @@ async function verify() {
         await page.getByText("도윤", { exact: true }).first().waitFor();
         await page.locator('img[alt="시계"][src^="blob:"]').waitFor();
         await page.locator('img[alt=""][src^="blob:"]').first().waitFor();
-        await page.locator("summary").click();
+        await page.getByRole("button", { name: "장면 더 읽기", exact: true }).click();
         await page.getByText("시계를 찾으세요.").waitFor();
         const field = page.getByRole("textbox", { name: "메시지 입력" });
-        await page.getByRole("button", { name: /추천 답변 1/ }).click();
+        await page.getByRole("button", { name: "고장 났나요?", exact: true }).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
         await page.getByRole("button", {name:"캐릭터로 돌아가기"}).click();
         await page.getByText("어느 겨울의 공방").first().waitFor();
@@ -131,7 +134,6 @@ async function verify() {
         await page.getByRole("button",{name:"메모리북",exact:true}).click();
         await page.getByRole("dialog").getByText("종소리를 기억한다.").waitFor();
         await page.getByRole("dialog").getByRole("button",{name:"닫기",exact:true}).last().click();
-        await page.getByRole("button",{name:"설정",exact:true}).click();
         await page.getByRole("button",{name:"크게",exact:true}).click();
         await page.getByRole("button",{name:"닫기",exact:true}).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
@@ -155,10 +157,21 @@ async function verify() {
         await page.getByRole("button", { name: "무료 모델 무료 · 2회 남음", pressed: true }).waitFor();
         await page.getByText("무료 답변", { exact: true }).waitFor();
         assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");
+        await page.getByRole("button", { name: "대화방 메뉴" }).click();
         await page.getByRole("button", { name: "출석", exact: true }).click();
         assert.equal(await page.getByRole("dialog").getByRole("listitem").count(), 28);
-        await page.getByRole("button", { name: "닫기", exact: true }).click();
-        assert.equal(await page.getByRole("dialog").count(), 0);
+        // 찍은 칸 둘, 오늘 찍을 셋째 칸(보너스)과 12px 이상의 보너스 글자
+        const board = page.getByRole("dialog", { name: "출석" });
+        const stamp = board.locator(".today");
+        assert.equal(await board.locator(".done").count(), 2);
+        assert.equal(await stamp.getAttribute("aria-label"), "3번째 도장 전, 보너스 50크라운");
+        assert.equal(await stamp.locator("b").evaluate(el => getComputedStyle(el).fontSize), "12px");
+        // 출석 창을 닫으면 메뉴가 남고, 메뉴까지 닫으면 대화로 돌아온다.
+        await dispatch("BACK");
+        await page.getByRole("dialog", { name: "출석" }).waitFor({ state: "detached" });
+        await page.getByRole("dialog", { name: "대화방 메뉴" }).waitFor();
+        await dispatch("BACK");
+        await page.getByRole("dialog").waitFor({ state: "detached" });
       } else {
         // 기기의 뒤로 가기는 창, 편집 화면 순서로 닫고 쓰던 내용이 있으면 먼저 묻는다.
         await panel(false);
@@ -180,8 +193,14 @@ async function verify() {
         await page.getByRole("button", { name: "예시로 시작" }).click();
         const name = await page.locator("#character-name").inputValue();
         assert.ok(name);
-        await page.getByRole("button", { name: "상세 모드" }).click();
-        const tab = (name: string) => page.getByRole("tab", { name, exact: true }).click();
+        // 머리 52px와 단계 48px만 위에 고정하고, 모드와 단계는 단계 줄의 목록에서 고른다.
+        assert.equal(await page.locator("div.sticky.top-0").first().evaluate(el => el.getBoundingClientRect().height), 100);
+        const tab = async (name: string) => {
+          await page.getByRole("navigation", { name: "작성 단계" }).locator("[aria-haspopup=menu]").click();
+          await page.getByRole("menuitemradio", { name }).click();
+          await page.getByRole("menu").waitFor({ state: "detached" });
+        };
+        await tab("상세 모드");
         const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
         await page.locator("#game-goal").fill("등대를 켠다");
         await tab("프로필");
@@ -214,6 +233,13 @@ async function verify() {
         await tab("기타 설정 및 등록");
         await page.getByText("전체 이용가", { exact: false }).first().waitFor();
         assert.equal(await page.getByRole("button", { name: /19세|성인|결제/ }).count(), 0);
+        // 검사에 걸리면 첫 단계의 목록으로 가고, 하나 남은 단계에서는 누른 항목의 칸으로 간다.
+        await click("검토 요청");
+        await page.getByRole("heading", { name: "프로필에서 1개를 확인해 주세요" }).waitFor();
+        await tab("기타 설정 및 등록");
+        await click("해시태그는 최소 1개 이상이어야 합니다.");
+        await page.locator("#character-tags:focus").fill("등대");
+        await page.getByRole("heading", { name: /확인해 주세요/ }).waitFor({ state: "detached" });
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       if (screen !== "explore") assert.equal(await page.locator(".bg-background").first().evaluate(el => getComputedStyle(el).backgroundColor), "rgb(247, 244, 246)");

@@ -5,7 +5,7 @@ import { challenge, openBrowser, socialLabels as socials, type Provider } from "
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
-import { Button, c, Card, confirm, Field, Group, Heading, Icon, Note, number, Row } from "./ui";
+import { Button, Card, confirm, Field, Group, Heading, Icon, Note, number, Row, sheet, useTheme } from "./ui";
 
 type Call = (path: string, body?: unknown, method?: string, key?: string) => Promise<unknown>;
 const flowSchema = z.object({ flow: z.string(), simulation: z.literal(true) });
@@ -95,6 +95,8 @@ const looks = {
   google: { fill: "#ffffff", edge: "#747775", ink: "#1f1f1f", tint: null, login: "Google로 계속하기" },
   apple: { fill: "#000000", edge: "#000000", ink: "#ffffff", tint: "#ffffff", login: "Apple로 계속하기" },
 };
+// Apple 지침: 검은 버튼은 밝은 바탕에만, 어두운 바탕에는 흰 버튼을 쓴다.
+const appleOnDark = { ...looks.apple, fill: "#ffffff", edge: "#ffffff", ink: "#000000", tint: "#000000" };
 /** 웹과 같은 순서와 색의 간편 로그인. 개발용 앱은 같은 버튼으로 모의 로그인을 한다. */
 export function SocialLogin({ call, choices, onSession, signup, blocked }: {
   call: Call;
@@ -104,6 +106,7 @@ export function SocialLogin({ call, choices, onSession, signup, blocked }: {
   /** 가입 동의가 빠졌으면 안내를 띄우고 true를 돌려준다. */
   blocked: () => boolean;
 }) {
+  const s = useS(), { c } = useTheme();
   const { active, busy, run, notice } = useOperation();
   const [chosen, choose] = useState<Provider>();
   const live = process.env.EXPO_PUBLIC_AREUN_PROFILE === "production";
@@ -129,10 +132,9 @@ export function SocialLogin({ call, choices, onSession, signup, blocked }: {
   return (
     <View style={s.group}>
       {providers.map((provider) => {
-        const look = looks[provider];
-        const label = signup ? socials[provider] + "로 가입하기" : look.login;
+        const look = c.dark && provider === "apple" ? appleOnDark : looks[provider];
         return (
-          <Pressable key={provider} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: busy }} disabled={busy}
+          <Pressable key={provider} accessibilityRole="button" accessibilityLabel={look.login} accessibilityState={{ disabled: busy }} disabled={busy}
             onPress={() => {
               if (blocked()) return;
               choose(provider);
@@ -140,7 +142,7 @@ export function SocialLogin({ call, choices, onSession, signup, blocked }: {
             }}
             style={({ pressed }) => [s.social, { backgroundColor: look.fill, borderColor: look.edge }, (pressed || (busy && chosen !== provider)) && s.dim]}>
             {busy && chosen === provider ? <ActivityIndicator size="small" color={look.ink} /> : <Icon name={provider} color={look.tint} />}
-            <Text style={[s.socialText, { color: look.ink }]}>{label}</Text>
+            <Text style={[s.socialText, { color: look.ink }]}>{look.login}</Text>
           </Pressable>
         );
       })}
@@ -149,7 +151,8 @@ export function SocialLogin({ call, choices, onSession, signup, blocked }: {
   );
 }
 
-export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: boolean; logout: () => void }) {
+export function Account({ call, email, withdrawal, logout }: { call: Call; email?: string; withdrawal: boolean; logout: () => void }) {
+  const s = useS();
   const { active, busy, run, notice, setNotice } = useOperation();
   const choices = useAuthChoices(call);
   const [rights, setRights] = useState<z.infer<typeof withdrawalInfoV2>>();
@@ -227,11 +230,13 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
           : "본인확인 시험은 기본 독자 계정에서 진행해 주세요.",
       );
     });
-  const [expired, setExpired] = useState(false);
+  // 삭제까지 남은 날(올림). 0이면 철회 기한이 지났다.
+  const [left, setLeft] = useState<number>();
+  const expired = left === 0;
   useEffect(() => {
     if (!rights || !withdrawal) return;
     // 대기 기간 30일은 플랫폼별 타이머 범위를 넘으므로 남은 시간을 주기적으로 다시 비교한다.
-    const check = () => setExpired(Date.parse(rights.deadline) <= Date.now());
+    const check = () => setLeft(Math.max(0, Math.ceil((Date.parse(rights.deadline) - Date.now()) / 86_400_000)));
     check();
     const interval = setInterval(check, 1000);
     return () => clearInterval(interval);
@@ -256,36 +261,51 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
   const testing = process.env.EXPO_PUBLIC_AREUN_PROFILE !== "production" && __DEV__;
   return (
     <View style={s.page}>
-      <Heading>{withdrawal ? "탈퇴 대기 중이에요" : rights ? "계정 탈퇴" : "계정 관리"}</Heading>
+      <View style={s.head}>
+        <Heading>{withdrawal ? "탈퇴 대기 중인 계정이에요" : rights ? "계정 탈퇴" : "계정"}</Heading>
+        {withdrawal && rights && !expired && (
+          <Note>{dateLabel(rights.deadline)}에 계정이 삭제돼요{left ? ` (${left}일 남음)` : ""}. 그 전에 탈퇴를 철회하면 그대로 다시 이용할 수 있어요.</Note>
+        )}
+      </View>
       {!withdrawal && !rights && (
         <>
-          {available.length > 0 && (
-            <Group title="로그인 연결">
-              {available.map((provider, i) => linked.includes(provider)
-                ? <Row key={provider} icon={provider} title={socials[provider]} value="연결됨" last={i === available.length - 1} />
-                : <Row key={provider} icon={provider} title={socials[provider]} value="연결하기" disabled={busy} press={() => void connect(provider)} last={i === available.length - 1} />)}
-            </Group>
-          )}
+          {!!email && <Card title="로그인 정보"><Text style={s.email}>{email}</Text></Card>}
           {(choices?.nice || testing) && (
-            <Group title="본인확인">
-              {choices?.nice && <Row icon="shield" title="제작자 휴대폰 본인확인" disabled={busy} press={() => void run(() => openBrowser({ identity: "creator" }))} last={!testing} />}
-              {testing && <Row icon="shield" title="제작자 본인확인 시험" disabled={busy} press={() => void verify()} last />}
-            </Group>
+            <Card title="본인확인">
+              <View style={s.rows}>
+                {choices?.nice && <Row icon="shield" title="제작자 휴대폰 본인확인" disabled={busy} press={() => void run(() => openBrowser({ identity: "creator" }))} last={!testing} />}
+                {testing && <Row icon="shield" title="제작자 본인확인 시험" disabled={busy} press={() => void verify()} last />}
+              </View>
+            </Card>
           )}
-          <Group title="보안">
-            {choices?.password && <Row icon="devices" title="모든 기기에서 로그아웃" press={() => { setPassword(""); leave(!leaving); }} last={!linked.length && !leaving} />}
-            {leaving && (
-              <Card style={s.inline}>
-                <Field label="비밀번호 확인" secret autoCapitalize="none" maxLength={128} editable={!busy} placeholder="비밀번호" value={password} onChangeText={setPassword} />
-                <Button title="모든 기기에서 로그아웃" busy={busy} disabled={password.length < 8} press={() => void signOutAll()} />
-              </Card>
-            )}
-            {linked.map((provider) => (
-              <Row key={provider} icon="devices" title={socials[provider] + "로 모든 기기 로그아웃"} disabled={busy}
-                press={() => void run(() => openBrowser({ provider, command: { purpose: "revoke_all", reason: "" } }))} />
-            ))}
-            <Row icon="trash" title="계정 탈퇴" hint="탈퇴 전에 남은 크라운과 주문을 확인해요." danger disabled={busy} press={() => { leave(false); void load(); }} last />
-          </Group>
+          {available.length > 0 && (
+            <Card title="간편 로그인 연결">
+              <View style={s.rows}>
+                {available.map((provider, i) => linked.includes(provider)
+                  ? <Row key={provider} icon={provider} title={socials[provider]} value="연결됨" last={i === available.length - 1} />
+                  : <Row key={provider} icon={provider} title={socials[provider]} value="연결하기" disabled={busy} press={() => void connect(provider)} last={i === available.length - 1} />)}
+              </View>
+            </Card>
+          )}
+          {(choices?.password || linked.length > 0) && (
+            <Card title="로그인 기기">
+              {choices?.password && !leaving && <Button kind="line" icon="devices" title="모든 기기에서 로그아웃" press={() => { setPassword(""); leave(true); }} style={s.fit} />}
+              {leaving && (
+                <View style={s.form}>
+                  <Field label="비밀번호 확인" secret autoCapitalize="none" maxLength={128} editable={!busy} placeholder="비밀번호" value={password} onChangeText={setPassword} />
+                  <Button title="모든 기기에서 로그아웃" busy={busy} disabled={password.length < 8} press={() => void signOutAll()} />
+                </View>
+              )}
+              {linked.map((provider) => (
+                <Button key={provider} kind="line" icon="devices" title={socials[provider] + "로 모든 기기 로그아웃"} disabled={busy}
+                  press={() => void run(() => openBrowser({ provider, command: { purpose: "revoke_all", reason: "" } }))} style={s.fit} />
+              ))}
+            </Card>
+          )}
+          <Card title="회원 탈퇴" danger>
+            <Text lineBreakStrategyIOS="hangul-word" style={s.caption}>탈퇴 전에 남은 크라운과 주문을 확인해요.</Text>
+            <Button kind="danger" icon="trash" title="계정 탈퇴" disabled={busy} press={() => { leave(false); void load(); }} style={s.fit} />
+          </Card>
         </>
       )}
       {withdrawal && !rights && <Button kind="line" title="삭제 기한과 철회 방법 보기" busy={busy} press={() => void load()} />}
@@ -334,7 +354,7 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
               {(!choices || choices.password) && (
                 <>
                   <Field label="비밀번호 확인" secret autoCapitalize="none" value={password} onChangeText={setPassword} editable={!busy} maxLength={128} placeholder="비밀번호" />
-                  <Button kind={withdrawal ? "main" : "danger"} title={withdrawal ? "탈퇴 철회" : "탈퇴 신청"} busy={busy} disabled={password.length < 8} press={() => void submit()} />
+                  <Button kind={withdrawal ? "main" : "danger"} title={withdrawal ? "탈퇴 철회하고 계속 이용하기" : "탈퇴 신청"} busy={busy} disabled={password.length < 8} press={() => void submit()} />
                 </>
               )}
               {linked.map((provider) => (
@@ -347,20 +367,27 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
         </>
       )}
       {!!notice && <Note>{notice}</Note>}
-      {withdrawal && <Button kind="line" icon="logout" title="로그아웃" disabled={busy} press={logout} />}
+      {withdrawal && <Button kind="text" title="로그아웃" disabled={busy} press={logout} />}
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  page: { gap: 22 },
+const useS = sheet((c) => ({
+  page: { gap: 16 },
+  head: { gap: 6 },
   group: { gap: 10 },
-  inline: { marginVertical: 10, gap: 14 },
-  terms: { gap: 10, padding: 14, borderRadius: 12, backgroundColor: c.muted },
-  caption: { fontSize: 13, lineHeight: 20, color: c.sub },
-  deadline: { fontSize: 18, fontWeight: "700", color: c.ink },
-  star: { minHeight: 56, paddingVertical: 17, fontSize: 15, color: c.ink, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
-  social: { minHeight: 46, borderWidth: 1, borderRadius: 12, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
-  socialText: { fontSize: 15, fontWeight: "600" },
-  dim: { opacity: 0.55 },
-});
+  // 카드의 마지막 줄 아래에는 카드 안쪽 여백만 남긴다.
+  rows: { marginBottom: -10 },
+  // 웹 카드 속 버튼처럼 글자만큼만 넓다.
+  fit: { alignSelf: "flex-start" },
+  form: { gap: 14 },
+  terms: { gap: 10, padding: 16, borderRadius: 16, backgroundColor: c.muted },
+  caption: { fontSize: 13, lineHeight: 19, color: c.sub },
+  email: { fontSize: 15, lineHeight: 22, fontWeight: "500", color: c.ink },
+  deadline: { fontSize: 19, lineHeight: 25, fontWeight: "700", color: c.ink },
+  star: { minHeight: 56, paddingVertical: 17, fontSize: 15, lineHeight: 22, fontWeight: "600", color: c.ink, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+  social: { minHeight: 48, paddingHorizontal: 20, borderWidth: 1, borderRadius: 999, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  // 검은 Apple 버튼은 어두운 바탕에 묻힌다. 웹 button.tsx의 apple과 같은 테두리를 준다.
+  socialText: { flexShrink: 1, fontSize: 15, fontWeight: "600" },
+  dim: { opacity: 0.5 },
+}));

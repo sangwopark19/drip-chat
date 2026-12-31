@@ -45,6 +45,7 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
       }
       const review = document.createElement("button");
       review.type = "button";
+      review.className = "primary";
       review.textContent = "신고 내용 확인";
       panel.replaceChildren(select, review);
       review.onclick = async () => {
@@ -60,6 +61,7 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
           summary.textContent = "이 이미지 사본과 신고 사유만 전달해요. 대화나 다른 장면은 포함되지 않아요.";
           const confirm = document.createElement("button");
           confirm.type = "button";
+          confirm.className = "primary";
           confirm.textContent = "신고 접수";
           panel.replaceChildren(select, summary, confirm);
           confirm.onclick = async () => {

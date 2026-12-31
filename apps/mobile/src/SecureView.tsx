@@ -1,4 +1,5 @@
 import { AppState, Platform, StyleSheet, Text, View } from "react-native";
+import { sheet, useTheme } from "./theme";
 import { bridgeDocument } from "./policy";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { WebView } from "react-native-webview";
@@ -6,7 +7,7 @@ import { randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { bridgeReceiver } from "@areun/mobile-contracts";
 import { bindViewSession, buildNumber, origin } from "./client";
-import { Button, c } from "./ui";
+import { Button } from "./ui";
 import { ViewSkeleton } from "./ViewSkeleton";
 
 /** 대화 글자 크기. 기기에 두는 읽기 설정이라 로그아웃해도 남는다. */
@@ -16,7 +17,7 @@ export type Shaded = { top: boolean; bottom: boolean };
 const FRESH = 9.5 * 60_000;
 
 export function SecureView({
-  landing, hidden = false, asleep = false, stale, onExplore, onPanel, backAction, shade,
+  landing: seq = 0, hidden = false, asleep = false, stale, onExplore, onPanel, inbox, backAction, shade,
   roomId,
   studio,
   open,
@@ -24,8 +25,8 @@ export function SecureView({
   back,
   error,
 }: {
-  /** 하단 탭이 고른 첫 화면. seq가 바뀌면 열린 화면을 다시 만들지 않고 그 목록으로 돌려보낸다. */
-  landing?: { rank: boolean; seq: number };
+  /** 값이 바뀌면 열린 화면을 다시 만들지 않고 탐색의 첫 목록(홈)으로 돌려보낸다. */
+  landing?: number;
   hidden?: boolean;
   /** 대화방이나 제작이 열린 동안. 서버는 설치마다 한 화면만 인정하므로 이용권을 넘기고 내용만 남긴다. */
   asleep?: boolean;
@@ -33,6 +34,8 @@ export function SecureView({
   stale?: () => void;
   backAction: { current: (() => boolean) | null };
   onExplore?: (detail: boolean, ranking: boolean) => void;
+  /** 탐색 머리의 종 버튼을 눌렀다. */
+  inbox?: () => void;
   /** 화면 안에서 창이나 안쪽 화면이 열리고 닫혔다. */
   onPanel?: (open: boolean) => void;
   /** 웹 화면의 창이 바탕을 어둡게 했을 때. 화면 밖의 위아래 자리도 함께 어둡게 한다. */
@@ -45,6 +48,8 @@ export function SecureView({
   /** 열지 못했을 때. 없으면 그 자리에서 다시 시도하게 한다. */
   error?: () => void;
 }) {
+  const s = useS(), { c } = useTheme();
+  const theme = c.dark ? "dark" : "light";
   const ref = useRef<WebView>(null);
   const [channel] = useState(() => {
     const nonce = randomUUID(),
@@ -57,8 +62,7 @@ export function SecureView({
   const [painted, paint] = useState(false);
   const [failed, setFailed] = useState(false);
   const issued = useRef(0);
-  const { rank = false, seq = 0 } = landing ?? {};
-  const landed = useRef(seq), target = useRef(rank);
+  const landed = useRef(seq);
   const resting = useRef(asleep), begun = useRef(false);
   useImperativeHandle(hidden ? undefined : backAction, () => () => {
       if (closed.current || !(inDetail.current || panel.current)) return false;
@@ -68,6 +72,16 @@ export function SecureView({
   useEffect(() => () => onPanel?.(false), [onPanel]);
   const documentURL = useRef<string | null>(null);
   const uri = origin + "/m/bootstrap";
+  // 문서는 처음 열 때의 벌로 받는다. 값이 바뀌어도 다시 열지 않게 처음 것을 그대로 쥔다.
+  // X-App-Theme은 새 앱만 보낸다. 서버는 이 머리글이 있을 때만 어두운 벌과 새 하단 메뉴 자리를 준다.
+  const [request] = useState(() => ({ uri, headers: { "X-App-Build": String(buildNumber), "X-App-Theme": theme } }));
+  const shown = useRef(theme);
+  // 테마를 바꾸면 열려 있는 문서의 벌만 바꾼다.
+  useEffect(() => {
+    if (shown.current === theme) return;
+    shown.current = theme;
+    if (documentURL.current === uri) ref.current?.postMessage(JSON.stringify({ type: "THEME", theme, nonce: channel.nonce, epoch: channel.epoch }));
+  }, [theme, uri, channel]);
   const issuing = useRef(false);
   useEffect(() => {
     closed.current = false;
@@ -83,7 +97,6 @@ export function SecureView({
   }, [channel]);
 
   useEffect(() => {
-    target.current = rank;
     if (hidden) return;
     if (closed.current || !channel.session.live() || (issued.current && Date.now() - issued.current > FRESH)) {
       stale?.();
@@ -92,8 +105,8 @@ export function SecureView({
     if (!sent.current || landed.current === seq) return;
     landed.current = seq;
     inDetail.current = false;
-    ref.current?.postMessage(JSON.stringify({ type: "LAND", landing: rank ? "rank" : "home", nonce: channel.nonce, epoch: channel.epoch }));
-  }, [hidden, rank, seq, channel, stale]);
+    ref.current?.postMessage(JSON.stringify({ type: "LAND", landing: "home", nonce: channel.nonce, epoch: channel.epoch }));
+  }, [hidden, seq, channel, stale]);
   useEffect(() => {
     if (resting.current === asleep) return;
     resting.current = asleep;
@@ -129,7 +142,7 @@ export function SecureView({
         issued.current = Date.now();
         begun.current = true;
         if (type === "INIT") landed.current = seq;
-        ref.current?.postMessage(JSON.stringify({ type, ...grant, ...envelope, landing: target.current ? "rank" : "home", ...(size && { size }) }));
+        ref.current?.postMessage(JSON.stringify({ type, ...grant, ...envelope, landing: "home", ...(size && { size }) }));
         reveal();
       }
     } catch {
@@ -149,7 +162,7 @@ export function SecureView({
       ref={ref}
       style={s.web}
       containerStyle={s.web}
-      source={{ uri, headers: { "X-App-Build": String(buildNumber) } }}
+      source={request}
       incognito
       sharedCookiesEnabled={false}
       thirdPartyCookiesEnabled={false}
@@ -174,6 +187,9 @@ export function SecureView({
         if (closed.current || nativeEvent.url !== uri || !channel.session.live()) return;
         documentURL.current = uri;
         ref.current?.postMessage(JSON.stringify({ type: "HELLO", epoch: channel.epoch, nonce: channel.nonce }));
+        // 문서를 받는 사이에 테마가 바뀌었을 수 있다.
+        if (shown.current !== request.headers["X-App-Theme"])
+          ref.current?.postMessage(JSON.stringify({ type: "THEME", theme: shown.current, nonce: channel.nonce, epoch: channel.epoch }));
       }}
       onMessage={(event) => {
         const source = bridgeDocument(Platform.OS, origin, documentURL.current, event.nativeEvent.url);
@@ -187,6 +203,8 @@ export function SecureView({
         } else if (msg.type === "EXPLORE" && sent.current && !roomId && !studio) {
           inDetail.current = msg.payload.detail;
           onExplore?.(msg.payload.detail, msg.payload.ranking);
+        } else if (msg.type === "INBOX" && sent.current && !roomId && !studio) {
+          inbox?.();
         } else if (msg.type === "READY" && !sent.current) {
           sent.current = true;
           void authorize("INIT");
@@ -210,11 +228,11 @@ export function SecureView({
   );
 }
 
-const s = StyleSheet.create({
+const useS = sheet((c) => ({
   view: { flex: 1 },
   // 화면 밖에 두어 스크롤 위치와 불러온 표지를 지킨다.
   hidden: { ...StyleSheet.absoluteFill, opacity: 0, zIndex: -1 },
   web: { flex: 1, backgroundColor: c.bg },
   failed: { ...StyleSheet.absoluteFill, justifyContent: "center", gap: 18, paddingHorizontal: 28, backgroundColor: c.bg },
   notice: { fontSize: 15, lineHeight: 22, textAlign: "center", color: c.sub },
-});
+}));
