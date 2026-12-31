@@ -6,6 +6,9 @@ const release = profile === "production";
 const build = release ? process.env.EXPO_PUBLIC_AREUN_BUILD ?? "" : "1";
 if (!/^[1-9]\d{0,8}$/.test(build)) throw Error("build");
 const id = release ? "ai.areun.mobile" : "ai.areun.mobile.dev";
+// 상태 표시줄 글자색을 화면이 정한다(app/_layout.tsx의 statusBarStyle). 앱 전체에 정하는 예전 방식은
+// 기기 모양이 바뀔 때 이전 색이 남아, 어두운 화면에 검은 글자가 됐다.
+const statusBar = { UIViewControllerBasedStatusBarAppearance: true };
 const config: ExpoConfig = {
   name: release ? "아른" : "아른 개발",
   icon: "./assets/icon.png",
@@ -21,8 +24,8 @@ const config: ExpoConfig = {
     ...(release ? {
       associatedDomains: ["applinks:m.areun.ai"],
       entitlements: { "aps-environment": "production" },
-      infoPlist: { CFBundleDevelopmentRegion: "ko", NSPhotoLibraryUsageDescription: "직접 고른 사진을 작품에 추가할 때 사용해요." },
-    } : { infoPlist: { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } }),
+      infoPlist: { ...statusBar, CFBundleDevelopmentRegion: "ko", NSPhotoLibraryUsageDescription: "직접 고른 사진을 작품에 추가할 때 사용해요." },
+    } : { infoPlist: { ...statusBar, NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } }),
   },
   android: {
     package: id,
