@@ -95,6 +95,8 @@ const looks = {
   google: { fill: "#ffffff", edge: "#747775", ink: "#1f1f1f", tint: null, login: "Google로 계속하기" },
   apple: { fill: "#000000", edge: "#000000", ink: "#ffffff", tint: "#ffffff", login: "Apple로 계속하기" },
 };
+// Apple 지침: 검은 버튼은 밝은 바탕에만, 어두운 바탕에는 흰 버튼을 쓴다.
+const appleOnDark = { ...looks.apple, fill: "#ffffff", edge: "#ffffff", ink: "#000000", tint: "#000000" };
 /** 웹과 같은 순서와 색의 간편 로그인. 개발용 앱은 같은 버튼으로 모의 로그인을 한다. */
 export function SocialLogin({ call, choices, onSession, signup, blocked }: {
   call: Call;
@@ -130,7 +132,7 @@ export function SocialLogin({ call, choices, onSession, signup, blocked }: {
   return (
     <View style={s.group}>
       {providers.map((provider) => {
-        const look = looks[provider];
+        const look = c.dark && provider === "apple" ? appleOnDark : looks[provider];
         return (
           <Pressable key={provider} accessibilityRole="button" accessibilityLabel={look.login} accessibilityState={{ disabled: busy }} disabled={busy}
             onPress={() => {
@@ -138,7 +140,7 @@ export function SocialLogin({ call, choices, onSession, signup, blocked }: {
               choose(provider);
               void run(() => (live ? openBrowser({ provider, signup }) : simulate(provider)));
             }}
-            style={({ pressed }) => [s.social, { backgroundColor: look.fill, borderColor: look.edge }, c.dark && provider === "apple" && s.appleEdge, (pressed || (busy && chosen !== provider)) && s.dim]}>
+            style={({ pressed }) => [s.social, { backgroundColor: look.fill, borderColor: look.edge }, (pressed || (busy && chosen !== provider)) && s.dim]}>
             {busy && chosen === provider ? <ActivityIndicator size="small" color={look.ink} /> : <Icon name={provider} color={look.tint} />}
             <Text style={[s.socialText, { color: look.ink }]}>{look.login}</Text>
           </Pressable>
@@ -386,7 +388,6 @@ const useS = sheet((c) => ({
   star: { minHeight: 56, paddingVertical: 17, fontSize: 15, lineHeight: 22, fontWeight: "600", color: c.ink, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
   social: { minHeight: 48, paddingHorizontal: 20, borderWidth: 1, borderRadius: 999, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
   // 검은 Apple 버튼은 어두운 바탕에 묻힌다. 웹 button.tsx의 apple과 같은 테두리를 준다.
-  appleEdge: { borderColor: "rgba(255,255,255,0.3)" },
   socialText: { flexShrink: 1, fontSize: 15, fontWeight: "600" },
   dim: { opacity: 0.5 },
 }));

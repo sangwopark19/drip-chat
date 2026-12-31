@@ -3,11 +3,9 @@ import {
   AccessibilityInfo, ActivityIndicator, Alert, Animated, Image, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextInputProps, type ViewStyle,
 } from "react-native";
-import { palettes, sheet, useTheme } from "./theme";
+import { sheet, useTheme } from "./theme";
 
 export { sheet, themeNames, themes, useTheme, type Palette, type ThemeChoice } from "./theme";
-/** @deprecated 아직 옮기지 않은 화면용. 테마를 따르지 않는다. `useTheme().c`와 `sheet`를 쓴다. */
-export const c = palettes.dark;
 const android = Platform.OS === "android";
 /** 보이는 높이가 44인 누름 자리에 안드로이드만 2씩 더해 48dp를 맞춘다. */
 const reach = android ? 2 : 0;
