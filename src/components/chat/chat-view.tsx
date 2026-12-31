@@ -54,6 +54,7 @@ import { chatOutputSettings } from "@/lib/model-output";
 import { takePickedReply } from "@/lib/chat/picked-reply";
 import { currentStatusWindow, keepStatusWindow } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
+import { readerLabel } from "@/lib/reader-word";
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, SceneImageConfirm } from "./chat-dialogs";
@@ -862,6 +863,8 @@ export function ChatView(props: ChatViewProps) {
 
   // 모델이 답변·상태창 값에 그대로 쓴 {{user}}·{{char}}는 화면에서 이름으로 바꾼다 (저장된 답변은 그대로).
   const names = useMemo(() => ({ user: props.persona.name, char: character.name }), [props.persona.name, character.name]);
+  // 내 말의 이름표는 이야기 속 호칭('당신')과 다르다.
+  const userLabel = readerLabel(props.persona);
   // 고정 상태창: 지금 보이는 답변들의 원문에서 값을 읽는다. 후보 바꾸기·다시 생성·분기·수정을 그대로 따라가고,
   // 스트리밍 중에는 태그의 값이 하나씩 닫히는 대로 바뀐다. 답변이 빼먹은 항목은 앞 답변(없으면 시작 값)을 이어 보여 준다.
   const statusWindow = hideContent ? null : character.statusWindow;
@@ -1391,7 +1394,6 @@ export function ChatView(props: ChatViewProps) {
 
   const saveText = () => {
     if (!messages.length) return void toast.message("아직 저장할 대화가 없어요");
-    const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
     if (props.opening.situation) lines.push(`[시작 상황]\n${transcriptOf(props.opening.situation, "지문")}`, "");
     if (props.opening.firstMessage) lines.push(transcriptOf(props.opening.firstMessage, props.opening.speaker?.name ?? character.name), "");
@@ -1402,7 +1404,7 @@ export function ChatView(props: ChatViewProps) {
         continue;
       }
       lines.push(
-        m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, "AI"),
+        m.role === "user" ? `${userLabel}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, "AI"),
         "",
       );
     }
@@ -1641,7 +1643,7 @@ export function ChatView(props: ChatViewProps) {
                     role={m.role === "user" ? "user" : "assistant"}
                     text={text}
                     characterName={character.name}
-                    userName={props.persona.name}
+                    userName={userLabel}
                     avatarUrl={avatar}
                     avatarFace={avatarFace}
                     images={showImages ? character.images : EMPTY}

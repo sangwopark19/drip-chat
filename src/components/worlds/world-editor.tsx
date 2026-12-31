@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { AlertCircle, Clock, Loader2, RotateCw, Trash2 } from "lucide-react";
@@ -9,8 +9,10 @@ import { deleteMyWorld, getWorldDetail, retryWorldReview, saveMyWorld } from "@/
 import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InfoBox, InputBox } from "@/components/character-editor/field";
 import { KeywordTab } from "@/components/character-editor/keyword-tab";
+import { LeaveDialog } from "@/components/character-editor/leave-dialog";
 import type { DraftUpdate } from "@/components/character-editor/types";
 import { PageStyle } from "@/components/layout/page-style";
+import { useLeaveGuard } from "@/components/layout/use-leave-guard";
 import { workStatus } from "@/components/my-characters/options";
 import { WorkStatusLabel } from "@/components/my-characters/work-status";
 import { Button } from "@/components/ui/button";
@@ -65,10 +67,11 @@ export function WorldEditor({
 }: {
   /** 고칠 세계관. 없으면 새로 만든다 */
   world: WorldDetail | null;
-  onSaved?: (world: WorldDetail, created: boolean) => void;
+  /** leaving: 저장하고 다른 화면으로 나가는 중이다 */
+  onSaved?: (world: WorldDetail, created: boolean, leaving: boolean) => void;
   onDeleted?: (id: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
-  /** 대화상자 안: 연결한 작품을 새 탭으로 열고, 저장 줄을 바닥에 고정하지 않는다 */
+  /** 대화상자 안: 연결한 작품을 새 탭으로 열고, 저장 줄을 바닥에 고정하지 않는다. 나갈 때 묻는 일은 대화상자가 맡는다 */
   compact?: boolean;
 }) {
   const [saved, setSaved] = useState(world);
@@ -77,6 +80,7 @@ export function WorldEditor({
   const [attempted, setAttempted] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [saving, startSaving] = useTransition();
   const [deleting, startDeleting] = useTransition();
   const [retrying, startRetrying] = useTransition();
@@ -101,6 +105,7 @@ export function WorldEditor({
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
+  const guard = useLeaveGuard(dirty && !compact && !deleted);
 
   const loreDraft = useMemo(() => ({ ...LORE_BASE, keywordBooks: form.keywordBooks }), [form.keywordBooks]);
   const updateLore = useCallback((update: DraftUpdate) => {
@@ -126,10 +131,12 @@ export function WorldEditor({
   const messages = [...new Set(problems.filter((p) => p.tab !== "keyword").map((p) => p.message))];
   const loreProblems = problems.filter((p) => p.tab === "keyword");
 
-  function submit() {
+  /** leave: 저장한 뒤 할 이동. 저장하지 못하면 확인창을 닫고 머문다 */
+  function submit(leave?: () => void) {
     setAttempted(true);
     const checked = checkWorldInput(form);
     if (!checked.ok) {
+      guard.stay();
       setProblems(checked.problems);
       toast.error(checked.message);
       return;
@@ -141,6 +148,7 @@ export function WorldEditor({
     const submitted = form;
     startSaving(async () => {
       const result = await settle(saveMyWorld(submitted, saved?.id));
+      if (!result?.ok) guard.stay();
       if (!result) {
         setSaveFailed(true);
         toast.error("저장하지 못했어요. 쓰던 글은 그대로 있어요. 연결을 확인하고 다시 시도해 주세요.", { id: SAVE_FAILED_TOAST });
@@ -164,8 +172,18 @@ export function WorldEditor({
             ? "세계관을 저장했어요. 심사를 통과하면 연결한 작품의 대화에 반영돼요"
             : "세계관을 저장했어요",
       );
-      onSaved?.(next, created);
+      onSaved?.(next, created, Boolean(leave));
+      leave?.();
     });
+  }
+
+  /** 고친 것을 버리고 나간다. Next가 떠난 화면을 잠시 남겨 두므로(Activity) 되돌려 놓아야 다시 들어왔을 때 버린 글이 보이지 않는다 */
+  function discard() {
+    setForm(formOf(saved));
+    setSaveFailed(false);
+    setProblems([]);
+    setAttempted(false);
+    guard.leave();
   }
 
   /** 하루 한도·판정 실패로 심사 대기에 남았거나 심사가 늦어지는 세계관을 다시 심사한다 */
@@ -201,6 +219,7 @@ export function WorldEditor({
       if (!result.ok) return void toast.error(result.error);
       const { unlinked } = result.data;
       toast.success(unlinked > 0 ? `세계관을 삭제했어요. 작품 ${unlinked}개의 연결이 풀렸어요` : "세계관을 삭제했어요");
+      setDeleted(true);
       onDirtyChange?.(false);
       onDeleted?.(id);
     });
@@ -286,12 +305,22 @@ export function WorldEditor({
         ? "border-t pt-4"
         : "sticky bottom-[calc(var(--bottom-nav)+0.25rem)] z-20 -mb-15 rounded-full border bg-popover p-1.5 pl-5 shadow-[0_10px_30px_rgb(0_0_0/0.18)] lg:bottom-4 lg:-mb-12 dark:shadow-[0_10px_30px_rgb(0_0_0/0.45)]")}>
         <span role="status" className={cn("min-w-0 text-sub", failed ? "text-destructive" : "text-muted-foreground")}>{saving ? "저장 중" : failed ? "저장하지 못했어요" : dirty ? "저장 전" : saved && !compact ? "저장됨" : ""}</span>
-        <Button type="button" size="lg" onClick={submit} disabled={busy || (Boolean(saved) && !dirty)} className="min-w-24">
+        <Button type="button" size="lg" onClick={() => submit()} disabled={busy || (Boolean(saved) && !dirty)} className="min-w-24">
           {saving && <Loader2 className="animate-spin" />}
           {failed ? "다시 시도" : saved ? "저장" : "세계관 만들기"}
         </Button>
       </div>
 
+      <LeaveDialog
+        open={guard.asking}
+        onOpenChange={guard.stay}
+        mode={world ? "edit" : "new"}
+        title={world ? "세계관 수정 나가기" : "세계관 만들기 나가기"}
+        description="저장하지 않은 변경이 있어요."
+        saving={saving}
+        onSaveAndLeave={() => submit(guard.leave)}
+        onLeave={discard}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
@@ -412,14 +441,25 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
 /** 내 세계관 화면(/my/worlds/new · /my/worlds/[id])의 편집기. 만들면 그 세계관 주소로, 지우면 목록으로 옮긴다 */
 export function WorldEditorScreen({ world }: { world: WorldDetail | null }) {
   const router = useRouter();
+  // Next가 떠난 화면을 잠시 남겨 두므로(Activity), 만들고 나간 뒤에는 비워 「세계관 만들기」를 다시 열 때 앞서 만든 세계관이 보이지 않게 한다.
+  const [round, setRound] = useState(0);
+  const made = useRef(false);
+  useLayoutEffect(() => () => {
+    if (!made.current) return;
+    made.current = false;
+    setRound((n) => n + 1);
+  }, []);
   return (
     <>
       {/* 저장 알림이 바닥에 붙은 저장 줄을 가리지 않게 올린다 (app/layout.tsx의 TOAST_OFFSET) */}
       <PageStyle css=":root { --toast-lift: 4rem; }" />
       <WorldEditor
+        key={round}
         world={world}
-        onSaved={(next, created) => {
-          if (created) router.replace(`/my/worlds/${next.id}`);
+        onSaved={(next, created, leaving) => {
+          if (!created) return;
+          made.current = true;
+          if (!leaving) router.replace(`/my/worlds/${next.id}`);
         }}
         onDeleted={() => router.replace("/my/worlds")}
       />

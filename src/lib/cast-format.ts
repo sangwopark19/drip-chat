@@ -1,5 +1,6 @@
 import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
 import { castFaceImage } from "@/lib/cast-assets";
+import { READER_WORD } from "@/lib/reader-word";
 
 /*
  * 인물 카드가 답변 글에 남기는 두 가지 표시 (서버·클라이언트 공용, 순수 함수).
@@ -131,7 +132,8 @@ const FENCE_RE = /^\s*(```|~~~)/;
  */
 export type SpeakerRoster = readonly { name: string; aliases?: readonly string[] }[];
 
-const PLAYER_NAMES = ["이용자", "사용자", "유저", "user"];
+/** 이용자를 가리키는 고정 이름. 이름 없는 독자를 부르는 '당신'도 인물 이름표로 보이지 않게 넣는다 */
+const PLAYER_NAMES = ["이용자", "사용자", "유저", "user", READER_WORD];
 
 export function isPlayerSpeaker(speaker: string, userName?: string) {
   const key = castKey(speaker);

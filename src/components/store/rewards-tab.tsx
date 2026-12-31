@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { CalendarCheck, ChevronDown, ChevronRight, Disc3, Ticket, UserPlus } from "lucide-react";
+import { CalendarCheck, Disc3, Ticket, UserPlus } from "lucide-react";
 import { authErrorMessage } from "@/components/auth/auth-error";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
@@ -9,7 +9,6 @@ import { couponRedemptions } from "@/db/schema";
 import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD } from "@/lib/config";
 import { compactNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { hasBetaCreatorGrant } from "@/lib/beta-creator-crowns";
 import { christmasGift, GIFT_CODE, pendingChargeGift } from "@/lib/coupon-gifts";
 import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/wallet";
 import { CheckinCard } from "./checkin-card";
@@ -37,12 +36,11 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
   coupon?: string;
   verification?: CouponVerification;
 }) {
-  const [checkin, spin, referral, cookieStore, betaGranted, gift, registered, christmas] = await Promise.all([
+  const [checkin, spin, referral, cookieStore, gift, registered, christmas] = await Promise.all([
     getCheckinStatus(userId),
     getSpinStatus(userId),
     getReferralInfo(userId),
     cookies(),
-    hasBetaCreatorGrant(userId),
     pendingChargeGift(userId),
     coupon ? registration(userId, coupon) : null,
     christmasGift(userId, !!verifyEmail),
@@ -156,21 +154,6 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
           pendingCode={pendingCode}
         />
       </StoreSection>
-
-      {/* 클로즈베타 제작자 지원금 수령으로 가는 길. 읽는 사람에게는 필요 없는 말이라 맨 아래에 접어 둔다.
-          이미 받은 계정에는 보이지 않는다(선정 여부는 회원 화면에 드러내지 않는다). */}
-      {!betaGranted && (
-        <details className="group rounded-card border bg-card">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-body font-semibold [&::-webkit-details-marker]:hidden">
-            제작자 보상
-            <ChevronDown aria-hidden className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
-          </summary>
-          <Link href="/beta/creator" className="flex min-h-12 items-center gap-2 border-t border-border/60 px-4 text-body">
-            <span className="min-w-0 flex-1">클로즈베타 제작자 30,000크라운 받기</span>
-            <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          </Link>
-        </details>
-      )}
     </div>
   );
 }

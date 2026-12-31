@@ -6,6 +6,8 @@ import { z } from "zod";
 import { messageChecks, roomClassifications, roomPositions, workVersions } from "@/db/mobile-access";
 import { characters, chatGenerations, chatRooms, messages, personas, type CastMember, type CharacterChatSettings, type CharacterImage, type StartingScenario } from "@/db/schema";
 import { roomLine } from "@/lib/chat-list";
+import { storyStart } from "@/lib/chat/story-start";
+import { roomReaderWord } from "@/lib/reader-word";
 import { appText } from "@/lib/mobile/reader-text";
 import { queueRoomFiles } from "@/lib/storage-cleanup";
 import { templateShowsImages } from "@/lib/system-template";
@@ -210,6 +212,8 @@ async function roomPreviews(db: Executor, ids: string[]) {
       roomId: chatRooms.id,
       at: chatRooms.lastMessageAt,
       sceneKey: roomClassifications.scenarioKey,
+      alias: roomClassifications.alias,
+      ...storyStart,
       title: sql<string>`${workVersions.source}->>'name'`,
       scenes: sql<StartingScenario[] | null>`${workVersions.source}->'scenarios'`,
       cast: sql<CastMember[] | null>`${workVersions.source}->'cast'`,
@@ -222,7 +226,7 @@ async function roomPreviews(db: Executor, ids: string[]) {
     .leftJoinLateral(last, sql`true`)
     .where(inArray(chatRooms.id, ids));
   return new Map(rows.map((row) => {
-    const names = { user: "나", char: row.title };
+    const names = { user: row.alias ?? roomReaderWord(row), char: row.title };
     const scene = approvedOpening(selectedScene(row.scenes, row.sceneKey), row.title, names.user, row.cast ?? [])?.title;
     const line = row.content
       ? roomLine(projectedText(row.role ?? "", row.content), row.role, { cast: row.cast, characterName: row.title, statusWindow: true, names })
@@ -255,18 +259,19 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
       text: sql<string | null>`case when ${roomClassifications.memoryPolicy} = ${MOBILE_POLICY}
         and ${roomClassifications.memoryDigest} = ${textDigest(chatRooms.memoryBook)} then ${chatRooms.memoryBook} end`,
       settings: sql<CharacterChatSettings | undefined>`${workVersions.source}->'chatSettings'`,
-      // 방 조회에서만 읽는다. 웹과 같은 우선순위로 본인 페르소나 이름, 기본 이름, 방 호칭만 선택한다.
+      // 방 조회에서만 읽는다. 웹과 같은 우선순위로 본인 페르소나 이름, 기본 이름, 방 호칭만 선택하고, 없으면 독자를 부르는 말을 쓴다.
       scenes: sql<StartingScenario[]>`${workVersions.source}->'scenarios'`,
       cast: installId ? sql<CastMember[]>`${workVersions.source}->'cast'` : sql<null>`null`,
       images: installId ? sql<CharacterImage[]>`${workVersions.source}->'images'` : sql<null>`null`,
       imagesEnabled: chatRooms.imagesEnabled,
       template: sql<string>`${workVersions.source}->>'systemTemplate'`,
       sceneKey: roomClassifications.scenarioKey,
-      userName: installId ? sql<string>`coalesce((
+      ...storyStart,
+      userName: installId ? sql<string | null>`coalesce((
         select ${personas.name} from ${personas}
         where ${personas.userId} = ${chatRooms.userId} and (${personas.id} = ${chatRooms.personaId} or ${personas.isDefault})
         order by (${personas.id} = ${chatRooms.personaId}) desc limit 1
-      ), ${roomClassifications.alias}, '나')` : sql<string>`'나'`,
+      ), ${roomClassifications.alias})` : sql<null>`null`,
     })
     .from(chatRooms)
     .innerJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id))
@@ -281,7 +286,7 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
   }
   const scene = book && selectedScene(book.scenes, book.sceneKey);
   const statusWindow = mobileStatus(book?.settings, allowed, regenerateId, scene);
-  const opening = installId && book && approvedOpening(scene, result.title, book.userName, book.cast ?? []);
+  const opening = installId && book && approvedOpening(scene, result.title, book.userName ?? roomReaderWord(book), book.cast ?? []);
   const commands = publicCommands(mobileCommands(book?.settings)).map((item, i) => ({ ...item, id: "command" + i }));
   const pictures = installId && book && approvedIllustrations(
     book.imagesEnabled && templateShowsImages(book.template) ? await attachArt(db, before.versionId, before.creatorId, book.images ?? []) : [], book.cast ?? [],

@@ -6,6 +6,7 @@ import type { Database } from "@/db";
 import { roomClassifications, sceneIntents, workVersions } from "@/db/mobile-access";
 import { characters, chatRooms, personas, user } from "@/db/schema";
 import type { Executor } from "@/lib/points";
+import { READER_WORD } from "@/lib/reader-word";
 import { authorizeRoom } from "./rooms";
 import { digest, eligibleWork, plainText, readWork } from "./works";
 
@@ -112,7 +113,7 @@ async function beginRoom(db: Database, userId: string, install: string, input: z
         roomId: room.roomId,
         adultSeen: false,
         scenarioKey: ticket.key,
-        alias: input.personaId ? null : (input.alias ?? "나"),
+        alias: input.personaId ? null : (input.alias ?? READER_WORD),
       });
     await tx
       .update(sceneIntents)
