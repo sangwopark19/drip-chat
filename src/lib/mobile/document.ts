@@ -1,14 +1,22 @@
-/** 전용 앱 문서와 배포 전 브라우저 검사가 같은 CSP, 스크립트와 테마를 사용한다. */
-export function webViewDocument(build: string) {
+/**
+ * 전용 앱 문서와 배포 전 브라우저 검사가 같은 CSP, 스크립트와 테마를 사용한다.
+ *
+ * theme은 앱이 X-App-Theme으로 알려 준 벌이다. 이 머리글은 화면 테마를 고를 수 있는 앱(네이티브 틀 2세대)만 보낸다.
+ * 그 앱에는 고른 벌의 클래스와 data-shell="2"를 준다. 떠 있는 하단 메뉴에 가리지 않게 목록 끝을 비우는 --app-nav도 이때만 생긴다.
+ * 머리글이 없는 이전 빌드는 네이티브 틀이 밝고 상태 표시줄 글자가 어두워서, 지금처럼 클래스 없는 밝은 벌만 받는다.
+ */
+export function webViewDocument(build: string, theme?: string | null) {
   if (!/^[1-9]\d{0,8}$/.test(build)) return new Response(null, { status: 404 });
   const nonce = crypto.randomUUID();
+  const shell = theme === "dark" || theme === "light" ? ` data-shell="2" class="${theme}"` : "";
   return new Response(
-    `<!doctype html><html lang="ko" data-build="${build}"><head><meta charset="UTF-8">
+    `<!doctype html><html lang="ko" data-build="${build}"${shell}><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>아른</title><link rel="icon" href="/icons/app-192.png">
 <link rel="stylesheet" nonce="${nonce}" href="/m/shared.css">
 <style nonce="${nonce}">
-:root { --font-hahmlet: "Hahmlet Variable"; }
+:root { --font-hahmlet: "Hahmlet Variable"; --app-nav:0px }
+[data-shell="2"] { --app-nav:86px }
 main:not([data-surface]) { padding:0 20px 24px }
 .boot {display:grid;place-items:center;min-height:70dvh}
 .boot i {width:26px;height:26px;border-radius:50%;border:2.5px solid var(--border);border-top-color:var(--primary);animation:boot .8s linear infinite}

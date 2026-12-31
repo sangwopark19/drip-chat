@@ -583,6 +583,14 @@
       return;
     }
     if (!channel || channel.nonce !== data.nonce || channel.epoch !== data.epoch) return;
+    // 앱에서 화면 테마를 바꾸면 열려 있는 문서도 바로 따라간다. 테마를 고를 수 있는 앱의 문서(data-shell)만 받는다.
+    if (data.type === "THEME") {
+      const page = document.documentElement;
+      if (!page.dataset.shell || !["dark", "light"].includes(data.theme)) return;
+      page.classList.toggle("dark", data.theme === "dark");
+      page.classList.toggle("light", data.theme === "light");
+      return;
+    }
     if (data.type === "BACK" && active) return stepBack?.();
     if (data.type === "LAND" && active) return landExplore?.(data.landing === "rank");
     if (data.type === "PAUSE") {

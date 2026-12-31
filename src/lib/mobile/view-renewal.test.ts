@@ -44,7 +44,14 @@ function harness() {
   };
   window.top = window;
   const root = { replaceChildren: (element: unknown) => { content = element; }, removeAttribute() {}, getAttribute: () => null };
+  // 앱 문서의 <html>. 테마를 고를 수 있는 앱에만 data-shell이 붙는다.
+  const classes = new Set<string>();
+  const page = {
+    dataset: {} as Record<string, string>,
+    classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name); } },
+  };
   const document = {
+    documentElement: page,
     body: {}, querySelector: (query: string) => (query === "dialog[open]" ? dialog : query.startsWith(":is(") ? null : root), querySelectorAll: () => [], getElementById: () => ({}),
     addEventListener: listeners, createElement: () => ({ append() {} }),
   };
@@ -76,6 +83,8 @@ function harness() {
       mutated();
     },
     answer(fn: typeof answer) { answer = fn; },
+    shell() { page.dataset.shell = "2"; },
+    themes: () => [...classes],
     hidden() { return content !== form; },
     count() { return count; },
     request: (path: string, body?: unknown) => api(path, body),
@@ -478,6 +487,31 @@ test("앱의 기본 모델이 무료 답변 모델이면 고르지 않아도 무
     await view.send("또 안녕");
     assert.equal("freeReply" in turns[1], false);
   }
+});
+
+test("앱 문서는 앱이 알려 준 벌만 클래스로 받고, 알리지 않는 이전 빌드에는 지금처럼 밝은 벌을 준다", async () => {
+  const html = (theme?: string | null) => webViewDocument("9", theme).text();
+  assert.match(await html("dark"), /<html lang="ko" data-build="9" data-shell="2" class="dark"><head>/);
+  assert.match(await html("light"), /<html lang="ko" data-build="9" data-shell="2" class="light"><head>/);
+  for (const none of [undefined, null, "", "system", 'dark" onload="x'])
+    assert.match(await html(none), /<html lang="ko" data-build="9"><head>/);
+});
+
+test("앱에서 화면 테마를 바꾸면 열린 문서가 다시 열리지 않고 벌만 바뀐다", async () => {
+  const view = harness();
+  await view.start();
+  await view.message("THEME", { theme: "dark" });
+  assert.deepEqual(view.themes(), [], "테마를 모르는 이전 빌드의 문서는 바꾸지 않는다");
+  view.shell();
+  await view.message("THEME", { theme: "sepia" });
+  await view.message("THEME", { theme: "dark", nonce: "wrong-nonce" });
+  assert.deepEqual(view.themes(), []);
+  await view.message("THEME", { theme: "dark" });
+  assert.deepEqual(view.themes(), ["dark"]);
+  await view.message("THEME", { theme: "light" });
+  assert.deepEqual(view.themes(), ["light"]);
+  assert.deepEqual(view.posted, ["READY", "PAINTED"]);
+  assert.equal(view.count(), 1);
 });
 
 test("앱 화면이 불러오는 파일은 모두 앱 호스트에서 열린다", async () => {
