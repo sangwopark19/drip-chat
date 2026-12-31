@@ -142,7 +142,8 @@ export async function POST(req: Request) {
     if (step.stage === last.stage && now - last.at < STEP_EVERY) return;
     last = { stage: step.stage, at: now };
     send(step);
-  }).then(result => {
+  // 예약을 풀지 못해 던졌더라도 결과 줄 없이 열어 두지 않는다. 화면은 다시 보내기를 보여 주고, 풀리지 않은 예약은 90초 뒤에 풀린다.
+  }).catch((): GuestResult => outcome(FAILED, 503, "provider")).then(result => {
     send(result);
     if (open) try { controller.close(); } catch {}
   });
