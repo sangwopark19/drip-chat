@@ -1,6 +1,10 @@
 import { startAdPixels } from "@/lib/ads/pixels";
 import { startTracker } from "@/lib/analytics/tracker";
+import { startBackGuard } from "@/lib/back-guard";
 import { startWebApp } from "@/lib/web-app";
+
+// 저장하지 않은 글이 있을 때 뒤로 가기를 멈추는 자리. 라우터와 아래 수집기보다 먼저 등록해야 멈춘 이동을 둘 다 모른다.
+startBackGuard();
 
 // 방문 분석 수집기. 실패해도 앱 동작에는 영향을 주지 않는다.
 try {
