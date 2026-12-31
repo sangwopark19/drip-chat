@@ -6,6 +6,7 @@ import {
   AppState,
   BackHandler,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   type NativeScrollEvent,
@@ -433,6 +434,12 @@ export default function Home() {
   // eslint-disable-next-line react-hooks/refs -- trail은 화면을 바꾸는 호출과 늘 함께 바뀐다.
   const parent = status !== "member" ? "탐색" : trail.current.at(-1) ?? (screen === "준비" ? "탐색" : "마이");
   useToastLift(insets.bottom + (floating ? NAV_GAP + NAV + 12 : 24));
+  // 로그인·가입에서는 키보드가 뜨면 끝까지 내린다. 입력칸만 보이고 바로 아래 버튼이 키보드에 가리는 일을 막는다.
+  useEffect(() => {
+    if (screen !== "로그인") return;
+    const shown = Keyboard.addListener("keyboardDidShow", () => page.current?.scrollToEnd({ animated: true }));
+    return () => shown.remove();
+  }, [screen]);
   if (covered)
     return (
       <View collapsable={false} testID="areun-screen-covered" style={s.cover}>
