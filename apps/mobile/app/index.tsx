@@ -556,7 +556,7 @@ export default function Home() {
               {screen === "차단 관리" && <Blocks call={call} />}
               {/* 인증 완료 직후 서버에서 구매 자격을 다시 읽고 이전 구매 선택은 이어받지 않는다. */}
               {screen === "지갑" && <Wallet key={age?.rev} first={ledger ? "내역" : "충전"} call={call} />}
-              {screen === "계정" && <Account call={call} withdrawal={status === "withdrawal"} logout={signOut} />}
+              {screen === "계정" && <Account call={call} email={age?.email} withdrawal={status === "withdrawal"} logout={signOut} />}
             </Page>
           )}
         </KeyboardAvoidingView>
