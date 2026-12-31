@@ -105,7 +105,7 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
           <Sparkles className="size-6" />
         </span>
         <div className="flex flex-col gap-1">
-          <p className="font-serif text-base font-bold tracking-tight">{tab === "all" ? "아직 만든 작품이 없어요" : "이 분류에 해당하는 작품이 없어요"}</p>
+          <p className="text-base font-bold tracking-tight">{tab === "all" ? "아직 만든 작품이 없어요" : "이 분류에 해당하는 작품이 없어요"}</p>
           <p className="text-sm text-muted-foreground">상상 속 인물을 직접 만들고 다른 사람과 함께 대화해 보세요.</p>
         </div>
       </div>
@@ -171,7 +171,7 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
           {status.map((s, i) => (
             <Fragment key={s.label}>
               {i > 0 && (
-                <span aria-hidden className="text-muted-foreground/50">
+                <span aria-hidden className="text-subtle">
                   ·
                 </span>
               )}
@@ -198,13 +198,13 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
 
       {/* 버튼 칸 폭을 고정해 줄마다 수정·통계·더보기 자리가 같게 한다 (임시 저장은 통계가 없다) */}
       <div className="col-start-2 mt-2.5 flex items-center gap-1.5 sm:col-start-auto sm:mt-0 sm:w-[10.75rem]">
-        <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
+        <Button asChild variant="outline" size="sm" className="h-10">
           <Link href={`/character/${c.id}/edit`} prefetch={false}>
             <Pencil /> 수정
           </Link>
         </Button>
         {!draft && (
-          <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
+          <Button asChild variant="outline" size="sm" className="h-10">
             <Link href={`/my/characters/${c.id}/stats`} prefetch={false}>
               <BarChart3 /> 통계
             </Link>

@@ -148,11 +148,11 @@ export function DonateDialog({
 
         <DialogFooter className="flex-col gap-2 sm:flex-col">
           {short ? (
-            <Button asChild size="lg" className="bg-brand w-full text-white">
+            <Button asChild size="lg" className="w-full">
               <Link href="/store" onNavigate={rememberStoreReturn}>충전하기</Link>
             </Button>
           ) : (
-            <Button size="lg" className="bg-brand w-full text-white" disabled={pending || !valid || paid === null} onClick={submit}>
+            <Button size="lg" className="w-full" disabled={pending || !valid || paid === null} onClick={submit}>
               {pending && <Loader2 className="animate-spin" />}
               {valid ? `${value.toLocaleString()}${POINT_NAME} 후원하기` : "후원하기"}
             </Button>

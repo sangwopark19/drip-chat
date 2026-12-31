@@ -266,7 +266,7 @@ export function WorldEditor({
           type="button"
           onClick={submit}
           disabled={busy || (Boolean(saved) && !dirty)}
-          className="h-11 min-w-24 rounded-xl px-4 font-semibold"
+          className="h-11 min-w-24 px-4 font-semibold"
         >
           {saving && <Loader2 className="animate-spin" />}
           {saved ? "저장" : "세계관 만들기"}
@@ -401,7 +401,7 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
 }
 
 function Badge({ className, children }: { className: string; children: string }) {
-  return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", className)}>{children}</span>;
+  return <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", className)}>{children}</span>;
 }
 
 /** 내 세계관 화면(/my/worlds/new · /my/worlds/[id])의 편집기. 만들면 그 세계관 주소로, 지우면 목록으로 옮긴다 */

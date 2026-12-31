@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { getStoreRoomQuote, registerRoomGift } from "@/lib/actions/room-wallet";
 import { POINT_NAME } from "@/lib/config";
 import { trackEvent } from "@/lib/analytics/track";
@@ -82,16 +84,17 @@ export function RoomStore({ userId, children }: { userId: string; children: Reac
   });
   return (
     <Context.Provider value={!active ? "loading" : visit && quote ? { visit, quote, updating: pending, register, refresh } : null}>
+      {/* 돌아가는 길만 맨 위에 더하고, 그 아래는 일반 상점과 같은 순서로 둔다. 확인하는 동안에도 같은 높이를 잡아 상품이 밀리지 않게 한다. */}
       {visit && quote ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl bg-muted px-3 text-sm">
-          <button type="button" className="min-h-11 font-semibold text-primary" onClick={() => {
+        <div className="-mt-1 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
+          <Button type="button" size="lg" variant="secondary" className="px-4" onClick={() => {
             if (!storeVisit.available(visit, userId)) return refresh();
             trackEvent("store_room_back", { test: quote.offer.test });
             router.push("/chat/" + visit.roomId);
-          }}>← 원래 대화방으로</button>
-          <Link href="/store" onNavigate={() => storeVisit.end(visit)} className="inline-flex min-h-11 items-center text-xs underline">일반 상점으로 보기</Link>
+          }}><ArrowLeft aria-hidden />원래 대화방으로</Button>
+          <Link href="/store" onNavigate={() => storeVisit.end(visit)} className="inline-flex min-h-11 items-center text-sub text-muted-foreground underline underline-offset-4">일반 상점으로 보기</Link>
         </div>
-      ) : <p className="text-sm text-muted-foreground" role="status">
+      ) : <p className="-mt-1 flex min-h-11 items-center text-sub text-muted-foreground" role="status">
         {active ? "대화방을 연결할 수 없어 일반 상점을 표시해요." : "대화방과 현재 잔액을 확인하고 있어요."}
       </p>}
       {children}
@@ -102,7 +105,7 @@ export function RoomStore({ userId, children }: { userId: string; children: Reac
 export function StoreProducts({ notice, children }: { notice: ReactNode; children: ReactNode }) {
   const active = useContext(Context);
   if (!active) return children;
-  if (active === "loading") return <div className="min-h-24" />;
+  if (active === "loading") return <div aria-hidden className="min-h-96" />;
   const { quote, visit, refresh, register, updating } = active;
   async function save(slot: string) {
     if (!storeVisit.available(visit, visit.userId)) return false;
@@ -115,10 +118,10 @@ export function StoreProducts({ notice, children }: { notice: ReactNode; childre
   }
   return (
     <div className="grid gap-3">
-      <p className="break-keep text-sm">
-        <strong>{quote.model.name}</strong> 1회 {quote.cost.total.toLocaleString("ko-KR")}{POINT_NAME} · 잔액 {quote.balance.spendable.toLocaleString("ko-KR")}{POINT_NAME} 포함
+      <p className="break-keep text-sub text-muted-foreground">
+        {quote.model.name} 1회 {quote.cost.total.toLocaleString("ko-KR")}{POINT_NAME} 기준 · 잔액 {quote.balance.spendable.toLocaleString("ko-KR")}{POINT_NAME} 포함
       </p>
-      <RoomProducts store expanded roomId={visit.roomId} model={quote.model} wallet={quote.balance}
+      <RoomProducts store roomId={visit.roomId} model={quote.model} wallet={quote.balance}
         offer={quote.offer} cost={quote.cost} output={visit.output} notice={notice} updating={updating}
         onLeave={save} refresh={refresh} register={register} />
     </div>

@@ -59,11 +59,11 @@ export function StarHistory({ items }: { items: StarHistoryItem[] }) {
               <p className="text-xs tabular-nums text-muted-foreground">{dateFormat.format(tx.createdAt)}</p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-              <span className={cn("font-serif text-[15px] font-bold", positive ? "text-emerald-400" : "text-rose-400")}>
+              <span className={cn("text-[15px] font-bold", positive ? "text-emerald-400" : "text-rose-400")}>
                 {positive ? "+" : ""}
                 {tx.amount.toLocaleString()}
               </span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 잔액 {tx.balanceAfter.toLocaleString()}
                 {STAR_NAME}
               </span>
@@ -94,7 +94,7 @@ export function PayoutHistory({
         return (
           <li key={p.id} className="flex items-center gap-3 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="font-serif text-[15px] font-bold tabular-nums">
+              <p className="text-[15px] font-bold tabular-nums">
                 {p.stars.toLocaleString()}
                 {STAR_NAME}
               </p>

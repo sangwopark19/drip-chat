@@ -1,4 +1,4 @@
-import { ChevronDown, History } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { publicUpdateFieldNames, type CharacterUpdateItem } from "@/lib/character-updates";
 import { formatDate } from "@/lib/format";
 
@@ -11,14 +11,13 @@ export type { CharacterUpdateItem } from "@/lib/character-updates";
 export function UpdateHistory({ updates }: { updates: CharacterUpdateItem[] }) {
   if (!updates.length) return null;
   return (
-    <details className="group rounded-xl border border-border">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-xl p-4 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <History className="size-4 text-muted-foreground" />
+    <details className="group">
+      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-sub text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <h2>업데이트 기록</h2>
-        <span className="text-xs font-normal text-muted-foreground">{updates.length}건</span>
-        <ChevronDown className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+        <span>{updates.length}건</span>
+        <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
       </summary>
-      <ol className="flex flex-col gap-3 px-4 pb-4">
+      <ol className="flex flex-col gap-3 pb-4">
         {updates.map((u) => {
           const names = publicUpdateFieldNames(u.fields);
           return (

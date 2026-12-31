@@ -17,7 +17,7 @@ import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { authCharacter } from "./auth-character";
 import { authBrowser, couponTarget } from "./auth-entry";
 import { authErrorMessage } from "./auth-error";
-import { AuthShell, AuthSwitch } from "./auth-shell";
+import { AuthBrand, AuthContext, AuthShell, AuthSwitch } from "./auth-shell";
 import { GuestTransfer } from "./guest-transfer";
 import { LoginForm } from "./login-form";
 import { safeNext, withNext } from "./safe-next";
@@ -45,8 +45,9 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
       const destination = safeNext(pending.next);
       const character = await authCharacter(destination);
       return (
-        <AuthShell character={character}>
-          <SocialSignupForm key={signup} signup={signup} {...pending} next={destination}>
+        <AuthShell character={character} brand={!character}>
+          <SocialSignupForm key={signup} signup={signup} {...pending} next={destination} bonus={await signupBonus()}>
+            {character ? <AuthContext character={character} action="가입" /> : <AuthBrand />}
             <AuthIntro mode="consent" next={destination} recommended={character?.recommended} />
           </SocialSignupForm>
         </AuthShell>
@@ -64,17 +65,18 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const secret = (await auth.$context).secret;
   const owned = resume && await ownsGuest(jar?.get(GUEST_COOKIE)?.value, resume);
   const carried = resume && !owned && guestPassIssued(resume, jar?.get(GUEST_PASS_COOKIE)?.value, secret);
+  const unsure = Boolean(resume && !owned && !carried);
   const signupHref = withNext("/signup", next);
   const loginHref = withNext("/login", next);
   return (
-    <AuthShell character={character}>
-      <div className={resume ? "flex flex-col gap-2.5" : "flex flex-col gap-4"}>
+    <AuthShell character={character} brand={!character}>
+      <div className="flex flex-col gap-3">
+        {character ? <AuthContext character={character} action={mode === "login" ? "로그인" : "가입"} unsure={unsure} /> : <AuthBrand />}
         <AuthSwitch mode={mode} signupHref={signupHref} loginHref={loginHref} />
         <AuthIntro mode={mode} next={next} recommended={character?.recommended} />
-        {resume && <p className="break-keep text-sm">
-          {owned || carried ? "가입하거나 로그인하면 나누던 대화가 바로 이어져요."
-            : "처음 대화한 화면이 아니라면, 로그인한 뒤 그 화면의 이어가기 번호를 입력해 주세요."}
-        </p>}
+        {unsure && (
+          <p className="break-keep text-sm">처음 대화한 화면이 아니라면, 로그인한 뒤 그 화면의 이어가기 번호를 입력해 주세요.</p>
+        )}
         <SocialAuth
           mode={mode}
           next={next}
@@ -88,25 +90,22 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           pass={owned ? guestPass(resume, secret) : undefined}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}
         >
-          {mode === "login" ? <LoginForm next={next} /> : <SignupForm next={next} />}
+          {mode === "login" ? <LoginForm next={next} /> : <SignupForm next={next} bonus={await signupBonus()} />}
         </SocialAuth>
-        <p className="text-center text-sm text-muted-foreground">
-          {mode === "login" ? "아른이 처음이신가요?" : "이미 계정이 있나요?"}{" "}
-          <Link replace href={mode === "login" ? signupHref : loginHref} className="inline-flex min-h-11 items-center px-1 font-semibold text-primary underline underline-offset-4">
-            {mode === "login" ? "회원가입" : "로그인"}
-          </Link>
-        </p>
         {owned && <GuestTransfer key={resume} code={recoveryCode(resume, secret)} />}
       </div>
     </AuthShell>
   );
 }
 
+/** 지금 가입하면 받는 크라운. 운영 설정으로 보너스를 끄면 0이다 */
+const signupBonus = async () => (await getSetting("signupBonusEnabled")) ? SIGNUP_BONUS : 0;
+
 async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup" | "consent"; next: string; recommended?: string | null }) {
   const coupon = couponTarget(next);
   const christmas = coupon === GIFT_CODE;
   const [bonus, events, models] = await Promise.all([
-    mode !== "login" && getSetting("signupBonusEnabled"),
+    signupBonus(),
     christmas ? liveEvents() : null,
     mode !== "login" && recommended !== undefined ? listChatModels() : [],
   ]);
@@ -115,15 +114,14 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
   const gift = events && findEvent("christmas-gift", now, events);
   const active = gift && christmasCoupon(gift, now);
   const action = mode === "login" ? "로그인" : "가입";
-  const resume = mode !== "consent" && guestResumeId(next);
   return (
-    <div className="flex flex-col gap-1.5 break-keep">
-      <h1 className={resume ? "sr-only" : "text-2xl font-bold tracking-tight max-lg:group-has-[[data-email-open]]/auth:sr-only"}>
+    <div className="flex flex-col gap-1.5 text-center break-keep">
+      <h1 className={coupon || mode === "consent" ? "text-title max-lg:group-has-[[data-email-open]]/auth:sr-only" : "sr-only"}>
         {mode === "consent" ? "가입 동의 확인" : coupon ? `${action}하고 쿠폰 ${christmas ? "받기" : "등록하기"}` : mode === "login" ? "아른 로그인" : "아른 회원가입"}
       </h1>
-      {bonus && (
+      {bonus > 0 && (
         <p className="text-sm">
-          신규 가입 <strong className="text-primary">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
+          신규 가입 <strong className="text-primary">{bonus.toLocaleString("ko-KR")}{POINT_NAME}</strong>
           <span className="text-xs text-muted-foreground"> · {SIGNUP_BONUS_DAYS}일{model?.cost ? ` · ${model.name} 약 ${Math.floor(SIGNUP_BONUS / model.cost)}회` : ""}</span>
         </p>
       )}
@@ -143,15 +141,10 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
 
 export function AuthFormSkeleton() {
   return (
-    <div className="flex flex-col gap-5" aria-busy>
-      <Skeleton className="h-11 w-full rounded-xl" />
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-7 w-40" />
-        <Skeleton className="h-4 w-56" />
-      </div>
-      <Skeleton className="h-11 w-full rounded-xl" />
-      <Skeleton className="h-11 w-full rounded-xl" />
-      <Skeleton className="h-11 w-full rounded-xl" />
+    <div className="flex flex-col gap-3" aria-busy>
+      <Skeleton className="mx-auto mb-2 h-14 w-56 rounded-card" />
+      <Skeleton className="h-11 w-full rounded-card" />
+      {[0, 1, 2].map(i => <Skeleton key={i} className="h-12 w-full rounded-full" />)}
     </div>
   );
 }

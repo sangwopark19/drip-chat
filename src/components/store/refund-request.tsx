@@ -63,7 +63,7 @@ export function RefundRequestButton({ orderId, contactEmail, again }: { orderId:
 
   return (
     <>
-      <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={load}>
+      <Button type="button" variant="outline" className="h-11 px-3.5 text-sub" onClick={load}>
         {again ? "다시 신청" : "환불 신청"}
       </Button>
       <Dialog open={open} onOpenChange={(v) => !sending && setOpen(v)}>
@@ -184,8 +184,7 @@ export function CancelRefundRequestButton({ id }: { id: string }) {
     <Button
       type="button"
       variant="ghost"
-      size="sm"
-      className="h-7 px-2 text-xs text-muted-foreground"
+      className="h-11 px-3 text-sub text-muted-foreground"
       disabled={pending}
       onClick={() =>
         start(async () => {

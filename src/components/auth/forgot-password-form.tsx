@@ -51,7 +51,7 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight">비밀번호 찾기</h1>
+        <h1 className="text-title">비밀번호 찾기</h1>
         <p className="text-sm text-muted-foreground">가입한 이메일로 비밀번호를 다시 설정할 수 있는 링크를 보내 드려요.</p>
       </div>
 
@@ -70,14 +70,14 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
           <Button
             type="button"
             variant="outline"
-            className="h-9 rounded-xl"
+            size="lg"
             disabled={pending || cooldown > 0}
             onClick={() => void send(sentTo)}
           >
             {pending && <Loader2 className="size-4 animate-spin" />}
             {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : "메일 다시 보내기"}
           </Button>
-          <button type="button" onClick={() => setSentTo(null)} className="text-xs text-muted-foreground hover:underline">
+          <button type="button" onClick={() => setSentTo(null)} className="min-h-11 px-3 text-xs text-muted-foreground hover:underline">
             다른 이메일 입력하기
           </button>
         </div>
@@ -100,7 +100,7 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
               Google로 가입한 계정도 이 링크로 이메일 로그인용 비밀번호를 만들 수 있어요.
             </p>
           </div>
-          <Button type="submit" disabled={pending} className="bg-brand h-11 rounded-xl text-sm font-semibold text-white">
+          <Button type="submit" size="cta" disabled={pending}>
             {pending && <Loader2 className="size-4 animate-spin" />}
             재설정 링크 받기
           </Button>
@@ -119,7 +119,7 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
 
       <Link
         href="/login"
-        className="flex items-center justify-center gap-0.5 text-sm text-muted-foreground hover:text-foreground"
+        className="flex min-h-11 items-center justify-center gap-0.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ChevronLeft className="size-4" /> 로그인으로 돌아가기
       </Link>

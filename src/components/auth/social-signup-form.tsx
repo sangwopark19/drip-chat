@@ -10,10 +10,11 @@ import { EMPTY_CONSENTS, SOCIAL_PROVIDER_LABELS, parseSignupConsents, type Socia
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage, socialErrorCode } from "./auth-error";
 import { ConsentList, focusMissingConsent } from "./consent-list";
 import { withNext } from "./safe-next";
+import { rememberWelcome } from "./welcome";
 
-type Props = { signup: string; provider: SocialProvider; email: string; next: string; children: ReactNode };
+type Props = { signup: string; provider: SocialProvider; email: string; next: string; bonus: number; children: ReactNode };
 
-export function SocialSignupForm({ signup, provider, email, next, children }: Props) {
+export function SocialSignupForm({ signup, provider, email, next, bonus, children }: Props) {
   const [consents, setConsents] = useState(EMPTY_CONSENTS);
   const [pending, setPending] = useState<"cancel" | "signup" | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -38,6 +39,7 @@ export function SocialSignupForm({ signup, provider, email, next, children }: Pr
         trackEvent("auth_social_complete");
         // 이 화면은 광고 스크립트를 넣지 않는 화면이라 대기열에 두고, 이동한 다음 화면에서 보낸다.
         reportAdConversion("sign_up");
+        rememberWelcome(bonus);
       }
       // 같은 브라우저에서 확인한 서버의 원래 목적지로만 복귀한다.
       return window.location.replace(cancel ? login : next);
@@ -74,7 +76,7 @@ export function SocialSignupForm({ signup, provider, email, next, children }: Pr
         error={submitted && !parseSignupConsents(consents) ? "필수 항목에 모두 동의해야 가입할 수 있어요." : undefined}
       />
       {failure && <p role="alert" className="break-keep text-sm text-destructive">{failure}</p>}
-      <Button type="submit" disabled={Boolean(pending)} className="bg-brand h-12 rounded-xl font-semibold text-white">
+      <Button type="submit" size="cta" disabled={Boolean(pending)}>
         {pending === "signup" && <Loader2 className="size-4 animate-spin" />}
         동의하고 가입하기
       </Button>

@@ -69,7 +69,7 @@ const READER_SIGNALS = new Set([
   "room_checkout_close", "store_checkout_close", "room_offer_later", "room_defer_reason", "room_low", "room_coupon_visible", "room_coupon_attempt", "room_coupon_error", "room_coupon_registered",
   "store_coupon_visible", "store_coupon_attempt", "store_coupon_error", "store_coupon_registered", "coupon_receive_error",
   "store_room_ready", "store_room_back", "store_offer_visible", "store_defer_reason",
-  "store_product_select", "scene_shared", "scene_choice",
+  "store_product_select", "scene_shared", "scene_choice", "scene_reply_start",
 ]);
 
 function randomId() {

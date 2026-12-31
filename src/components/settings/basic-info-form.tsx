@@ -120,7 +120,7 @@ export function BasicInfoForm({ initial, today }: { initial: Info; today: string
       </div>
 
       <div className="flex justify-end">
-        <Button type="button" onClick={onSave} disabled={!dirty || pending} className="h-9 rounded-xl px-4">
+        <Button type="button" onClick={onSave} disabled={!dirty || pending} className="h-9 px-4">
           {pending && <Loader2 className="size-4 animate-spin" />}
           저장
         </Button>

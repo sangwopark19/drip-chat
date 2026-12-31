@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { CalendarCheck, ChevronRight, Crown, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { CalendarCheck, ChevronDown, ChevronRight, Disc3, Ticket, UserPlus } from "lucide-react";
 import { authErrorMessage } from "@/components/auth/auth-error";
-import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { db } from "@/db";
 import { couponRedemptions } from "@/db/schema";
@@ -69,7 +68,7 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
       id="coupon"
       title={
         <>
-          <Ticket className="size-4 text-primary" />
+          <Ticket className="size-4 text-muted-foreground" />
           쿠폰
         </>
       }
@@ -97,38 +96,23 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       {coupon && couponSection}
-      {/* 클로즈베타 제작자 지원금 수령으로 가는 줄. 이미 받은 계정에는 보이지 않는다(선정 여부는 회원 화면에 드러내지 않는다). */}
-      {!betaGranted && (
-        <Link href="/beta/creator" className={cn("group flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md", CARD)}>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Crown aria-hidden className="size-4" />
-          </span>
-          <span className="min-w-0 flex-1 text-sm font-semibold">클로즈베타 제작자 30,000크라운 받기</span>
-          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
-        </Link>
-      )}
-      {verifyEmail && (
-        <div role="status" className="flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
-          <MailCheck className="size-4 shrink-0 text-amber-400" />
-          <p className="min-w-0 flex-1 text-sm font-semibold break-keep">이메일 인증하고 보상 받기</p>
-          {!coupon && (
-            <Button asChild size="sm" className="shrink-0 rounded-full">
-              <Link href="/settings/account" target={fromRoom ? "_blank" : undefined} rel="noreferrer">인증하기{fromRoom && " (새 탭)"}</Link>
-            </Button>
-          )}
-        </div>
-      )}
       <StoreSection
         title={
           <>
-            <CalendarCheck className="size-4 text-primary" />
+            <CalendarCheck className="size-4 text-muted-foreground" />
             출석 체크
           </>
         }
       >
-        <CheckinCard status={checkin} />
+        <CheckinCard status={checkin} verify={verifyEmail ? (
+          <Button asChild size="lg" variant={coupon ? "outline" : "default"} className="w-full">
+            <Link href="/settings/account" target={fromRoom ? "_blank" : undefined} rel="noreferrer">
+              이메일 인증하고 출석하기{fromRoom && <span className="sr-only"> (새 탭)</span>}
+            </Link>
+          </Button>
+        ) : undefined} />
       </StoreSection>
 
       {/* 룰렛은 관리자 설정에서 켰을 때만 보인다. */}
@@ -136,14 +120,14 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
         <StoreSection
           title={
             <>
-              <Disc3 className="size-4 text-primary" />
+              <Disc3 className="size-4 text-muted-foreground" />
               오늘의 룰렛
             </>
           }
           description={`하루 한 번 돌려서 최대 ${compactNumber(Math.max(...spin.slots.map((r) => r.amount)))} ${POINT_NAME}까지 받을 수 있어요. 꽝은 없어요.`}
         >
           <Roulette slots={spin.slots} spunToday={spin.spunToday} todayReward={spin.reward} />
-          <p className="mt-3 text-center text-xs text-muted-foreground">
+          <p className="mt-3 text-center text-label text-muted-foreground">
             룰렛 보상은 보너스 {POINT_NAME}으로, 받은 날부터 {EVENT_BONUS_DAYS}일 동안 쓸 수 있어요.
           </p>
         </StoreSection>
@@ -154,7 +138,7 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
       <StoreSection
         title={
           <>
-            <UserPlus className="size-4 text-primary" />
+            <UserPlus className="size-4 text-muted-foreground" />
             친구 초대
           </>
         }
@@ -172,6 +156,21 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
           pendingCode={pendingCode}
         />
       </StoreSection>
+
+      {/* 클로즈베타 제작자 지원금 수령으로 가는 길. 읽는 사람에게는 필요 없는 말이라 맨 아래에 접어 둔다.
+          이미 받은 계정에는 보이지 않는다(선정 여부는 회원 화면에 드러내지 않는다). */}
+      {!betaGranted && (
+        <details className="group rounded-card border bg-card">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-body font-semibold [&::-webkit-details-marker]:hidden">
+            제작자 보상
+            <ChevronDown aria-hidden className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+          </summary>
+          <Link href="/beta/creator" className="flex min-h-12 items-center gap-2 border-t border-border/60 px-4 text-body">
+            <span className="min-w-0 flex-1">클로즈베타 제작자 30,000크라운 받기</span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        </details>
+      )}
     </div>
   );
 }

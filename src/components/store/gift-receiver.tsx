@@ -83,14 +83,14 @@ export function GiftReceiver({ status, preview, place, auto, email, verification
   const have = received || status === "held";
   const amount = preview && (
     <div className="flex flex-wrap items-baseline gap-x-2">
-      <span className="text-xs opacity-75">{preview.price.toLocaleString("ko-KR")}원 충전이면</span>
+      <span className="text-xs">{preview.price.toLocaleString("ko-KR")}원 충전이면</span>
       <GiftAmount base={preview.base} total={preview.total} extra={preview.present} />
     </div>
   );
   // 이벤트 페이지는 같은 화면 아래에, 결제할 때는 확인 창에 조건이 모두 나온다. 상점에서는 접어 둔다.
   const terms = preview && (place === "event" ? preview.until && <p className="text-xs opacity-80">{preview.until} 한 번</p> : (
     <details className="text-xs">
-      <summary className="flex min-h-8 w-fit cursor-pointer items-center gap-1 opacity-80">{preview.until ? `${preview.until} 한 번 ·` : ""}<span className="underline underline-offset-4">조건 보기</span></summary>
+      <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1 opacity-80">{preview.until ? `${preview.until} 한 번 ·` : ""}<span className="underline underline-offset-4">조건 보기</span></summary>
       <GiftTermList terms={preview.terms} />
     </details>
   ));
@@ -101,7 +101,7 @@ export function GiftReceiver({ status, preview, place, auto, email, verification
         status={received ? "방금 받음" : undefined} pop={received} solid={received}>
         {amount}
         {terms}
-        <Button asChild className={cn("mt-1 h-11 rounded-xl font-semibold", received ? "bg-[#ffe2a0] text-[#4a0d1a] hover:bg-[#ffe2a0]/90" : "bg-brand text-white")}>
+        <Button asChild className={cn("mt-1 h-11 font-semibold", received ? "bg-[#ffe2a0] text-[#4a0d1a] hover:bg-[#ffe2a0]/90" : "bg-primary text-primary-foreground")}>
           <Link href={chargeHref}>충전하고 2배 받기</Link>
         </Button>
       </GiftTicket>
@@ -120,7 +120,7 @@ export function GiftReceiver({ status, preview, place, auto, email, verification
       {error && <p role="alert" className="text-[13px] font-medium text-destructive">{error}</p>}
       {status === "guest" && (
         <div className="mt-1 flex flex-col gap-1">
-          <Button asChild className="bg-brand h-11 rounded-xl font-semibold text-white">
+          <Button asChild className="h-11 font-semibold">
             <Link href={withNext("/signup", GIFT_EVENT)} data-track="ad_gift_coupon">가입하고 쿠폰{signupBonus > 0 && ` + ${signupBonus.toLocaleString("ko-KR")}${POINT_NAME}`} 받기</Link>
           </Button>
           <Link href={withNext("/login", GIFT_EVENT)} data-track="ad_gift_coupon"
@@ -136,7 +136,7 @@ export function GiftReceiver({ status, preview, place, auto, email, verification
         </div>
       )}
       {status === "ready" && !waiting && (
-        <Button type="button" onClick={receive} disabled={pending} className="bg-brand mt-1 h-10 self-start rounded-lg px-4 font-semibold text-white">
+        <Button type="button" onClick={receive} disabled={pending} size="lg" className="mt-1 self-start">
           {pending && <Loader2 className="motion-safe:animate-spin" />}쿠폰 받기
         </Button>
       )}

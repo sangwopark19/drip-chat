@@ -235,11 +235,11 @@ export function UserNotesPanel({
                     <label htmlFor={`note-${n.id}`} className="min-w-0 flex-1 cursor-pointer text-sm">
                       <p className="flex flex-wrap items-center gap-1.5 font-medium">
                         <span className="truncate">{n.title}</span>
-                        <span className="rounded bg-muted px-1.5 py-px text-[10px] font-normal text-muted-foreground">
+                        <span className="rounded bg-muted px-1.5 py-px text-xs font-normal text-muted-foreground">
                           {n.characterId ? "이 캐릭터" : "공용"}
                         </span>
-                        {n.extended && <span className="rounded bg-primary/15 px-1.5 py-px text-[10px] text-primary">확장 +{USER_NOTE_EXTEND_COST}</span>}
-                        {room.userNoteId === n.id && <span className="text-[10px] text-primary">적용 중</span>}
+                        {n.extended && <span className="rounded bg-primary/15 px-1.5 py-px text-xs text-primary">확장 +{USER_NOTE_EXTEND_COST}</span>}
+                        {room.userNoteId === n.id && <span className="text-xs text-primary">적용 중</span>}
                       </p>
                       <p className="line-clamp-2 text-xs text-muted-foreground">{n.content}</p>
                     </label>

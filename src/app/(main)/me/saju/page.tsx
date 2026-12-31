@@ -47,7 +47,7 @@ function Empty({ usable }: { usable: boolean }) {
   return (
     <div className="flex flex-col items-center gap-3 py-24 text-center">
       <h1 className="font-serif text-2xl text-accent-foreground">저장한 사주가 없어요</h1>
-      <Button asChild className="h-11 rounded-xl px-5"><Link href={usable ? "/fortune/saju" : "/me"}>{usable ? "사주 보러 가기" : "마이페이지로 가기"}</Link></Button>
+      <Button asChild className="h-11 px-5"><Link href={usable ? "/fortune/saju" : "/me"}>{usable ? "사주 보러 가기" : "마이페이지로 가기"}</Link></Button>
     </div>
   );
 }

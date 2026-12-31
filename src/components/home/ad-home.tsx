@@ -14,8 +14,8 @@ export function AdHome({ ad }: { ad: AdHomeData }) {
       aria-label="AI 캐릭터와 첫 대화"
       className={cn(
         CARD,
-        "grid grid-cols-[min(34%,21vh)_minmax(0,1fr)] items-center gap-x-3 rounded-2xl px-3.5 pt-3.5 pb-1",
-        "sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-7 sm:rounded-3xl sm:p-6 xl:grid-cols-[11rem_minmax(0,1fr)_18rem] xl:gap-x-9",
+        "grid grid-cols-[min(34%,21vh)_minmax(0,1fr)] items-center gap-x-3 rounded-card px-3.5 pt-3.5 pb-1",
+        "sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-x-7 sm:p-6 xl:grid-cols-[11rem_minmax(0,1fr)_18rem] xl:gap-x-9",
       )}
     >
       <AdHomeView />
@@ -23,14 +23,14 @@ export function AdHome({ ad }: { ad: AdHomeData }) {
         href={`/character/${ad.id}`}
         prefetch={false}
         aria-label={`${ad.name} 작품 소개 보기`}
-        className="group aspect-[3/4] overflow-hidden rounded-xl bg-muted sm:row-span-2 xl:row-span-1"
+        className="group aspect-[3/4] overflow-hidden rounded-poster bg-muted sm:row-span-2 xl:row-span-1"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={ad.imageUrl} alt="" fetchPriority="high" className="size-full object-cover object-top motion-safe:transition-transform group-hover:scale-[1.03]" />
       </Link>
       <div className="flex min-w-0 flex-col gap-1.5 sm:gap-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h1 className="shrink-0 font-serif text-lg font-bold tracking-tight sm:text-2xl">{ad.name}</h1>
+          <h1 className="shrink-0 text-lg font-bold tracking-tight sm:text-2xl">{ad.name}</h1>
           <Pairings pairing="bl" />
           <span className="truncate text-xs text-muted-foreground sm:ml-1 sm:text-sm">{ad.scene}</span>
         </div>
@@ -52,7 +52,7 @@ export function AdHome({ ad }: { ad: AdHomeData }) {
           data-track="ad_home_chat"
           prefetch={false}
           href={withNext("/signup", ad.next)}
-          className="bg-brand flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-center text-base font-semibold text-white shadow-md shadow-primary/20 transition hover:brightness-110"
+          className="bg-primary flex min-h-12 items-center justify-center gap-2 rounded-full px-3 py-2 text-center text-base font-bold text-primary-foreground transition hover:bg-primary/90"
         >
           <MessageCircle aria-hidden className="size-5 shrink-0" />
           가입하고 {ad.name}과 대화하기

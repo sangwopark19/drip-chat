@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, FOUNDING_NAME, PAYOUT_DAYS, PAYOUT_MIN_STARS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_NAME, STAR_WON } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
-import { homeSerif } from "@/lib/fonts";
 import { nextPayoutDay } from "@/lib/payouts";
 import { getEarningsSummary, listCharacterEarnings, listMonthlyStatements, listPayoutRequests, listStarHistory } from "@/lib/queries/creator";
 import { requireUser } from "@/lib/session";
@@ -23,13 +22,13 @@ export const metadata: Metadata = { title: "제작자 수익" };
 
 /*
  * 제작자 수익. 휴대폰은 지갑 → 내용 한 줄, 1024px 이상은 왼쪽에 내용, 오른쪽에 지갑(보유 플로린·적립·정산 신청)을 따라오게 고정한다.
- * 상점(store/page.tsx)과 같은 배치·흰 카드 결이고, 플로린 숫자와 섹션 제목은 명조(font-serif, homeSerif.variable)로 세운다.
+ * 상점(store/page.tsx)과 같은 배치·흰 카드 결이다.
  * 왼쪽 칸은 1024~1280px에서 좁아지므로 칸 안 부품은 화면 폭이 아니라 카드 폭(@container)으로 나눈다.
  */
 export default function EarningsPage({ searchParams }: PageProps<"/me/earnings">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
-      <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">제작자 수익</h1>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6">
+      <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">제작자 수익</h1>
       <Suspense fallback={<EarningsSkeleton />}>
         <EarningsContent searchParams={searchParams} />
       </Suspense>
@@ -70,7 +69,7 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
               <Star aria-hidden className="size-4 fill-amber-400 text-amber-400" />
               보유 {STAR_NAME}
             </p>
-            <p className="font-serif text-[34px] font-bold leading-tight tracking-tight tabular-nums lg:text-[40px]">
+            <p className="text-[34px] font-bold leading-tight tracking-tight tabular-nums lg:text-[40px]">
               {summary.stars.toLocaleString()}
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -80,8 +79,8 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
           <dl className="grid grid-cols-3 divide-x divide-border/60 border-y border-border/60 py-3">
             {stats.map((s) => (
               <div key={s.label} className="flex flex-col-reverse items-center gap-0.5 px-1">
-                <dt className="text-[11px] text-muted-foreground">{s.label}</dt>
-                <dd className="font-serif text-base font-bold tabular-nums">{s.value.toLocaleString()}</dd>
+                <dt className="text-xs text-muted-foreground">{s.label}</dt>
+                <dd className="text-base font-bold tabular-nums">{s.value.toLocaleString()}</dd>
               </div>
             ))}
           </dl>
@@ -231,7 +230,7 @@ function StatementTable({ items }: { items: Statement[] }) {
         <tbody className="divide-y divide-border/60 tabular-nums">
           {items.map((m) => (
             <tr key={m.month}>
-              <td className="py-2.5 pr-2 font-serif font-bold">{m.month}</td>
+              <td className="py-2.5 pr-2 font-bold">{m.month}</td>
               {columns.map((c) => (
                 <td key={c.label} className={cn("px-2 py-2.5 text-right last:pr-0", c.muted && "text-muted-foreground", c.strong && "font-semibold")}>
                   {c.value(m)}
@@ -244,7 +243,7 @@ function StatementTable({ items }: { items: Statement[] }) {
       <ul className="flex flex-col gap-3 @[33rem]:hidden">
         {items.map((m) => (
           <li key={m.month} className="rounded-2xl bg-muted/40 px-4 py-3.5">
-            <p className="mb-2 font-serif text-[15px] font-bold tabular-nums">{m.month}</p>
+            <p className="mb-2 text-[15px] font-bold tabular-nums">{m.month}</p>
             <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px] tabular-nums">
               {columns.map((c) => (
                 <div key={c.label} className="contents">

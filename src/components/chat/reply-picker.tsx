@@ -103,7 +103,7 @@ export function ReplyPicker({
           <Button
             variant={source === "none" ? "default" : "outline"}
             size="sm"
-            className={cn("h-10 rounded-full px-3 text-[13px]", source === "none" && "bg-brand text-white")}
+            className={cn("h-10 rounded-full px-3 text-[13px]", source === "none" && "bg-primary text-primary-foreground")}
             disabled={busy || helping !== null}
             onClick={() => onHelper("suggest")}
             aria-label={source === "none" ? "추천 받기" : "다른 답변 추천받기"}

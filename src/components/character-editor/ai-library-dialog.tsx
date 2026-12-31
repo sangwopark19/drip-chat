@@ -131,12 +131,12 @@ export function AiLibraryDialog({
                   close(false);
                   onGenerate();
                 }}
-                className="bg-brand mt-1 text-white"
+                className="bg-primary mt-1 text-primary-foreground"
               >
                 <Sparkles /> AI 이미지 생성하기
               </Button>
             ) : (
-              <Button asChild size="sm" className="bg-brand mt-1 text-white">
+              <Button asChild size="sm" className="mt-1">
                 <Link href="/ai-image" target="_blank">
                   <Sparkles /> AI 이미지 생성하기
                 </Link>
@@ -201,10 +201,10 @@ export function AiLibraryDialog({
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={img.url} alt="" loading="lazy" className="size-full object-cover" />
                           {img.isAdult && (
-                            <span className="absolute left-1 top-1 rounded bg-red-600 px-1 text-[10px] font-bold text-white">19</span>
+                            <span className="absolute left-1 top-1 rounded bg-red-600 px-1 text-xs font-bold text-white">19</span>
                           )}
                           {img.pro && (
-                            <span className="absolute bottom-0 right-0 rounded-tl-md bg-black/50 px-1.5 py-0.5 text-[10px] text-white">PRO</span>
+                            <span className="absolute bottom-0 right-0 rounded-tl-md bg-black/50 px-1.5 py-0.5 text-xs text-white">PRO</span>
                           )}
                           <span
                             className={cn(
@@ -235,7 +235,7 @@ export function AiLibraryDialog({
                 onAdd(selected);
                 close(false);
               }}
-              className="bg-brand text-white hover:brightness-110"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               선택 완료
             </Button>

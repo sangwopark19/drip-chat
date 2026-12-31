@@ -77,7 +77,7 @@ export function CoverImageField({
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={fallback} alt="" className="size-full object-cover opacity-40" />
-              <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center text-[10px] font-medium text-white">대표 이미지</span>
+              <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center text-xs font-medium text-white">대표 이미지</span>
             </>
           ) : (
             <AreunMark className="size-8 opacity-40 grayscale" />

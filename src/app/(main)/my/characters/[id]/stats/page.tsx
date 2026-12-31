@@ -14,7 +14,6 @@ import { db } from "@/db";
 import { characters, chatRooms, comments, creatorEarnings, likes, messages } from "@/db/schema";
 import { publicLikeCount } from "@/lib/like-counts";
 import { STAR_NAME } from "@/lib/config";
-import { homeSerif } from "@/lib/fonts";
 import { compactNumber } from "@/lib/format";
 import { kstDay, shiftDay } from "@/lib/points";
 import { requireUser } from "@/lib/session";
@@ -26,11 +25,11 @@ const DAYS = 30;
 
 /*
  * 캐릭터 통계. 요약 카드(작품·기간·바로 가기·숫자 다섯 개) → 일별 막대 차트 세 개 순서다.
- * 1024px 이상은 대화 수 차트를 넓게, 나머지 둘을 나란히 둔다. 홈·상점과 같은 흰 카드 결이고 이름·숫자는 명조로 세운다.
+ * 1024px 이상은 대화 수 차트를 넓게, 나머지 둘을 나란히 둔다. 홈·상점과 같은 흰 카드 결이다.
  */
 export default function CharacterStatsPage({ params }: PageProps<"/my/characters/[id]/stats">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
       <Suspense fallback={<StatsSkeleton />}>
         <CharacterStats params={params} />
       </Suspense>
@@ -146,7 +145,7 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
               ) : null}
             </span>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <h1 className="line-clamp-2 font-serif text-lg font-bold tracking-tight lg:text-2xl">{name}</h1>
+              <h1 className="line-clamp-2 text-lg font-bold tracking-tight lg:text-2xl">{name}</h1>
               <p className="text-xs text-muted-foreground">
                 캐릭터 통계 · 최근 {DAYS}일 <span className="inline-block">({days[0]} ~ {days[days.length - 1]}, 한국 시간)</span>
               </p>
@@ -155,19 +154,19 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
           {/* 숫자를 보고 바로 고치거나, 작품을 보거나, 수익으로 넘어간다. 수정·수익은 제작자 본인에게만 보인다(관리자는 보기만) */}
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {owner && (
-              <Button asChild variant="outline" size="sm" className="rounded-lg">
+              <Button asChild variant="outline" size="sm">
                 <Link href={`/character/${character.id}/edit`} prefetch={false}>
                   <Pencil /> 수정
                 </Link>
               </Button>
             )}
-            <Button asChild variant="outline" size="sm" className="rounded-lg">
+            <Button asChild variant="outline" size="sm">
               <Link href={`/character/${character.id}`} prefetch={false}>
                 <Eye /> 작품 보기
               </Link>
             </Button>
             {owner && (
-              <Button asChild variant="outline" size="sm" className="rounded-lg">
+              <Button asChild variant="outline" size="sm">
                 <Link href="/me/earnings">
                   <Star /> 수익
                 </Link>
@@ -183,7 +182,7 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
               <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                 <t.icon aria-hidden className="size-3.5 shrink-0" /> <span className="truncate">{t.label}</span>
               </span>
-              <span className="font-serif text-2xl font-bold tracking-tight tabular-nums lg:text-[28px]">{t.value}</span>
+              <span className="text-2xl font-bold tracking-tight tabular-nums lg:text-[28px]">{t.value}</span>
               <span className="text-xs leading-snug text-muted-foreground">{t.sub}</span>
             </li>
           ))}

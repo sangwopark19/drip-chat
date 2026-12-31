@@ -43,7 +43,7 @@ function BetaLabel() {
   return (
     <span className="flex items-center gap-1">
       생각
-      <span className="rounded-md bg-primary/15 px-1.5 py-px text-[10px] font-bold tracking-wide text-primary">BETA</span>
+      <span className="rounded-md bg-primary/15 px-1.5 py-px text-xs font-bold tracking-wide text-primary">BETA</span>
     </span>
   );
 }

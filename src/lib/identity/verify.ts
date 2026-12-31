@@ -4,6 +4,7 @@ import { and, eq, isNull, lt, ne, sql } from "drizzle-orm";
 import { safeNext } from "@/components/auth/safe-next";
 import { db } from "@/db";
 import { identityVerifications, user } from "@/db/schema";
+import { adultDestination } from "@/lib/adult-entry";
 import { formatDate } from "@/lib/format";
 import { notify } from "@/lib/notifications";
 import { kstDay, shiftDay } from "@/lib/points";
@@ -74,6 +75,15 @@ export async function startIdentityVerification(
   }
 }
 
+/**
+ * 이번 인증으로 성인작 보기도 켤지. 성인 인증 화면에서 처음 인증했거나, 성인 작품을 보려고 다시 인증한 경우에만 켠다.
+ * 결제하려고 한 인증과 유효 기간만 늘리는 재인증은 회원이 정해 둔 설정을 바꾸지 않는다.
+ */
+function opensAdult(request: { purpose: string; returnTo: string }) {
+  const from = new URL(request.returnTo, "https://areun.invalid");
+  return from.pathname === IDENTITY_DEFAULT_RETURN && (request.purpose === "adult" || adultDestination(from.searchParams.get("next")) !== null);
+}
+
 export type CompleteResult = { result: VerifyResult | "login"; returnTo: string };
 
 /**
@@ -130,6 +140,7 @@ export async function completeIdentityVerification(
   const identityHash = identityHashOf(provider.id, outcome.di);
   // 인증 목적은 시작할 때 저장한 요청 행에서만 읽는다. 제작자 본인인증은 성인 권한을 바꾸지 않는다.
   const purpose = request.purpose === "creator" ? "creator" : "adult";
+  const showAdult = purpose === "adult" && opensAdult(request);
   let result: VerifyResult;
   try {
     result = await db.transaction(async (tx) => {
@@ -164,6 +175,7 @@ export async function completeIdentityVerification(
           .update(user)
           .set({
             ...(purpose === "creator" ? { creatorVerifiedAt: new Date() } : { adultVerifiedAt: new Date() }),
+            ...(showAdult && { showAdult }),
             identityHash,
             identityProvider: provider.id,
           })
@@ -188,7 +200,7 @@ export async function completeIdentityVerification(
     await notify(request.userId, {
       type: "system",
       title: "성인 인증을 마쳤어요",
-      body: `휴대폰 본인확인으로 성인 인증을 마쳤어요. ${formatDate(adultVerificationExpiresAt(new Date()))}까지 유효해요.`,
+      body: `휴대폰 본인확인으로 성인 인증을 마쳤어요. ${formatDate(adultVerificationExpiresAt(new Date()))}까지 유효해요.${showAdult ? " 성인작 보기도 켰어요. 세이프티 필터에서 언제든 끌 수 있어요." : ""}`,
       // 결제하려고 인증했으면 상점으로 보낸다. 성인 콘텐츠를 숨기는 중에는 세이프티 필터 화면이 열리지 않는다.
       href: request.returnTo.startsWith("/store") ? request.returnTo : IDENTITY_DEFAULT_RETURN,
     });

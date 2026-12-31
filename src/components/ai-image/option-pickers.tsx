@@ -202,7 +202,7 @@ export function AdultSwitch({ checked, onChange }: { checked: boolean; onChange:
     <div className="flex items-center justify-between gap-4 rounded-xl bg-secondary px-3.5 py-2.5">
       <Label htmlFor="ai-image-adult" className="gap-1.5">
         성인 그림
-        <span className="rounded bg-red-600 px-1 py-px text-[10px] font-bold text-white">19</span>
+        <span className="rounded bg-red-600 px-1 py-px text-xs font-bold text-white">19</span>
         <span className="text-xs font-normal text-muted-foreground">미성년자로 보이는 인물은 그리지 않아요</span>
       </Label>
       <Switch id="ai-image-adult" checked={checked} onCheckedChange={onChange} />

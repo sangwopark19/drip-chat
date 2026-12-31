@@ -139,7 +139,7 @@ export function DetailedMemoryPanel({
               <p className="text-xs leading-relaxed text-muted-foreground">
                 이용권에 기억 조각 {MEMORY_CHUNKS_BASE}개 불러오기가 포함돼요. 더 많이 불러오면 5개마다 메시지당 추가 {POINT_NAME}이 차감돼요.
               </p>
-              <Button asChild className="bg-brand text-white">
+              <Button asChild>
                 <Link href="/store?tab=pass">이용권 보러 가기</Link>
               </Button>
             </div>
@@ -170,7 +170,7 @@ export function DetailedMemoryPanel({
                     label: (
                       <span className="flex flex-col leading-tight">
                         {n}개
-                        {memoryExtraCost(n) > 0 && <span className="text-[10px] opacity-70">+{memoryExtraCost(n)}</span>}
+                        {memoryExtraCost(n) > 0 && <span className="text-xs opacity-70">+{memoryExtraCost(n)}</span>}
                       </span>
                     ),
                   }))}
@@ -320,7 +320,7 @@ function MemoryCard({
 
   return (
     <li className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-3">
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {formatDate(memory.startAt)} ~ {formatDate(memory.endAt)}
       </p>
       {editing ? (

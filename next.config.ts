@@ -52,6 +52,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
       })),
       {
+        // 주소에 판 번호가 든 서체 조각. 판을 올리면 폴더 이름도 바뀌므로 오래 둔다 (app/pretendard.css).
+        source: "/fonts/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         // 관리자 히트맵이 같은 사이트 페이지를 iframe으로 띄울 때만 같은 출처 프레임을 허용한다(lib/analytics/shared.ts HEATMAP_PREVIEW_PARAM).
         source: "/:path*",
         has: [{ type: "query", key: "__heatmap" }],

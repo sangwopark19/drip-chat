@@ -24,7 +24,7 @@ export default function AdminBannersPage() {
         action={
           <BannerEditor
             trigger={
-              <Button className="h-9 rounded-xl px-3.5">
+              <Button className="h-9 px-3.5">
                 <Plus /> 새 배너
               </Button>
             }

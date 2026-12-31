@@ -66,7 +66,7 @@ async function Workspace({ searchParams }: Pick<PageProps<"/ai-image">, "searchP
 
 function WorkspaceSkeleton() {
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+    <div className="fixed inset-0 z-50 flex flex-col bg-background lg:left-[var(--sidebar-width)]">
       <div className="flex min-h-14 items-center border-b border-border px-3">
         <Skeleton className="h-6 w-36" />
       </div>

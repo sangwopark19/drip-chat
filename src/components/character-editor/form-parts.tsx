@@ -116,12 +116,12 @@ export function StepSlider<T extends string | number>({
               className="min-h-11 rounded-lg border px-1 text-xs font-medium break-keep disabled:cursor-not-allowed aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
               onClick={() => onChange(o.value)}>
               {o.label}
-              {o.note && <span className="block text-[11px] font-normal tabular-nums opacity-80">{o.note}</span>}
+              {o.note && <span className="block text-xs font-normal tabular-nums opacity-80">{o.note}</span>}
             </button>
           ))}
         </div>
       ) : (
-        <div className="relative h-5 text-[11px]">
+        <div className="relative h-5 text-xs">
           {options.map((o, i) => (
             <button
               key={String(o.value)}

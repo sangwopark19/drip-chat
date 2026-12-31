@@ -1,9 +1,9 @@
 import { storedCast, storedDetails, storedScenarios } from "@/app/(main)/character/stored-draft";
 import { introContent, publicAssetText, storedIntroduction } from "@/lib/intro-design";
 import { openingLine } from "@/lib/home-quote";
-import { publicScene, publicScenario } from "@/lib/opening-scene";
+import { openingReplies, publicScene, publicScenario } from "@/lib/opening-scene";
 import { pairingFromTaxonomy } from "@/lib/pairing";
-import { publicGallery, publicRoles, scenarioCard } from "@/lib/public-character";
+import { publicGallery, publicRoles } from "@/lib/public-character";
 import { normalizeTag, pruneDraft, type CharacterDraft } from "@/lib/validation/character";
 
 export type PreviewMeta = { creatorName: string; chatCount: number; isOfficial: boolean; publishedAt: Date | null };
@@ -29,8 +29,9 @@ export function publicPreviewData(draft: CharacterDraft, user: string, meta?: Pr
       firstMessage: s.firstMessage.trim() || "미입력", playGuide: s.playGuide.trim(),
     };
     return {
-      card: scenarioCard(scenario, i, names, actors),
+      id: s.id || String(i), title: scenario.title, recommendedPersonas: s.recommendedPersonas,
       scene: publicScene(scenario, names, actors, d.images),
+      replies: openingReplies(s, names, d.images, Infinity),
     };
   });
   return {

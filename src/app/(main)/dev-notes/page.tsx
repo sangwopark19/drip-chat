@@ -10,7 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { devNoteStats, getDevNote, listDevNotes, listRoadmap } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS, devNoteMonth, splitByMonth } from "@/lib/dev-notes/shared";
 import { DISCORD_INVITE } from "@/lib/feedback/options";
-import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -33,7 +32,6 @@ export default function DevNotesPage({ searchParams }: PageProps<"/dev-notes">) 
   return (
     <div
       className={cn(
-        homeSerif.variable,
         "mx-auto flex w-full max-w-2xl flex-col gap-8 px-[var(--catalog-gutter)] py-6 sm:py-8",
         "xl:grid xl:max-w-6xl xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-x-10 xl:gap-y-0",
       )}
@@ -50,7 +48,7 @@ export default function DevNotesPage({ searchParams }: PageProps<"/dev-notes">) 
             <Hammer aria-hidden className="size-3.5" />
             개발팀이 직접 써요
           </span>
-          <h1 className="mt-1.5 font-serif text-[1.75rem] font-semibold leading-tight tracking-tight lg:text-3xl xl:text-[1.75rem]">개발자 노트</h1>
+          <h1 className="mt-1.5 text-[1.75rem] font-semibold leading-tight tracking-tight lg:text-3xl xl:text-[1.75rem]">개발자 노트</h1>
           <p className="mt-2 break-keep text-sm leading-relaxed text-muted-foreground">
             제작자님과 독자님이 보내 주신 의견으로 아른이 어떻게 바뀌고 있는지 그때그때 적어요.
             <br className="hidden sm:block xl:hidden" /> 불편한 점이나 바라는 기능을 들려주시면 개발자가 직접 읽어요.
@@ -59,13 +57,13 @@ export default function DevNotesPage({ searchParams }: PageProps<"/dev-notes">) 
             <Stats />
           </Suspense>
           <div className="mt-4 flex w-full flex-wrap gap-2 xl:flex-col">
-            <Button asChild className="h-10 rounded-full px-5 font-semibold">
+            <Button asChild className="h-11 rounded-full px-5 font-semibold">
               <Link href="/feedback/new">
                 <PenLine aria-hidden />
                 의견 보내기
               </Link>
             </Button>
-            <Button asChild variant="outline" className="h-10 rounded-full bg-card px-5">
+            <Button asChild variant="outline" className="h-11 rounded-full bg-card px-5">
               <a href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer">
                 디스코드에서 이야기하기
                 <ArrowUpRight aria-hidden />
@@ -146,20 +144,20 @@ async function DevNotesContent({ searchParams }: { searchParams: PageProps<"/dev
     <div className="flex flex-col gap-8 xl:gap-4">
       {pinned && (
         <section aria-labelledby="linked-note-heading" className="flex flex-col gap-3 xl:pb-4">
-          <h2 id="linked-note-heading" className="px-1 font-serif text-lg font-semibold tracking-tight xl:text-xl">
+          <h2 id="linked-note-heading" className="px-1 text-lg font-semibold tracking-tight xl:text-xl">
             알림에서 연 노트
           </h2>
           <DevNoteList notes={[pinned]} timeline={false} />
         </section>
       )}
       <section aria-labelledby="notes-heading" className="flex flex-col gap-3">
-        <h2 id="notes-heading" className="px-1 font-serif text-lg font-semibold tracking-tight xl:text-xl">
+        <h2 id="notes-heading" className="px-1 text-lg font-semibold tracking-tight xl:text-xl">
           업데이트 기록
         </h2>
         {newest && newestMonth ? (
           <>
             {/* 넓은 화면은 최신 노트도 월별 타임라인의 첫 칸이라 달 이름을 위에 둔다 */}
-            <p aria-hidden className="hidden px-1 pt-2 font-serif text-[15px] font-semibold tracking-tight text-foreground/80 xl:block">{newestMonth.label}</p>
+            <p aria-hidden className="hidden px-1 pt-2 text-[15px] font-semibold tracking-tight text-foreground/80 xl:block">{newestMonth.label}</p>
             <DevNoteList notes={[newest]} continues={months[0]?.key === newestMonth.key} />
           </>
         ) : (
@@ -179,7 +177,7 @@ async function DevNotesContent({ searchParams }: { searchParams: PageProps<"/dev
           <h2
             id={`notes-month-${group.key}`}
             className={cn(
-              "px-1 font-serif text-[15px] font-semibold tracking-tight text-foreground/80",
+              "px-1 text-[15px] font-semibold tracking-tight text-foreground/80",
               // 넓은 화면에서 최신 노트와 같은 달이면 위에 이미 달 이름이 있으므로 화면에서만 숨긴다.
               i === 0 && group.key === newestMonth?.key && "xl:sr-only",
             )}

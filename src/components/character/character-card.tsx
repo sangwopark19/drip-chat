@@ -1,67 +1,67 @@
+import type { ReactNode } from "react";
 import { IntentLink as Link } from "@/components/layout/intent-link";
-import { Heart } from "lucide-react";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import { PosterImage } from "./poster-image";
 import type { CharacterCardData } from "@/lib/queries/characters";
-import { compactNumber } from "@/lib/format";
-import type { PairingBadgeLabel } from "@/lib/pairing";
-import { SHOW_PUBLIC_POPULARITY } from "@/lib/public-stats";
+import { cardLine } from "@/lib/character-intro";
+import { pairingBadges, type PairingBadgeLabel } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 
-type PosterData = Pick<CharacterCardData, "name" | "imageUrl" | "creatorName" | "chatCount" | "isAdult">;
-type PosterProps = {
-  c: PosterData;
-  rank?: number;
-  showCreator?: boolean;
-  likes?: number;
-  priority?: boolean;
-};
+/** 카드가 쓰는 값. 브라우저로 목록을 보낼 때는 이 값만 추리고 tagline에 cardLine 결과를 넣는다 */
+export type CardWork = Pick<CharacterCardData, "id" | "name" | "imageUrl" | "isAdult" | "pairing" | "tagline"> & { description?: string };
 
-/** 실제 목록과 제작 중 공개 미리보기의 공통 표지. 순위와 글은 그림 밖에 둔다. */
-export function CoverCardContent({ c, rank, showCreator = true, likes, priority }: PosterProps) {
-  const creator = showCreator && c.creatorName ? c.creatorName : null;
-  const count = SHOW_PUBLIC_POPULARITY ? (likes ?? c.chatCount) : null;
+/** 표지(3:4)와 그 아래 이름·관계·이야기 한 줄. 작품 카드의 유일한 모양이며 표지 위 표시만 mark로 받는다 */
+export function CardFrame({ imageUrl, name, pairing = "", line, priority, mark }: {
+  imageUrl: string | null;
+  name: string;
+  pairing?: string;
+  line?: string;
+  priority?: boolean;
+  mark?: ReactNode;
+}) {
+  const [label, ...others] = pairingBadges(pairing);
   return (
     <>
-      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-[var(--poster-radius)] bg-muted">
-        <PosterImage src={c.imageUrl} priority={priority} />
-        {c.isAdult && (
-          <span aria-label="19세 이상" className="absolute top-1.5 left-1.5 rounded bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">19</span>
-        )}
+      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-poster bg-muted">
+        <PosterImage src={imageUrl} priority={priority} />
+        {mark}
       </span>
-      <span className="mt-2 flex min-w-0 items-start gap-2 lg:mt-2.5">
-        {rank !== undefined && (
-          <span className="shrink-0 font-serif text-2xl leading-tight font-bold text-primary tabular-nums italic lg:text-[29px]">
-            {rank}<span className="sr-only">위</span>
-          </span>
-        )}
-        <span className="min-w-0">
-          <span className="line-clamp-2 text-base leading-[1.35] font-bold tracking-tight [overflow-wrap:anywhere] group-hover:text-primary lg:text-[17px]">{c.name}</span>
-          {(creator || count !== null) && (
-            <span className="mt-0.5 flex items-center gap-1 text-[13px] leading-5 text-muted-foreground lg:text-sm">
-              {creator && <span className="truncate">{creator}</span>}
-              {creator && count !== null && <span aria-hidden>·</span>}
-              {count !== null && (
-                <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
-                  {likes !== undefined && <Heart aria-hidden className="size-3.5" />}
-                  <span className="sr-only">{likes !== undefined ? "좋아요" : "대화"}</span>
-                  {compactNumber(count)}
-                </span>
-              )}
-            </span>
-          )}
+      <span className="flex min-w-0 flex-col gap-0.5 pt-2">
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-name font-bold group-hover:text-primary">{name}</span>
+          {label && !others.length && <span className="shrink-0 text-label font-bold text-subtle">{label}</span>}
         </span>
+        {line && <span className="line-clamp-2 font-serif text-line [overflow-wrap:anywhere] text-muted-foreground">{line}</span>}
       </span>
     </>
   );
 }
 
-export function CharacterCard({
-  c, liked, className, ...props
-}: Omit<PosterProps, "c"> & { c: CharacterCardData; liked?: boolean; className?: string }) {
+/** 실제 목록과 제작 중 공개 미리보기가 함께 쓰는 카드 내용. rank는 순위 줄·랭킹에서만 넘긴다 */
+export function CoverCardContent({ c, rank, priority }: { c: Omit<CardWork, "id">; rank?: number; priority?: boolean }) {
+  return (
+    <CardFrame imageUrl={c.imageUrl} name={c.name} pairing={c.pairing} line={cardLine(c)} priority={priority}
+      mark={
+        <>
+          {rank !== undefined && (
+            <span className="absolute top-1 left-2.5 text-[2.5rem] leading-none font-extrabold text-white italic tabular-nums [text-shadow:0_2px_14px_rgb(0_0_0/0.7),0_0_3px_rgb(0_0_0/0.55)] lg:text-[3.25rem]">
+              {rank}<span className="sr-only">위</span>
+            </span>
+          )}
+          {c.isAdult && (
+            <span aria-label="19세 이상" className={cn("absolute top-1.5 rounded bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white", rank === undefined ? "left-1.5" : "right-1.5")}>19</span>
+          )}
+        </>
+      }
+    />
+  );
+}
+
+/** 작품 카드. liked를 넘기면 표지 위에 관심 토글을 둔다 */
+export function CharacterCard({ c, liked, className, ...props }: { c: CardWork; rank?: number; priority?: boolean; liked?: boolean; className?: string }) {
   const card = (
     <Link href={`/character/${c.id}`} data-poster=""
-      className={cn("group relative flex min-w-0 flex-col rounded-[var(--poster-radius)]", liked === undefined && className)}>
+      className={cn("group relative flex min-w-0 flex-col rounded-poster", liked === undefined && className)}>
       <CoverCardContent c={c} {...props} />
     </Link>
   );
@@ -69,22 +69,15 @@ export function CharacterCard({
   return (
     <div className={cn("relative min-w-0", className)}>
       {card}
-      <CardLikeToggle characterId={c.id} name={c.name} initialLiked={liked} className="absolute top-1.5 right-1.5" />
+      <CardLikeToggle characterId={c.id} name={c.name} initialLiked={liked} className="absolute top-1 right-1" />
     </div>
   );
 }
 
-/** 관계 장르 색 (BL 하늘색·HL 분홍·GL 보라). 상세 화면의 표시 링크도 같은 색을 쓴다 */
-export const PAIRING_BADGE_TONE: Record<PairingBadgeLabel, string> = {
-  BL: "bg-sky-500/15 text-sky-800 dark:text-sky-300",
-  HL: "bg-rose-500/15 text-rose-800 dark:text-rose-300",
-  GL: "bg-violet-500/15 text-violet-800 dark:text-violet-300",
-};
-
 /** 관계 장르 표시 */
 export function PairingBadge({ label, className }: { label: PairingBadgeLabel; className?: string }) {
   return (
-    <span className={cn("flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none", PAIRING_BADGE_TONE[label], className)}>
+    <span className={cn("flex h-4 shrink-0 items-center rounded bg-muted px-1 text-xs font-bold leading-none text-muted-foreground", className)}>
       {label}
     </span>
   );
@@ -92,8 +85,8 @@ export function PairingBadge({ label, className }: { label: PairingBadgeLabel; c
 
 export function CharacterCardSkeleton() {
   return (
-    <div className="flex flex-col gap-2">
-      <div className="aspect-[3/4] animate-pulse rounded-xl bg-muted" />
+    <div className="flex flex-col gap-1.5">
+      <div className="mb-0.5 aspect-[3/4] animate-pulse rounded-poster bg-muted" />
       <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
       <div className="h-3 w-full animate-pulse rounded bg-muted" />
     </div>

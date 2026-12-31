@@ -21,10 +21,10 @@ export function CastSection({ cast, images, compact, className }: {
   if (!cast.length) return null;
   return (
     <section className={cn("flex flex-col gap-2.5", className)}>
-      <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
         등장인물
         <span className="text-xs font-normal tabular-nums text-muted-foreground">{cast.length}</span>
-      </h2>
+      </h3>
       <ul className={compact ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
         {cast.map((m) => {
           // 대화 화면과 같은 그림·같은 얼굴 위치로 보여 준다.

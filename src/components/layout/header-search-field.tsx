@@ -50,8 +50,8 @@ export function SearchFieldForm({ className, initial = "", autoFocus, mobile }: 
         enterKeyHint="search"
         autoComplete="off"
         aria-label="캐릭터·제작자 검색"
-        placeholder={mobile ? "캐릭터 이름, 소개, 태그, 제작자 닉네임" : "캐릭터 이름, 태그, 제작자 검색"}
-        className={cn("h-10 w-full rounded-full border border-transparent bg-muted pl-10 pr-10 text-sm outline-none transition placeholder:text-muted-foreground hover:border-border focus:border-primary/50 focus:ring-2 focus:ring-primary/15 [&::-webkit-search-cancel-button]:appearance-none", mobile && "h-12 text-base placeholder:text-[15px]")}
+        placeholder={mobile ? "캐릭터 이름, 소개, 태그, 제작자 닉네임" : "작품, 태그, 제작자 검색"}
+        className={cn("h-11 w-full rounded-full border border-border bg-card pl-10 pr-11 text-sm outline-none transition placeholder:text-subtle hover:border-input focus:border-primary focus:ring-2 focus:ring-primary/25 [&::-webkit-search-cancel-button]:appearance-none", mobile && "h-12 text-base placeholder:text-[15px]")}
       />
       {value && (
         <button
@@ -61,7 +61,7 @@ export function SearchFieldForm({ className, initial = "", autoFocus, mobile }: 
             inputRef.current?.focus();
           }}
           aria-label="검색어 지우기"
-          className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-accent hover:text-foreground"
         >
           <X aria-hidden className="size-4" />
         </button>

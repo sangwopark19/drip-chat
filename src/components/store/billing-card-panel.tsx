@@ -64,7 +64,7 @@ export function BillingCardPanel({ card }: { card: BillingCardSummary | null }) 
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-background/40 p-3.5">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
         <CreditCard className="size-4" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -72,7 +72,7 @@ export function BillingCardPanel({ card }: { card: BillingCardSummary | null }) 
           <>
             <p className="flex items-center gap-1.5 text-sm font-medium">
               {card.issuer}
-              <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-semibold text-muted-foreground">
+              <span className="rounded-full bg-muted px-1.5 py-px text-xs font-semibold text-muted-foreground">
                 {card.checkCard ? "체크" : "신용"}
               </span>
             </p>
@@ -90,16 +90,16 @@ export function BillingCardPanel({ card }: { card: BillingCardSummary | null }) 
       <div className="flex shrink-0 gap-1.5">
         {card ? (
           <>
-            <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setOpen(true)} className="rounded-lg">
+            <Button type="button" variant="outline" size="lg" className="px-4" disabled={pending} onClick={() => setOpen(true)}>
               카드 변경
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => setConfirmDelete(true)} className="rounded-lg">
+            <Button type="button" variant="ghost" size="lg" className="px-4" disabled={pending} onClick={() => setConfirmDelete(true)}>
               {pending && !open && <Loader2 className="animate-spin" />}
               삭제
             </Button>
           </>
         ) : (
-          <Button type="button" size="sm" disabled={pending} onClick={() => setOpen(true)} className="bg-brand rounded-lg font-semibold text-white">
+          <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => setOpen(true)}>
             {pending && !open && <Loader2 className="animate-spin" />}
             카드 등록
           </Button>
@@ -143,7 +143,7 @@ export function BillingCardPanel({ card }: { card: BillingCardSummary | null }) 
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
               취소
             </Button>
-            <Button type="button" onClick={onRegister} disabled={!agreed || pending} className="bg-brand font-semibold text-white">
+            <Button type="button" onClick={onRegister} disabled={!agreed || pending} className="font-semibold">
               {pending && <Loader2 className="animate-spin" />}
               카드 등록하기
             </Button>

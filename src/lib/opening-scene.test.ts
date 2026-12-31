@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { publicScene } from "./opening-scene";
+import { openingReplies, publicScene } from "./opening-scene";
 
 it("첫 장면은 지정한 첫 화자와 명시한 각 화자를 구분하고, 공개 얼굴과 본문만 내보낸다", () => {
   const scene = publicScene(
@@ -29,4 +29,9 @@ it("첫 장면은 지정한 첫 화자와 명시한 각 화자를 구분하고, 
   assert.equal(scene.faces.find((f) => f.name === "서하")?.imageUrl, "/main");
   assert.equal(scene.playGuide, "하나\n둘");
   assert.doesNotMatch(JSON.stringify(scene), /비밀|secret|locked|선배|@/);
+});
+
+it("추천 답장은 빈 칸과 긴 글을 걸러도 저장된 번호를 지킨다", () => {
+  const scenario = { replySuggestions: ["  ", "{{char}}를 본다.", "가".repeat(11), "나도."] };
+  assert.deepEqual(openingReplies(scenario, { user: "당신", char: "서하" }, [], 10), [{ index: 1, text: "서하를 본다." }, { index: 3, text: "나도." }]);
 });

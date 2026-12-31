@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, LockKeyhole } from "lucide-react";
+import { OpenAdultButton } from "./open-adult-button";
 import type { PublicCover } from "@/lib/queries/public-covers";
 import { PosterImage } from "./poster-image";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ export function AdultGate({ destination, guest, verified, expired, bonus, colors
 }) {
   const detail = destination !== "/adult";
   const title = verified ? "성인작 보기가 꺼져 있어요" : expired ? "성인 인증 기간이 끝났어요" : "만 19세 이상만 볼 수 있어요";
-  const action = guest ? "로그인하고 성인 인증하기" : verified ? "성인작 보기 설정하기" : expired ? "다시 인증하기" : "성인 인증하기";
+  const action = guest ? "로그인하고 성인 인증하기" : expired ? "다시 인증하기" : "성인 인증하기";
   return (
     <section className={cn("mx-auto flex w-full flex-col items-center justify-center gap-6 px-2 py-7 text-center sm:py-12",
       detail ? "min-h-[60dvh] max-w-3xl md:flex-row md:gap-10 md:text-left" : "max-w-sm")}>
@@ -50,14 +51,16 @@ export function AdultGate({ destination, guest, verified, expired, bonus, colors
         {preview && <p className="border-b pb-5 text-base leading-relaxed break-words">{preview.intro}</p>}
         <p className="text-sm leading-relaxed text-balance text-muted-foreground">
           {preview ? "작품 본문과 대화는 만 19세 이상만 이용할 수 있어요." : verified ? "성인작 보기를 켜면 홈과 검색에도 성인 작품이 함께 표시돼요."
-            : "휴대폰으로 성인 인증을 마친 뒤 ‘성인작 보기’를 직접 켜 주세요."}
+            : "휴대폰으로 성인 인증을 마치면 바로 볼 수 있어요."}
         </p>
         {guest && bonus && (
           <p className="mt-2 text-sm font-medium">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME} 지급 · {SIGNUP_BONUS_DAYS}일간 사용</p>
         )}
-        <Button asChild className="bg-brand mt-1 h-12 w-full rounded-xl font-semibold text-white">
-          <Link prefetch={false} href={adultEntryHref(destination, guest)}>{action}<ArrowRight /></Link>
-        </Button>
+        {verified ? <OpenAdultButton /> : (
+          <Button asChild className="mt-1 h-12 w-full font-semibold">
+            <Link prefetch={false} href={adultEntryHref(destination, guest)}>{action}<ArrowRight /></Link>
+          </Button>
+        )}
         <Link href="/" className="inline-flex min-h-11 items-center justify-center text-sm text-muted-foreground hover:text-foreground">
           홈으로 돌아가기
         </Link>

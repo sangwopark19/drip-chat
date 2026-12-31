@@ -15,22 +15,6 @@
     "model": "gpt-image-2-5-flare-edit",
     "at": "2026-10-26T09:36:35.826Z"
   },
-  "/images/preference/all.webp": {
-    "model": "OpenAI Image Gen",
-    "at": "2026-12-18T05:19:34.362Z"
-  },
-  "/images/preference/bl.webp": {
-    "model": "OpenAI Image Gen",
-    "at": "2026-12-18T05:19:34.362Z"
-  },
-  "/images/preference/gl.webp": {
-    "model": "grok-imagine-image-2-0",
-    "at": "2026-11-11T05:47:19.044Z"
-  },
-  "/images/preference/hl.webp": {
-    "model": "OpenAI Image Gen",
-    "at": "2026-12-18T05:19:34.362Z"
-  },
   "/seed/banners/ai-image.webp": {
     "model": "gpt-image-2",
     "at": "2026-10-15T04:02:43.743Z"

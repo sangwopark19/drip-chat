@@ -18,6 +18,7 @@ import {
   type Character,
 } from "@/db/schema";
 import { notBlockedWork } from "@/lib/access/blocks";
+import { mergeTags, tagKey } from "@/lib/discover";
 import type { Collection } from "@/lib/genre";
 import { publicLikeCount } from "@/lib/like-counts";
 import { pairingPreferenceOf, pairingsFor } from "@/lib/pairing";
@@ -174,7 +175,7 @@ function escapeLike(value: string) {
   return value.replaceAll(/[%_\\]/g, (m) => `\\${m}`);
 }
 
-/** 태그 이름이 정확히 일치하는 캐릭터 ID 서브쿼리 */
+/** 이 태그를 단 캐릭터 ID 서브쿼리. 대소문자만 다른 이름(#bl·#BL)은 같은 태그로 본다 (lib/discover.ts tagKey) */
 function hasTag(name: string) {
   return inArray(
     characters.id,
@@ -182,7 +183,7 @@ function hasTag(name: string) {
       .select({ id: characterTags.characterId })
       .from(characterTags)
       .innerJoin(tags, eq(tags.id, characterTags.tagId))
-      .where(eq(tags.name, name)),
+      .where(sql`lower(${tags.name}) = lower(${name})`),
   );
 }
 
@@ -212,7 +213,7 @@ function collectionWhere(opts: Collection) {
 /** 실제로 이 화면에서 볼 수 있는 작품의 소재만 제안한다. 태그 없는 작품도 목록에는 남는다. */
 export async function collectionTopics(viewer: CurrentUser | null, collection: Collection) {
   await connection();
-  const rows = await db.select({ name: tags.name }).from(characterTags)
+  const rows = await db.select({ name: tags.name, count: sql<number>`count(*)::int` }).from(characterTags)
     .innerJoin(tags, eq(tags.id, characterTags.tagId))
     .innerJoin(characters, eq(characters.id, characterTags.characterId))
     .where(and(
@@ -223,8 +224,8 @@ export async function collectionTopics(viewer: CurrentUser | null, collection: C
     ))
     .groupBy(tags.name)
     .orderBy(desc(sql`count(*)`), tags.name)
-    .limit(10);
-  return rows.map((r) => r.name);
+    .limit(20);
+  return mergeTags(rows).slice(0, 10).map((r) => r.name);
 }
 
 // ── 목록 ────────────────────────────────────────────────────────────────
@@ -607,10 +608,10 @@ export async function hasLiked(userId: string, characterId: string) {
 
 // ── 태그·카테고리 ───────────────────────────────────────────────────────
 
-/** 노출 가능한 캐릭터에 많이 쓰인 태그 (viewer가 차단한 태그는 집계에서 빠진다) */
+/** 노출 가능한 캐릭터에 많이 쓰인 태그 (viewer가 차단한 태그는 집계에서 빠지고, 대소문자만 다른 태그는 하나로 합친다) */
 export async function popularTags(limit = 40, viewer: CurrentUser | null = null, opts: { adultOnly?: boolean } = {}) {
   await connection();
-  return popularTagQuery(limit, viewer, opts.adultOnly);
+  return mergeTags(await popularTagQuery(limit, viewer, opts.adultOnly));
 }
 
 function popularTagQuery(limit: number, viewer: CurrentUser | null, adultOnly = false) {
@@ -661,7 +662,7 @@ export async function explorerTags(viewer: CurrentUser | null) {
     if (count === null) primary.push({ name });
     else popular.push({ name, count });
   }
-  return { primary, popular };
+  return { primary: primary.filter(({ name }, i) => primary.findIndex((p) => tagKey(p.name) === tagKey(name)) === i), popular: mergeTags(popular) };
 }
 
 export async function listCategories() {

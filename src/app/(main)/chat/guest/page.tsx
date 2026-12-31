@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { ChatSkeleton } from "@/components/chat/chat-skeleton";
 import { guestPath } from "@/lib/guest/scenes";
 import { guestWork } from "@/lib/guest/store";
 import { isPublicWork } from "@/lib/public-work";
@@ -11,7 +12,7 @@ import { JoinRoom } from "./join-room";
 export const metadata = { title: "대화 이어가기", robots: { index: false } };
 
 export default function GuestReturn({ searchParams }: PageProps<"/chat/guest">) {
-  return <Suspense fallback={null}><Return searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<ChatSkeleton />}><Return searchParams={searchParams} /></Suspense>;
 }
 
 async function Return({ searchParams }: Pick<PageProps<"/chat/guest">, "searchParams">) {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Gift, Megaphone, Pin, Scale, Sparkles, type LucideIcon } from "lucide-react";
+import { EmptyState } from "@/components/discover/section";
 import { Button } from "@/components/ui/button";
 import { formatDate, isNew } from "@/lib/format";
 import { notificationGroupLabel, notificationGroupOf, type NotificationGroupKey } from "@/lib/notification-groups";
@@ -7,11 +8,11 @@ import { cn } from "@/lib/utils";
 import { noticeCategory } from "./constants";
 
 /*
- * 공지 목록 (/notices, 알림 화면 '공지' 탭). 알림 화면과 같은 결로 고정 · 오늘 · 어제 · 이번 주 · 이전 묶음마다 흰 카드 하나를 두고,
+ * 공지 목록 (/notices, 알림 화면 '공지'). 알림 화면과 같은 결로 고정 · 오늘 · 어제 · 이번 주 · 이전 묶음마다 줄 목록을 두고,
  * 분류는 회색 동그라미 아이콘과 날짜 앞 글자로 보인다. 강조색은 새 공지 점에만 쓴다.
  */
 
-/** 흰 카드 바탕 (홈·마이페이지·알림 목록과 같은 값) */
+/** 공지 상세의 카드 바탕 */
 export const NOTICE_CARD = "border border-border/70 bg-card";
 
 const CATEGORY_ICON: Record<string, LucideIcon> = { notice: Megaphone, update: Sparkles, event: Gift, policy: Scale };
@@ -21,7 +22,7 @@ export type NoticeListItem = { id: string; category: string; title: string; pinn
 /** 분류 · 날짜 줄 (목록과 상세가 함께 쓴다). 고정 공지는 핀을 붙인다. */
 export function NoticeMeta({ category, pinned, publishedAt, className }: { category: string; pinned: boolean; publishedAt: Date; className?: string }) {
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground", className)}>
+    <span className={cn("inline-flex flex-wrap items-center gap-x-1 text-label text-muted-foreground", className)}>
       {pinned && <Pin className="size-3 shrink-0 fill-current" aria-label="고정" />}
       <span>{noticeCategory(category).label}</span>
       <span aria-hidden>·</span>
@@ -57,40 +58,28 @@ export function NoticeList({
   /** 이 시각 이후 공지에 '새 글' 점을 찍는다 (로그인하지 않았으면 7일 이내) */
   lastReadAt?: Date | null;
 }) {
-  if (items.length === 0) {
-    return (
-      <div className={cn("flex flex-col items-center gap-3 rounded-2xl px-6 py-16 text-center", NOTICE_CARD)}>
-        <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
-          <Megaphone className="size-6" />
-        </span>
-        <div className="flex flex-col gap-1">
-          <p className="font-semibold">등록된 공지가 없어요</p>
-          <p className="text-sm text-muted-foreground">새 소식이 생기면 이곳에서 알려 드릴게요.</p>
-        </div>
-      </div>
-    );
-  }
+  if (items.length === 0) return <EmptyState title="등록된 공지가 없어요" />;
   // 묶음은 서버에서 정한다. 이 목록은 listNotices(connection()을 먼저 부른다) 뒤에만 그려진다.
   const now = new Date();
   return (
     <div className="flex flex-col gap-5">
       {groupNotices(items, now).map((g) => (
         <section key={g.key} aria-labelledby={`notice-group-${g.key}`} className="flex flex-col gap-2">
-          <h2 id={`notice-group-${g.key}`} className="px-1 text-base font-bold tracking-tight lg:text-lg">
+          <h2 id={`notice-group-${g.key}`} className="text-title font-bold">
             {g.label}
           </h2>
-          <ul className="flex flex-col border-y">
+          <ul className="flex flex-col">
             {g.items.map((n) => {
               const fresh = lastReadAt === undefined ? false : lastReadAt ? n.publishedAt > lastReadAt : isNew(n.publishedAt);
               const Icon = CATEGORY_ICON[n.category] ?? Megaphone;
               return (
-                <li key={n.id} className="border-b border-border/60 last:border-b-0">
-                  <Link href={`/notices/${n.id}`} className="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40 sm:px-5">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/60">
+                <li key={n.id} className="border-b border-border/50 last:border-b-0">
+                  <Link href={`/notices/${n.id}`} className="flex items-start gap-3 rounded-lg py-3.5 transition-colors hover:bg-foreground/[0.03] focus-visible:-outline-offset-2">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                       <Icon aria-hidden className="size-[18px]" />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
-                      <span className={cn("line-clamp-2 break-keep text-sm leading-snug [overflow-wrap:anywhere]", fresh ? "font-semibold" : "font-medium text-foreground/85")}>
+                      <span className={cn("line-clamp-2 break-keep text-body leading-snug [overflow-wrap:anywhere]", fresh ? "font-semibold" : "font-medium text-foreground/85")}>
                         {n.title}
                       </span>
                       <NoticeMeta category={n.category} pinned={n.pinned} publishedAt={n.publishedAt} />
@@ -108,7 +97,7 @@ export function NoticeList({
         </section>
       ))}
       {hasMore && (
-        <Button asChild variant="outline" className="h-10 rounded-full bg-card">
+        <Button asChild variant="outline" size="lg" className="self-center">
           <Link href={moreHref} scroll={false}>
             더 보기
           </Link>

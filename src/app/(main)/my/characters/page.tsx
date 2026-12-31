@@ -14,7 +14,6 @@ import { db } from "@/db";
 import { characterDrafts, characters } from "@/db/schema";
 import { publicLikeCount } from "@/lib/like-counts";
 import { STAR_NAME } from "@/lib/config";
-import { homeSerif } from "@/lib/fonts";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -22,13 +21,13 @@ export const metadata: Metadata = { title: "내 캐릭터" };
 
 /*
  * 내 캐릭터. 머리(만들기·세계관) → 보유 플로린과 수익 바로 가기 → 분류 밑줄 탭·정렬 → 작품 줄 카드 순서다.
- * 홈·상점과 같은 흰 카드 결이고, 캐릭터 이름은 명조(font-serif, homeSerif.variable)로 세운다.
+ * 홈·상점과 같은 흰 카드 결이다.
  */
 export default function MyCharactersPage({ searchParams }: PageProps<"/my/characters">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
       <div className="grid grid-cols-[1fr_auto] items-center gap-3 sm:grid-cols-[1fr_auto_auto]">
-        <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">내 캐릭터</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">내 캐릭터</h1>
         <div className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1">
           <Button asChild variant="outline" className="h-10 flex-1 sm:flex-none">
             <Link href="/my/worlds"><Globe /> 내 세계관</Link>
@@ -129,7 +128,7 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
           <Star aria-hidden className="size-4 shrink-0 fill-amber-400 text-amber-400" />
           <span className="truncate">
             보유 {STAR_NAME}
-            <span className="ml-1.5 font-serif font-bold tabular-nums">{me.stars.toLocaleString()}</span>
+            <span className="ml-1.5 font-bold tabular-nums">{me.stars.toLocaleString()}</span>
           </span>
           <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-2 text-[13px] text-muted-foreground group-hover:text-foreground">
             제작자 수익 <ChevronRight aria-hidden className="size-4" />

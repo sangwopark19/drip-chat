@@ -11,7 +11,6 @@ import { CARD } from "@/components/home/home-sections";
 import { PostCard } from "@/components/posts/post-card";
 import { PostComposer } from "@/components/posts/post-composer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { homeSerif } from "@/lib/fonts";
 import { listCharacters } from "@/lib/queries/characters";
 import { countCreatorPosts, getCreatorProfile, listCreatorPosts } from "@/lib/queries/creator";
 import { getCurrentUser } from "@/lib/session";
@@ -27,7 +26,7 @@ export const metadata: Metadata = { title: "제작자" };
  */
 export default function CreatorPage({ params, searchParams }: PageProps<"/creator/[id]">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-7 py-6 sm:py-8 lg:gap-9")}>
+    <div className="catalog-width flex flex-col gap-7 py-6 sm:py-8 lg:gap-9">
       <Suspense fallback={<CreatorSkeleton />}>
         <Creator params={params} searchParams={searchParams} />
       </Suspense>

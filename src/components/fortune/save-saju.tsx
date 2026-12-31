@@ -60,7 +60,7 @@ export function SaveSaju({ input, member, savable, resume, onLeave }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <p className="break-keep text-xs leading-relaxed text-muted-foreground">생년월일과 성별은 기본 프로필에, 태어난 시각과 운세 결과는 내 사주에 저장해요. 설정과 마이페이지에서 언제든 지울 수 있어요.</p>
-      <Button type="button" variant="outline" size="lg" className="h-12 rounded-xl text-base" disabled={pending} onClick={press}>
+      <Button type="button" variant="outline" size="lg" className="h-12 text-base" disabled={pending} onClick={press}>
         {pending && <Loader2 className="animate-spin" />}내 사주 저장
       </Button>
       <p className="text-xs text-muted-foreground">내 생년월일만 저장할 수 있어요.</p>
@@ -80,8 +80,8 @@ export function SaveSaju({ input, member, savable, resume, onLeave }: Props) {
 export function JoinLinks({ next, onLeave }: { next: string; onLeave?: () => void }) {
   return (
     <>
-      <Button asChild size="lg" className="h-12 rounded-xl text-base"><Link href={withNext("/signup", next)} onClick={onLeave}>회원가입</Link></Button>
-      <Button asChild size="lg" variant="outline" className="h-12 rounded-xl text-base"><Link href={withNext("/login", next)} onClick={onLeave}>로그인</Link></Button>
+      <Button asChild size="lg" className="h-12 text-base"><Link href={withNext("/signup", next)} onClick={onLeave}>회원가입</Link></Button>
+      <Button asChild size="lg" variant="outline" className="h-12 text-base"><Link href={withNext("/login", next)} onClick={onLeave}>로그인</Link></Button>
     </>
   );
 }

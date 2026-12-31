@@ -11,7 +11,7 @@ import { ADULT_MIN_AGE, VERIFY_RESULT_MESSAGES, type VerifyResult } from "@/lib/
 export function AdultCheck({ fromRoom }: { fromRoom: boolean }) {
   return (
     <section aria-labelledby="adult-check-title" className="flex items-start gap-3 rounded-xl border border-border/70 p-3.5">
-      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-red-600 text-sm font-black text-red-500">
+      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-red-600 text-sm font-black text-red-700 dark:border-red-500 dark:text-red-400">
         {ADULT_MIN_AGE}
       </span>
       <div className="flex min-w-0 flex-col gap-1 break-keep">

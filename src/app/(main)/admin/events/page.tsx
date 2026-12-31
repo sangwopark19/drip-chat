@@ -21,7 +21,7 @@ export default function AdminEventsPage() {
         title="이벤트"
         description="이벤트를 만들고 고치며, 혜택 받은 사람과 공모전 응모작을 보고 명단을 내려받아요. 회수나 정지는 이름을 눌러 사용자 화면에서 해요."
         action={
-          <Button asChild className="h-9 rounded-xl px-3.5">
+          <Button asChild className="h-9 px-3.5">
             <Link href="/admin/events/new">
               <Plus /> 새 이벤트
             </Link>

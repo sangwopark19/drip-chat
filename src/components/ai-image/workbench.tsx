@@ -243,7 +243,7 @@ function ImageViewer({
           <div className="relative flex flex-col items-center justify-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={current.url} alt="AI가 만든 그림" className="max-h-[80dvh] w-auto rounded-xl object-contain" />
-            <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] text-white">{AI_IMAGE_LABEL}</span>
+            <span className="rounded-full bg-black/60 px-2.5 py-1 text-xs text-white">{AI_IMAGE_LABEL}</span>
             {images.length > 1 && (
               <>
                 <Button

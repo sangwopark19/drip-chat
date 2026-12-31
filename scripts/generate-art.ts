@@ -7,11 +7,9 @@ import {
   BANNER_ART,
   CHARACTER_ART,
   CREATOR_ART,
-  UI_ART,
   bannerImagePath,
   characterImagePath,
   creatorAvatarPath,
-  uiImagePath,
   type BannerArt,
   type CharacterArt,
 } from "./art/manifest";
@@ -130,7 +128,6 @@ function buildJobs(): Job[] {
   }
   const scenes: [string, BannerArt, [number, number]][] = [
     ...Object.entries(BANNER_ART).map(([key, b]): [string, BannerArt, [number, number]] => [bannerImagePath(key), b, b.aspect === "4:5" ? [800, 1000] : [1600, 686]]),
-    ...Object.entries(UI_ART).map(([key, b]): [string, BannerArt, [number, number]] => [uiImagePath(key), b, [1248, 416]]),
   ];
   for (const [id, b, size] of scenes) {
     const layout =

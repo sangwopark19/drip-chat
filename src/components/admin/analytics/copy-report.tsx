@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 export function CopyReport({ text }: { text: string }) {
-  return <Button type="button" size="sm" className="rounded-lg" onClick={async () => {
+  return <Button type="button" size="sm" onClick={async () => {
     try {
       await navigator.clipboard.writeText(text);
       toast.success("복사했어요. 메신저에 붙여 넣으세요.");

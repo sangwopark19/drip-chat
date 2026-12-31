@@ -36,7 +36,6 @@ import {
   refreshCreatorGrade,
 } from "@/lib/creator";
 import { CLOSED_BETA_COHORT, hasFoundingRateBonus } from "@/lib/creator-rates";
-import { homeSerif } from "@/lib/fonts";
 import { FOUNDING_ACTIVITY_DAYS, FOUNDING_LABEL, FOUNDING_REST_AFTER } from "@/lib/founding";
 import { compactNumber } from "@/lib/format";
 import { listCharacters } from "@/lib/queries/characters";
@@ -56,14 +55,13 @@ const percent = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
 /*
  * 제작자 클럽. 수익 화면(me/earnings)과 같은 배치·흰 카드 결이다:
  * 휴대폰은 내 등급 → 내용 한 줄, 1024px 이상은 왼쪽에 내용(베타 제작자·팬 유입·IP 트랙·등급표), 오른쪽에 내 등급 카드를 따라오게 고정한다.
- * 등급 이름·숫자·섹션 제목은 명조(font-serif, homeSerif.variable)로 세운다.
  * 왼쪽 칸은 1024~1280px에서 좁아지므로 칸 안 부품(등급표·IP 트랙)은 화면 폭이 아니라 카드 폭(@container)으로 나눈다.
  */
 export default function CreatorClubPage({ searchParams }: PageProps<"/creator-club">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">제작자 클럽</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">제작자 클럽</h1>
         <p className="text-[13px] leading-relaxed text-muted-foreground lg:text-sm">
           캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 배분율도 함께 올라가요.
         </p>
@@ -134,8 +132,8 @@ function LoginCard() {
         <Crown aria-hidden className="size-4 text-amber-400" />
         나의 등급
       </p>
-      <p className="font-serif text-lg font-bold leading-snug tracking-tight">로그인하고 내 제작자 등급을 확인해 보세요</p>
-      <Button asChild className="bg-brand h-10 rounded-xl font-semibold text-white">
+      <p className="text-lg font-bold leading-snug tracking-tight">로그인하고 내 제작자 등급을 확인해 보세요</p>
+      <Button asChild className="h-10 font-semibold">
         <Link href="/login?next=/creator-club">로그인</Link>
       </Button>
     </section>
@@ -167,7 +165,7 @@ async function MyGradeCard({ userId, grade }: { userId: string; grade: string })
             <Link href="/me/earnings">수익 보기</Link>
           </Button>
         </div>
-        <p className={cn("font-serif font-bold leading-tight tracking-tight", none ? "text-2xl" : "text-[34px] lg:text-[40px]")}>
+        <p className={cn("font-bold leading-tight tracking-tight", none ? "text-2xl" : "text-[34px] lg:text-[40px]")}>
           {none ? "아직 등급이 없어요" : info.label}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
@@ -241,12 +239,12 @@ async function FoundingCard({ userId }: { userId: string }) {
   return (
     <section className={cn("flex flex-col gap-2 rounded-2xl p-4 sm:p-6", CARD)}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight lg:text-lg">
+        <h2 className="flex items-center gap-1.5 text-base font-bold tracking-tight lg:text-lg">
           <Gem aria-hidden className="size-4 text-sky-400" />
           {FOUNDING_NAME}
           {info.cohort ? ` ${info.cohort}기` : ""}
         </h2>
-        <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", STATUS_STYLE[info.status] ?? STATUS_STYLE.resting)}>
+        <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", STATUS_STYLE[info.status] ?? STATUS_STYLE.resting)}>
           {FOUNDING_LABEL[info.status]}
         </span>
       </div>
@@ -294,8 +292,8 @@ async function FanLinkCard({ userId }: { userId: string }) {
       <dl className="grid grid-cols-3 divide-x divide-border/60 border-y border-border/60 py-3">
         {cells.map((c) => (
           <div key={c.label} className="flex flex-col-reverse items-center gap-0.5 px-1 text-center">
-            <dt className="text-[11px] text-muted-foreground">{c.label}</dt>
-            <dd className="font-serif text-base font-bold tabular-nums">{c.value}</dd>
+            <dt className="text-xs text-muted-foreground">{c.label}</dt>
+            <dd className="text-base font-bold tabular-nums">{c.value}</dd>
           </div>
         ))}
       </dl>
@@ -320,7 +318,7 @@ async function IpTrackCard({ userId }: { userId: string }) {
       <ul className="@container flex flex-col divide-y divide-border/60 border-t border-border/60">
         {items.slice(0, 10).map((c) => (
           <li key={c.id} className="flex flex-col gap-2.5 py-3.5 last:pb-0">
-            <Link href={`/character/${c.id}`} className="w-fit max-w-full truncate font-serif text-sm font-bold hover:text-primary">
+            <Link href={`/character/${c.id}`} className="w-fit max-w-full truncate text-sm font-bold hover:text-primary">
               {c.name}
             </Link>
             <div className="grid gap-2.5 @[30rem]:grid-cols-3 @[30rem]:gap-4">
@@ -328,7 +326,7 @@ async function IpTrackCard({ userId }: { userId: string }) {
                 const value = c[g.key];
                 return (
                   <div key={g.key} className="flex flex-col gap-1">
-                    <div className="flex justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                    <div className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                       <span>{g.label}</span>
                       <span>
                         <span className="font-semibold text-foreground">{compactNumber(value)}</span> / {compactNumber(g.goal)}
@@ -390,7 +388,7 @@ function GradeTable({ current }: { current: string | null }) {
                 아른 온리 작품
               </th>
             </tr>
-            <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
+            <tr className="border-b border-border/60 text-left text-xs text-muted-foreground">
               <th className="pb-2 pr-2 font-normal">기본</th>
               <th className="pb-2 pr-2 font-normal text-sky-400">{FOUNDING_NAME}</th>
               <th className="pb-2 pr-2 font-normal">기본</th>
@@ -418,9 +416,9 @@ function GradeTable({ current }: { current: string | null }) {
                     <td className="py-2.5 pr-2 tabular-nums">{compactNumber(g.followers)}명</td>
                   </>
                 )}
-                <td className="py-2.5 pr-2 font-serif font-bold tabular-nums">{percent(g.rate)}</td>
+                <td className="py-2.5 pr-2 font-bold tabular-nums">{percent(g.rate)}</td>
                 <td className="py-2.5 pr-2 tabular-nums text-sky-400">{percent(g.rate + FOUNDING_BONUS_RATE)}</td>
-                <td className="py-2.5 pr-2 font-serif font-bold tabular-nums text-amber-400">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
+                <td className="py-2.5 pr-2 font-bold tabular-nums text-amber-400">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
                 <td className="py-2.5 tabular-nums text-sky-400">{percent(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)}</td>
               </tr>
             ))}
@@ -439,15 +437,15 @@ function GradeTable({ current }: { current: string | null }) {
             >
               <div className="flex flex-col gap-1">
                 <GradeBadge grade={{ id: g.id, label: g.label }} className="w-fit" />
-                <p className="text-[11px] text-muted-foreground tabular-nums">{condition(g)}</p>
+                <p className="text-xs text-muted-foreground tabular-nums">{condition(g)}</p>
               </div>
               <dl className="grid grid-cols-2 gap-2">
                 {groups(g).map((x) => (
                   <div key={x.label} className="flex flex-col gap-0.5 rounded-xl bg-muted/40 px-3 py-2">
-                    <dt className={cn("text-[11px] text-muted-foreground", x.tone)}>{x.label}</dt>
+                    <dt className={cn("text-xs text-muted-foreground", x.tone)}>{x.label}</dt>
                     <dd className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-                      <span className={cn("font-serif text-base font-bold", x.tone)}>{percent(x.base)}</span>
-                      <span className="text-[11px] text-sky-400">
+                      <span className={cn("text-base font-bold", x.tone)}>{percent(x.base)}</span>
+                      <span className="text-xs text-sky-400">
                         {FOUNDING_NAME} {percent(x.base + FOUNDING_BONUS_RATE)}
                       </span>
                     </dd>
@@ -498,7 +496,7 @@ async function OfficialTab() {
               <AvatarImg src={c.image} name={c.name} className="size-11" />
               <div className="flex min-w-0 flex-col gap-0.5">
                 <p className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate font-serif text-base font-bold group-hover:text-primary">{c.name}</span>
+                  <span className="truncate text-base font-bold group-hover:text-primary">{c.name}</span>
                   <UserBadge badge={c.badge} />
                   <GradeBadge grade={official} />
                 </p>
@@ -511,7 +509,7 @@ async function OfficialTab() {
             {c.characters.length > 0 && (
               <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:gap-x-4">
                 {c.characters.map((ch) => (
-                  <CoverCard key={ch.id} c={ch} showCreator={false} />
+                  <CoverCard key={ch.id} c={ch} />
                 ))}
               </div>
             )}

@@ -134,7 +134,7 @@ function NavBody({ pathname, counts }: { pathname: string | null; counts: AdminN
       <nav aria-label="관리자 메뉴" className="sticky top-[calc(var(--header-height)+1.5rem)] hidden w-44 shrink-0 flex-col gap-4 self-start lg:flex">
         {GROUPS.map((group) => (
           <div key={group.label} className="flex flex-col gap-0.5">
-            <p className="px-2.5 pb-1 text-[11px] font-semibold text-muted-foreground/80">{group.label}</p>
+            <p className="px-2.5 pb-1 text-xs font-semibold text-subtle">{group.label}</p>
             {group.items.map((item) => {
               const active = isActive(pathname, item.href);
               const n = item.count ? counts[item.count] : 0;
@@ -150,7 +150,7 @@ function NavBody({ pathname, counts }: { pathname: string | null; counts: AdminN
                   <item.icon className={cn("size-4", active && "text-primary")} />
                   <span className="flex-1">{item.label}</span>
                   {n > 0 && (
-                    <span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-5 text-primary-foreground tabular-nums">
+                    <span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 text-primary-foreground tabular-nums">
                       {n > 99 ? "99+" : n}
                     </span>
                   )}

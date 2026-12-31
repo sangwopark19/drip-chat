@@ -472,7 +472,7 @@ export function SettingsForm({ initial, imageModels, chatModels }: { initial: Ap
       </Group>
 
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending} className="h-9 rounded-xl px-4">
+        <Button type="submit" disabled={pending} className="h-9 px-4">
           {pending ? <Loader2 className="animate-spin" /> : <Save />}
           설정 저장
         </Button>
@@ -501,7 +501,7 @@ export function ManualJobs({ yesterday }: { yesterday: string }) {
           <Button
             type="button"
             disabled={settling || !day}
-            className="h-9 rounded-xl px-3.5"
+            className="h-9 px-3.5"
             onClick={() =>
               startSettle(async () => {
                 const result = await runCreatorSettlement(day);
@@ -526,7 +526,7 @@ export function ManualJobs({ yesterday }: { yesterday: string }) {
           type="button"
           variant="outline"
           disabled={expiring}
-          className="h-9 w-fit rounded-xl px-3.5"
+          className="h-9 w-fit px-3.5"
           onClick={() =>
             startExpire(async () => {
               const result = await runExpirePointLots();

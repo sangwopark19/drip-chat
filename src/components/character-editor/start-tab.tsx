@@ -118,7 +118,7 @@ export function StartTab({
                 className={cn("flex h-full min-w-0 items-center gap-1.5 rounded-full pl-3.5", i === 0 ? "pr-3.5" : "pr-1")}
               >
                 {i === 0 && (
-                  <span className="shrink-0 rounded-md bg-primary px-1.5 py-px text-[10px] font-bold text-primary-foreground">기본</span>
+                  <span className="shrink-0 rounded-md bg-primary px-1.5 py-px text-xs font-bold text-primary-foreground">기본</span>
                 )}
                 <span className="max-w-40 truncate">{chipLabel(s, i)}</span>
               </button>

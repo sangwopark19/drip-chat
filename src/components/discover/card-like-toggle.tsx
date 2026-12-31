@@ -47,7 +47,7 @@ export function CardLikeToggle({
       aria-pressed={liked}
       aria-label={`${name ?? ""} ${liked ? "관심 캐릭터에서 빼기" : "관심 캐릭터에 담기"}`.trim()}
       className={cn(
-        "flex size-10 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur transition hover:bg-black/60 disabled:opacity-70",
+        "flex size-11 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur transition hover:bg-black/75 disabled:opacity-70",
         className,
       )}
     >

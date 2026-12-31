@@ -80,7 +80,7 @@ export function ContentSettings({
             <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="show-adult" className="font-semibold">
                 성인 콘텐츠 표시
-                <span className="rounded bg-red-600 px-1 py-px text-[10px] font-bold text-white">19</span>
+                <span className="rounded bg-red-600 px-1 py-px text-xs font-bold text-white">19</span>
               </Label>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 켜면 성인 인증이 필요한 캐릭터도 목록과 검색에 함께 보여요.

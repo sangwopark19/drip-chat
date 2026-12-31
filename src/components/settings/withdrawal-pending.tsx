@@ -51,7 +51,7 @@ export async function WithdrawalPending() {
 
       {mine.length > 0 && (
         <div className="flex flex-col gap-2">
-          <p className="font-serif text-base font-bold tracking-tight">내 캐릭터 내려받기</p>
+          <p className="text-base font-bold tracking-tight">내 캐릭터 내려받기</p>
           <p className="text-xs leading-relaxed text-muted-foreground">
             설정·프롬프트·시작 상황·로어북을 파일로 받을 수 있어요. 삭제된 뒤에는 받을 수 없어요({WITHDRAWAL_GRACE_DAYS}일 대기).
           </p>

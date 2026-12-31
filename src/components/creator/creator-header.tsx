@@ -21,7 +21,6 @@ export type CreatorRelation = {
 /**
  * 제작자 프로필 머리. 좁은 화면은 가운데 정렬로 쌓고, 넓은 화면은 사진 | 이름·소개·수치 | 버튼으로 가로로 놓는다.
  * 수치는 작품 쪽(캐릭터·누적 대화)을 앞에 둔 한 줄이다. 강조색 버튼은 팔로우 하나만 쓴다.
- * 이름의 명조는 페이지 바깥의 homeSerif.variable로 켠다.
  */
 export function CreatorHeader({ creator, relation }: { creator: CreatorProfileData; relation: CreatorRelation }) {
   const stats = [
@@ -37,16 +36,16 @@ export function CreatorHeader({ creator, relation }: { creator: CreatorProfileDa
     <section className="flex flex-col items-center gap-5 text-center md:flex-row md:items-start md:gap-6 md:text-left lg:gap-8">
       <Avatar className="size-24 border border-border/60 shadow-sm lg:size-28">
         <AvatarImage src={creator.image ?? undefined} alt="" />
-        <AvatarFallback className="bg-brand text-3xl font-bold text-white">{creator.name.slice(0, 1)}</AvatarFallback>
+        <AvatarFallback className="bg-muted text-3xl font-bold text-muted-foreground">{creator.name.slice(0, 1)}</AvatarFallback>
       </Avatar>
 
       <div className="flex w-full min-w-0 flex-1 flex-col items-center gap-2.5 md:items-start md:pt-1">
         <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1.5 md:justify-start">
-          <h1 className="min-w-0 truncate font-serif text-2xl font-bold tracking-tight lg:text-[28px]">{creator.name}</h1>
+          <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight lg:text-[28px]">{creator.name}</h1>
           <UserBadge badge={creator.badge} showName />
           <GradeBadge grade={creator.grade} />
           {creator.supporter && (
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-400 ring-1 ring-amber-500/30">서포터</span>
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-400 ring-1 ring-amber-500/30">서포터</span>
           )}
         </div>
         <p className="max-w-xl whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{creator.bio || "아직 소개가 없어요."}</p>
@@ -85,7 +84,7 @@ export function CreatorHeader({ creator, relation }: { creator: CreatorProfileDa
                 (relation.loggedIn ? (
                   <FollowButton creatorId={creator.id} following={relation.following} className="h-10 flex-1 px-6 md:flex-none" />
                 ) : (
-                  <Button asChild className="bg-brand h-10 flex-1 rounded-full px-6 font-semibold text-white md:flex-none">
+                  <Button asChild className="h-10 flex-1 rounded-full px-6 font-semibold md:flex-none">
                     <Link href={`/login?next=${encodeURIComponent(path)}`}>
                       <UserPlus /> 팔로우
                     </Link>

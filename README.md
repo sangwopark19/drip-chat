@@ -115,7 +115,7 @@ PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`bui
 
 ### 시드 이미지
 
-`scripts/art/manifest.ts`에는 캐릭터 표지·감정 이미지, 배너, 제작자 아바타, 홈 취향 선택 그림의 프롬프트가 있습니다. `pnpm art:generate`는 Venice로 이미지를 만들어 `public/seed/`와 `public/images/`에 WebP로 저장합니다. 현재 취향 선택 그림 세 장은 OpenAI Image Gen으로 별도 제작했습니다. 생성 기록은 `scripts/art/generated.json`에 있습니다.
+`scripts/art/manifest.ts`에는 캐릭터 표지·감정 이미지, 배너, 제작자 아바타의 프롬프트가 있습니다. `pnpm art:generate`는 Venice로 이미지를 만들어 `public/seed/`와 `public/images/`에 WebP로 저장합니다. 생성 기록은 `scripts/art/generated.json`에 있습니다.
 
 - 모델: 기본은 `gpt-image-2`(quality high), 감정 변형·표지 글자는 기본 그림을 `gpt-image-2-edit`로 편집해 같은 인물을 유지합니다. 검열(위반·블러)되면 무검열 모델(`grok-imagine-image-2-0`, 편집은 `grok-imagine-quality-edit`)로 다시 만듭니다. 성인 캐릭터의 선정적 연출(`spicy`)은 `gpt-image-2`가 막으므로 처음부터 무검열 모델을 씁니다.
 - 캐릭터 이미지 순서는 표지(한글 타이틀 로고, 라벨 `표지`) → `기본` → 감정 변형입니다. 대화 중 감정 이미지에는 글자 없는 그림이 나옵니다.

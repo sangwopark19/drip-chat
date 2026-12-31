@@ -15,7 +15,7 @@ import { BIO_MAX, NICKNAME_MAX } from "./limits";
 
 type Profile = { name: string; bio: string; image: string | null };
 
-export function ProfileForm({ profile }: { profile: Profile }) {
+export function ProfileForm({ profile, creator }: { profile: Profile; creator: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState(profile.image);
   const [name, setName] = useState(profile.name);
@@ -81,7 +81,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         >
           <Avatar className="size-24 ring-2 ring-border">
             <AvatarImage src={image ?? undefined} alt="" />
-            <AvatarFallback className="bg-brand text-3xl font-bold text-white">{(name.trim() || "?").slice(0, 1)}</AvatarFallback>
+            <AvatarFallback className="bg-muted text-3xl font-bold text-muted-foreground">{(name.trim() || "?").slice(0, 1)}</AvatarFallback>
           </Avatar>
           <span
             className={cn(
@@ -142,12 +142,12 @@ export function ProfileForm({ profile }: { profile: Profile }) {
             value={bio}
             maxLength={BIO_MAX}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="제작자 페이지에 보일 한 줄 소개를 적어 주세요"
+            placeholder={creator ? "제작자 페이지에 보일 한 줄 소개를 적어 주세요" : "한 줄 소개를 적어 주세요"}
             className="min-h-20 rounded-xl px-3"
           />
         </div>
         <div className="flex justify-end">
-          <Button type="button" onClick={onSave} disabled={!dirty || !name.trim() || saving} className="h-9 rounded-xl px-4">
+          <Button type="button" onClick={onSave} disabled={!dirty || !name.trim() || saving} className="h-9 px-4">
             {saving && <Loader2 className="size-4 animate-spin" />}
             저장
           </Button>

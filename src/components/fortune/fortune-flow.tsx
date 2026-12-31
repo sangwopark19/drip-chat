@@ -28,7 +28,7 @@ function Scene({ kind, onStart }: { kind: FortuneKind; onStart: () => void }) {
         <p className="mb-1.5 text-sm font-bold text-primary">{character.name}</p>
         <p className="break-keep font-serif text-[17px] leading-relaxed">{character.first}</p>
       </div>
-      <Button type="button" size="lg" className="h-12 rounded-xl text-base" onClick={onStart}>{kind === "tarot" ? "카드 섞기" : "운세 보기"}</Button>
+      <Button type="button" size="lg" className="h-12 text-base" onClick={onStart}>{kind === "tarot" ? "카드 섞기" : "운세 보기"}</Button>
     </>
   );
 }

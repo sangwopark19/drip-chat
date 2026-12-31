@@ -68,7 +68,7 @@ async function AdminModels() {
             </h2>
             <p className="text-sm text-muted-foreground">
               차감은 메시지 1회당 {POINT_NAME}이에요. 기본 모델은 하나만 지정할 수 있고, 지정하면 기존 기본 모델은 해제돼요. SALE 배지에
-              할인 전 차감을 넣으면 모델 선택 화면에 취소선으로 보여요.
+              할인 전 차감을 넣으면 그 모델을 골랐을 때 설명에 “평소 ○○크라운”으로 보여요.
             </p>
           </div>
           <SyncModelsButton />

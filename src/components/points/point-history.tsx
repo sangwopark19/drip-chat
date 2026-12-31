@@ -111,7 +111,7 @@ export function PointHistory({ items }: { items: PointHistoryItem[] }) {
               </p>
               <p className="flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums text-muted-foreground">
                 {formatDateTime(tx.createdAt)}
-                {split && <span className="rounded bg-muted px-1 text-[10px] font-medium">{split}</span>}
+                {split && <span className="rounded bg-muted px-1 text-xs font-medium">{split}</span>}
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
@@ -124,7 +124,7 @@ export function PointHistory({ items }: { items: PointHistoryItem[] }) {
                 {positive ? "+" : ""}
                 {tx.amount.toLocaleString()}
               </span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 잔액 {tx.balanceAfter.toLocaleString()}
                 {POINT_NAME}
               </span>

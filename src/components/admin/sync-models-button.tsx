@@ -31,7 +31,7 @@ export function SyncModelsButton() {
         <Checkbox id="sync-add-missing" checked={addMissing} onCheckedChange={(v) => setAddMissing(v === true)} />
         새 모델도 비활성 상태로 추가
       </label>
-      <Button type="button" onClick={onSync} disabled={pending} className="h-9 rounded-xl px-3.5">
+      <Button type="button" onClick={onSync} disabled={pending} className="h-9 px-3.5">
         {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
         Venice 모델 동기화
       </Button>

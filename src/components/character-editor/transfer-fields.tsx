@@ -203,10 +203,10 @@ export function TransferFields({ draft, update, onDone, onDirtyChange, requestAi
           </div>
         ) : (
           <div id="transfer-convert" className={requestAi ? "grid gap-2 sm:grid-cols-2" : "grid"}>
-            <Button type="button" className="h-11 rounded-xl" disabled={reading || !source.trim()} onClick={() => review(source, "local")}>
+            <Button type="button" className="h-11" disabled={reading || !source.trim()} onClick={() => review(source, "local")}>
               변환 미리보기 <ArrowRight aria-hidden />
             </Button>
-            {requestAi && <Button type="button" className="h-11 rounded-xl" variant="outline"
+            {requestAi && <Button type="button" className="h-11" variant="outline"
               disabled={reading || !source.trim() || source.length > AI_TRANSFER_LIMIT} onClick={() => setConfirmAi(true)}>
               <Sparkles aria-hidden /> AI로 항목 나누기
             </Button>}
@@ -300,7 +300,7 @@ export function TransferFields({ draft, update, onDone, onDirtyChange, requestAi
           <p>이미지와 공개 범위는 직접 설정해 주세요. 선택한 항목만 초안에 남으니 원본은 따로 보관해 주세요.</p>
           {rejected > 0 && <p role="status" className="text-destructive">확인이 필요한 항목 {rejected}개는 제외돼요.</p>}
         </div>
-        <Button id="transfer-apply" type="button" className="h-11 rounded-xl" disabled={reading || !selected.length}
+        <Button id="transfer-apply" type="button" className="h-11" disabled={reading || !selected.length}
           onClick={() => replacements.length ? setConfirm(true) : apply()}>
           선택한 {selected.length}개 항목 적용 <ArrowRight aria-hidden />
         </Button>

@@ -146,7 +146,7 @@ export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
           aria-label="사유"
           className="h-9 flex-1 rounded-xl"
         />
-        <Button type="submit" disabled={pending || blocked} className="h-9 rounded-xl px-3.5">
+        <Button type="submit" disabled={pending || blocked} className="h-9 px-3.5">
           {pending ? <Loader2 className="animate-spin" /> : <Send />}
           지급
         </Button>

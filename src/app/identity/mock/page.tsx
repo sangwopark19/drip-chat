@@ -57,13 +57,13 @@ async function MockIdentity({ searchParams }: { searchParams: PageProps<"/identi
           <Label htmlFor="mock-di">DI</Label>
           <Input id="mock-di" name="di" defaultValue="mock-di-1" required className="h-10 rounded-xl px-3" />
         </div>
-        <Button type="submit" className="bg-brand h-10 rounded-xl font-semibold text-white">
+        <Button type="submit" className="h-10 font-semibold">
           인증 완료
         </Button>
       </form>
       <form action={callbackPath} method="get">
         <input type="hidden" name="result" value="cancel" />
-        <Button type="submit" variant="outline" className="h-10 w-full rounded-xl">
+        <Button type="submit" variant="outline" className="h-10 w-full">
           취소
         </Button>
       </form>

@@ -110,7 +110,7 @@ export function ImageViewer({
                   >
                     <ChevronRight />
                   </Button>
-                  <span className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white">
+                  <span className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
                     {(index ?? 0) + 1} / {images.length}
                   </span>
                 </>

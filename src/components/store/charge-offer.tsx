@@ -56,16 +56,16 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
         status={preview.theme === "first" ? "자동 적용" : undefined}
         action={state === "eligible" ? (
           <Button type="button" disabled={disabled} onClick={onRegister}
-            className="bg-brand mt-0.5 min-h-10 self-start rounded-lg text-[13px] font-semibold text-white">쿠폰 받기</Button>
-        ) : state === "verify" ? (
+            size="lg" className="mt-0.5 self-start">쿠폰 받기</Button>
+        ) : state === "verify" || state === "guest" ? (
           <Link href={couponHref(GIFT_CODE)} target={newTab ? "_blank" : undefined} rel="noreferrer"
             onClick={() => trackEvent(`${surface}_coupon_verify`, { state, test })}
-            className="inline-flex min-h-10 items-center self-start text-[13px] font-semibold text-primary underline underline-offset-4">
-            이메일 인증하고 받기{newTab && " (새 탭)"}
+            className="inline-flex min-h-11 items-center self-start text-sub font-semibold text-primary underline underline-offset-4">
+            {state === "guest" ? "가입하고 쿠폰 받기" : "이메일 인증하고 받기"}{newTab && " (새 탭)"}
           </Link>
         ) : null}
       >
-        <p role="status" className="text-[13px] font-medium break-keep">
+        <p role="status" className="text-sub font-medium break-keep">
           {preview.theme === "first" ? "처음 충전하면 자동으로 2배가 돼요."
             : held ? "결제할 때 이번에 쓸지 아껴둘지 고를 수 있어요." : "받아 두면 원하는 결제에 한 번 쓸 수 있어요."}
         </p>
@@ -84,29 +84,32 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
 }
 
 /** 대화방 충전 카드의 쿠폰 한 줄. 받는 양과 조건은 결제 확인 창에서 보여 주고, 여기서는 이어가기 버튼보다 앞세우지 않는다. */
-export function CouponLine({ preview, test, disabled, onRegister }: {
+export function CouponLine({ preview, test, disabled, onRegister, gain }: {
   preview: CouponPreview; test: boolean; disabled: boolean; onRegister: () => void;
+  /** 받아 둔 혜택을 위 버튼의 금액에 쓰면 얼마가 되는지 */
+  gain?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { state } = preview;
   useEffect(() => whenVisible(ref.current, () => trackEvent("room_coupon_visible", { state, test })), [state, test]);
   const until = preview.until && <span className="font-normal text-muted-foreground">{preview.until}</span>;
-  const line = "h-10 w-full gap-2 rounded-xl text-[13px] font-semibold";
+  const line = "h-11 w-full gap-2 text-sub";
   return (
     <div ref={ref}>
       {state === "eligible" ? (
         <Button type="button" variant="outline" className={line} disabled={disabled} onClick={onRegister}>
-          <Ticket aria-hidden className="text-primary" />2배 쿠폰 받기{until}
+          <Ticket aria-hidden />2배 쿠폰 받기{until}
         </Button>
       ) : state === "verify" ? (
         <Button asChild variant="outline" className={line}>
           <Link href={couponHref(GIFT_CODE)} target="_blank" rel="noreferrer" onClick={() => trackEvent("room_coupon_verify", { state, test })}>
-            <Ticket aria-hidden className="text-primary" />이메일 인증하고 2배 쿠폰 받기<span className="sr-only"> (새 탭)</span>
+            <Ticket aria-hidden />이메일 인증하고 2배 쿠폰 받기<span className="sr-only"> (새 탭)</span>
           </Link>
         </Button>
       ) : (
-        <p role="status" className="flex min-h-8 items-center justify-center gap-1.5 text-[13px] font-semibold">
-          <Ticket aria-hidden className="size-4 text-primary" />{preview.theme === "first" ? "첫 충전 2배 자동 적용" : <>2배 쿠폰 있음{until}</>}
+        <p role="status" className="flex min-h-8 flex-wrap items-center justify-center gap-x-1.5 text-sub font-semibold tabular-nums">
+          <Ticket aria-hidden className="size-4 text-primary" />{preview.theme === "first" ? "첫 충전 2배 자동 적용" : "2배 쿠폰 있음"}
+          {gain && <span className="font-normal">{gain}</span>}{preview.theme !== "first" && until}
         </p>
       )}
     </div>

@@ -38,14 +38,14 @@ function SnapshotRow({ item }: { item: DraftSnapshotRow }) {
   return (
     <li className="flex items-center gap-3 py-2.5">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="truncate font-serif text-sm font-bold tracking-tight">{item.name.trim() || "이름 없는 캐릭터"}</p>
+        <p className="truncate text-sm font-bold tracking-tight">{item.name.trim() || "이름 없는 캐릭터"}</p>
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>{relativeTime(item.updatedAt)}</span>
           {item.revision && <span className="font-medium text-sky-400">수정 초안</span>}
           {item.characterStatus === "deleted" && <span className="font-medium">삭제된 캐릭터</span>}
         </p>
       </div>
-      <Button asChild size="sm" variant="outline" className="rounded-lg">
+      <Button asChild size="sm" variant="outline">
         <Link href={href} prefetch={false}>
           불러오기
         </Link>

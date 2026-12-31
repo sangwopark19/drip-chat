@@ -568,7 +568,7 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
  * style을 주면 기본 그림체(웹툰풍 반실사) 대신 그 그림체로 새로 그린다.
  */
 export type BannerArt = {
-  aspect: "21:9" | "3:1" | "4:5";
+  aspect: "21:9" | "4:5";
   prompt: string;
   from?: string;
   text?: string;
@@ -648,43 +648,6 @@ export const BANNER_ART: Record<string, BannerArt> = {
     text: 'Add a small red handwritten sticker near the top-left corner that reads exactly "매일 출석 보상".',
   },
 };
-
-/** 홈 취향 선택. 왼쪽은 화면에서 장르명을 얹고 오른쪽에 장면을 배치한다. */
-const PREFERENCE_STYLE = [
-  "Cinematic Korean romance manhwa for women. All characters are stylish adults in their late twenties.",
-  "Hair-thin graphite lines, loose strands over expressive half-lidded jewel eyes, angular features, delicate blush, restrained cel shading.",
-  "Panorama cropped to 3:1. Keep the left 40% a quiet dark part of the setting; place large faces in the right 60%, eyes near mid-height.",
-].join(" ");
-
-export const UI_ART: Record<string, BannerArt> = {
-  "preference/bl": {
-    aspect: "3:1",
-    style: PREFERENCE_STYLE,
-    prompt: [
-      "On the last train, two men share wired white earphones. A silver-haired man in a gray sweater dozes on the shoulder",
-      "of a dark-haired man in denim, who looks down at him with a secret smile. Indigo city lights reflected in the window.",
-    ].join(" "),
-  },
-  "preference/hl": {
-    aspect: "3:1",
-    style: PREFERENCE_STYLE,
-    prompt: [
-      "Two people catch each other's gaze mid-waltz. A copper-haired woman with jeweled hairpins and a garnet dress",
-      "smiles at a man with long champagne-blond hair tied low and a gold embroidered formal jacket. Candlelit palace ballroom.",
-    ].join(" "),
-  },
-  "preference/all": {
-    aspect: "3:1",
-    style: PREFERENCE_STYLE,
-    prompt: [
-      "Overhead view of two overlapping instant photographs on a plum desk with a wax-sealed letter, rose ribbon and petals.",
-      "One photo shows two men with silver and dark hair sharing earphones on a night train. The other shows a copper-haired",
-      "woman and long-haired blond man in a candlelit ballroom. Both photos are on the right, no people outside them.",
-    ].join(" "),
-  },
-};
-
-export const uiImagePath = (key: string) => `/images/${key}.webp`;
 
 /** 제작자 아바타 (seed CREATORS의 key) */
 export const CREATOR_ART: Record<string, string> = {

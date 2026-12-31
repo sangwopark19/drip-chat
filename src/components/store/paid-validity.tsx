@@ -44,7 +44,7 @@ export async function PaidValidity({ userId }: { userId: string }) {
                 <span className="font-medium tabular-nums">
                   {(live ? lot.remaining : lot.expired).toLocaleString()}
                   {POINT_NAME}
-                  {!live && <span className="ml-1.5 rounded bg-muted px-1 text-[10px] font-medium text-muted-foreground">유효기간 지남</span>}
+                  {!live && <span className="ml-1.5 rounded bg-muted px-1 text-xs font-medium text-muted-foreground">유효기간 지남</span>}
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {lot.origin === "play" ? "Google Play" : "웹"} · {formatDay(lot.chargedAt)} 충전 {lot.amount.toLocaleString()}개
@@ -53,7 +53,7 @@ export async function PaidValidity({ userId }: { userId: string }) {
               <div className="flex flex-col items-end gap-0.5 text-right">
                 {live ? (
                   <>
-                    <span className={cn("tabular-nums", lot.inNoticeWindow && "font-semibold text-amber-500")}>{formatDay(lot.expiresAt)}까지</span>
+                    <span className={cn("tabular-nums", lot.inNoticeWindow && "font-semibold text-amber-700 dark:text-amber-300")}>{formatDay(lot.expiresAt)}까지</span>
                     {lot.inNoticeWindow && (
                       <span className="text-xs text-muted-foreground">
                         {lot.nextExpiry ? `연장하면 ${formatDay(lot.nextExpiry)}까지` : `충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년이라 더 늘릴 수 없어요`}

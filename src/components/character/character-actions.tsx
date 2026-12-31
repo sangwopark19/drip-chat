@@ -7,29 +7,23 @@ import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { ConfirmAction } from "@/components/creator/confirm-action";
 import { withJosa } from "@/lib/josa";
-import { SceneShare } from "./scene-share";
-import type { ShareData } from "@/lib/scene-share";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
 
-/** 캐릭터 프로필 상단: 공유 + 더보기(신고·캐릭터 차단·제작자 차단) */
+/** 제작자 줄 끝의 더보기 (신고·캐릭터 차단·제작자 차단). 내 작품에는 쓰지 않는다 */
 export function CharacterActions({
   characterId,
   characterName,
   creatorId,
   creatorName,
   loggedIn,
-  isOwner,
-  sharing,
 }: {
   characterId: string;
   characterName: string;
   creatorId: string;
   creatorName: string;
   loggedIn: boolean;
-  isOwner: boolean;
-  sharing?: ShareData | null;
 }) {
   const router = useRouter();
   const [reportOpen, setReportOpen] = useState(false);
@@ -52,29 +46,26 @@ export function CharacterActions({
     });
 
   return (
-    <div className="flex shrink-0 items-center">
-      {sharing && <SceneShare work={characterId} name={characterName} data={sharing} />}
-      {!isOwner && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-11 rounded-full" aria-label="더보기" disabled={pending}>
-              <MoreHorizontal />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onSelect={requireLogin(() => setReportOpen(true))}>
-              <Flag /> 캐릭터 신고
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={requireLogin(() => setConfirm("character"))}>
-              <Ban /> 캐릭터 차단
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={requireLogin(() => setConfirm("creator"))}>
-              <UserX /> 제작자 차단
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-lg" className="text-muted-foreground" aria-label="더보기" disabled={pending}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem onSelect={requireLogin(() => setReportOpen(true))}>
+            <Flag /> 캐릭터 신고
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={requireLogin(() => setConfirm("character"))}>
+            <Ban /> 캐릭터 차단
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={requireLogin(() => setConfirm("creator"))}>
+            <UserX /> 제작자 차단
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ConfirmAction
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
@@ -89,6 +80,6 @@ export function CharacterActions({
         onConfirm={() => confirm && block(confirm)}
       />
       {loggedIn && <ReportDialog targetType="character" targetId={characterId} open={reportOpen} onOpenChange={setReportOpen} />}
-    </div>
+    </>
   );
 }

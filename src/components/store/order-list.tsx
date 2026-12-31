@@ -39,9 +39,9 @@ export function OrderList({ items }: { items: OrderRow[] }) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                 <span className="truncate">{o.orderName}</span>
-                <span className={cn("rounded-full px-1.5 py-px text-[10px] font-semibold", status.className)}>{status.label}</span>
+                <span className={cn("rounded-full px-1.5 py-px text-xs font-semibold", status.className)}>{status.label}</span>
                 {o.auto && (
-                  <span className="flex items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-semibold text-primary">
+                  <span className="flex items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-px text-xs font-semibold text-primary">
                     <RefreshCw className="size-2.5" />
                     자동 충전
                   </span>
@@ -51,7 +51,7 @@ export function OrderList({ items }: { items: OrderRow[] }) {
                 {formatDateTime(o.paidAt ?? o.createdAt)} · {o.kind === "pass" ? "이용권" : "충전"} · {method}
               </p>
               {o.refundedAmount > 0 && <p className="text-xs text-muted-foreground">환불 {won(o.refundedAmount)} · 실결제 {won(o.amount - o.refundedAmount)}</p>}
-              {o.status === "failed" && o.failReason && <p className="truncate text-[11px] text-rose-400/80">{o.failReason}</p>}
+              {o.status === "failed" && o.failReason && <p className="truncate text-xs text-rose-400/80">{o.failReason}</p>}
               {requested && (
                 <p className="text-xs text-primary">
                   환불 신청 접수 · 예상 {won(requested.quotedAmount)} · {formatMonthDay(refundDueAt(requested.createdAt))}까지 처리해 드려요

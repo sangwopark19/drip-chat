@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { searchLogs } from "@/db/schema";
@@ -43,7 +43,7 @@ export async function logSearch(query: string, userId: string | null, ip: string
   }
 }
 
-/** 최근 7일 인기 검색어 (사람 수 기준) */
+/** 최근 7일 인기 검색어 (사람 수 기준). 한 글자이거나 자음·모음만 있는 검색어는 누를 뜻이 없어 뺀다 */
 export async function popularSearches(limit = 10) {
   await connection();
   const since = new Date(Date.now() - POPULAR_SEARCH_DAYS * 86_400_000);
@@ -52,7 +52,7 @@ export async function popularSearches(limit = 10) {
   return db
     .select({ query: sql<string>`min(${searchLogs.query})`, count: people })
     .from(searchLogs)
-    .where(gte(searchLogs.createdAt, since))
+    .where(and(gte(searchLogs.createdAt, since), sql`char_length(${searchLogs.query}) > 1`, sql`${searchLogs.query} !~ '^[ㄱ-ㆎ[:space:]]+$'`))
     .groupBy(key)
     .orderBy(desc(people), desc(sql`max(${searchLogs.createdAt})`))
     .limit(limit);
