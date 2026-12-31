@@ -530,7 +530,7 @@ export default function Home() {
                     void refresh();
                   })} />
               )}
-              {screen === "마이" && <Me call={call} profile={age} rooms={rooms} go={(page) => (isTab(page) ? navigate(page) : go(page))} open={open} signOut={signOut} />}
+              {screen === "마이" && <Me call={call} profile={age} rooms={rooms} go={(page) => (isTab(page) ? navigate(page) : go(page))} history={() => go("지갑")} open={open} signOut={signOut} />}
               {screen === "설정" && (
                 <Settings age={age} options={options} reply={reply} lock={lock} busy={busy} call={call}
                   choose={() => { next.current = "마이"; go("준비"); }} account={() => go("계정")} blocks={() => go("차단 관리")} setLock={changeLock}
