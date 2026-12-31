@@ -103,15 +103,18 @@ async function verify() {
         await page.getByText("어서 와요.").waitFor();
         // 하단 탭을 누르면 상세를 닫고 그 목록을 보인다.
         await dispatch("LAND", "rank");
-        await page.getByRole("heading", { name: "캐릭터 랭킹" }).waitFor();
-        assert.equal(await page.getByText("작품 상세").count(), 0);
+        await page.getByRole("heading", { name: "랭킹", exact: true }).waitFor();
+        assert.equal(await page.getByRole("region", { name: "작품 상세" }).count(), 0);
+        await page.getByRole("button", { name: "1위 시계 공방 상세 보기" }).waitFor();
         await page.getByRole("button", { name: "태그", exact: true }).click();
-        await page.getByRole("button", { name: /^#시계/ }).click();
-        await page.getByText("캐릭터 1개").waitFor();
+        await page.getByRole("button", { name: "#시계", exact: true }).click();
+        await page.getByRole("button", { name: "#시계", pressed: true }).waitFor();
         assert.equal(await page.getByRole("button", { name: "겨울 등대 상세 보기" }).count(), 0);
         assert.ok(await page.evaluate(() => [...document.fonts].some((font) => font.family.includes("Hahmlet") && font.status === "loaded")));
         await page.getByRole("button", { name: "시계 공방 상세 보기" }).click();
-        await page.getByRole("radio", { name: /밤의 공방/ }).click();
+        await page.getByRole("button", { name: "밤의 공방", exact: true }).click();
+        await page.getByText("종이 울렸다.").waitFor();
+        assert.equal(await page.getByText("어서 와요.").count(), 0);
         await page.getByRole("button", { name: "대화 시작하기" }).click();
         await page.locator("html[data-room=test]").waitFor();
       } else if (screen === "room") {

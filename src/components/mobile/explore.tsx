@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { ChevronDown, ChevronLeft, ChevronRight, Images, Loader2, MessageCircle, Search, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Loader2, Search, X } from "lucide-react";
 import {
   MARK_A_PATH,
   MARK_ARC_PATH,
@@ -11,9 +11,12 @@ import {
 } from "@/components/brand/logo-paths";
 import { CharacterIntro } from "@/components/character/character-intro";
 import { WorkLead } from "@/components/character/work-lead";
-import { ReplyContent } from "@/components/chat/reply-content";
+import { STORY_LINK, StoryReply, StoryScene } from "@/components/chat/story";
+import { AvatarImg } from "@/components/common/avatar-img";
 import { PosterSummary } from "@/components/home/poster-summary";
+import { cardLine } from "@/lib/character-intro";
 import { segmentReply } from "@/lib/chat-segments";
+import { storyPieces } from "@/lib/chat-story";
 import { pairingBadges } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 
@@ -60,10 +63,15 @@ const tabs = ["홈", "태그", "랭킹"] as const;
 type Tab = (typeof tabs)[number];
 const PAGE = 12;
 const MAX_TAGS = 5;
-// 웹의 신작 기준(NEW_CHARACTER_DAYS)과 같다.
+// 아래 셋은 웹과 같다: 신작 기준(NEW_CHARACTER_DAYS), 가로 줄의 작품 수(HOME_PICK_SIZE)와 줄을 만드는 최소 수(HOME_SECTION_MIN_ITEMS).
 const NEW_DAYS = 30;
-const CHIP = "flex h-[38px] items-center rounded-full border px-3 text-sm font-semibold";
+const ROW = 10;
+const ROW_MIN = 3;
 const PRESS = "transition-opacity active:opacity-70";
+/** 화면에서 가장 중요한 버튼 하나. 웹 Button의 size="cta"와 같은 모양이다. */
+const CTA = cn("inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-[1.375rem] text-body font-bold text-primary-foreground disabled:opacity-50", PRESS);
+/** 화면 끝까지 이어 옆으로 넘기는 줄 */
+const BLEED = "scrollbar-none -mx-[var(--catalog-gutter)] flex gap-2 overflow-x-auto px-[var(--catalog-gutter)]";
 
 /** 기기의 뒤로 가기. 창이 겹쳐 있으면 나중에 연 맨 위 창부터 닫는다. */
 export function closeTopDialog() {
@@ -71,61 +79,89 @@ export function closeTopDialog() {
   dialog?.close();
   return !!dialog;
 }
-function Brand() {
+function Mark({ className }: { className?: string }) {
   return (
-    <span className="inline-flex items-end gap-1.5" aria-label="아른">
-      <svg aria-hidden viewBox={MARK_VIEWBOX} className="size-5">
-        <path d={MARK_A_PATH} fillRule="evenodd" fill={MARK_COLORS.a} />
-        <path d={MARK_ARC_PATH} fill={MARK_COLORS.arc} />
-      </svg>
-      <svg aria-hidden viewBox={WORDMARK_VIEWBOX} className="h-4 w-auto" fill="currentColor">
-        <path d={WORDMARK_PATH} fillRule="evenodd" />
-      </svg>
-    </span>
+    <svg aria-hidden viewBox={MARK_VIEWBOX} className={className}>
+      <path d={MARK_A_PATH} fillRule="evenodd" fill={MARK_COLORS.a} />
+      <path d={MARK_ARC_PATH} fill={MARK_COLORS.arc} />
+    </svg>
   );
 }
 
-/** 보호된 표지를 세션별 blob URL로 받는다. 화면 가까이 온 것만 읽는다. */
-function useCover(work: Work, id?: string | null) {
+/** 카드와 큰 표지의 이야기 한 줄. 한 줄 소개를 비운 작품의 blurb는 소개 앞부분이라, 그때는 소개에서 읽을 만한 줄을 고른다. */
+function lineOf(w: Work) {
+  const text = (w.description ?? "").trim(), blurb = (w.blurb ?? "").trim();
+  const size = Math.min(text.length, blurb.length);
+  return cardLine({ name: w.title, tagline: size && text.slice(0, size) === blurb.slice(0, size) ? "" : blurb, description: text });
+}
+
+/** 웹처럼 가장 최근에 대화한 장면을 먼저 고른다. */
+function sceneOf(w: Work) {
+  const last = Math.min(...w.scenes.map((s) => s.talking ?? Infinity));
+  return Math.max(0, w.scenes.findIndex((s) => s.talking === last));
+}
+
+type Held = { users: number; abort: AbortController; url?: string; ready: Promise<string> };
+const held = new Map<string, Held>();
+/** 같은 표지가 큰 표지·가로 줄·격자·상세에 함께 나오므로 보이는 동안은 한 번만 받는다. 쓰는 자리가 없어지면 바로 버린다. */
+function holdCover(path: string) {
+  let cover = held.get(path);
+  if (!cover) {
+    const read = (window as Window & { readCover?: (path: string, signal: AbortSignal) => Promise<Blob> }).readCover;
+    if (!read) return;
+    const made: Held = { users: 0, abort: new AbortController(), ready: Promise.resolve("") };
+    made.ready = read(path, made.abort.signal).then((blob) => {
+      made.abort.signal.throwIfAborted();
+      return made.url = URL.createObjectURL(blob);
+    });
+    made.ready.catch(() => { if (held.get(path) === made) held.delete(path); });
+    held.set(path, cover = made);
+  }
+  cover.users++;
+  return cover;
+}
+function dropCover(path: string, cover: Held) {
+  if (--cover.users) return;
+  cover.abort.abort();
+  if (cover.url) URL.revokeObjectURL(cover.url);
+  if (held.get(path) === cover) held.delete(path);
+}
+
+/** 보호된 표지를 세션별 blob URL로 받는다. 화면 가까이 온 것만 읽는다. eager는 옆으로 넘기면 곧 보일 표지다. */
+function useCover(work: Work, id?: string | null, eager = false) {
   const [cover, set] = useState<{ id: string; url?: string }>();
   const holder = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const read = (window as Window & { readCover?: (path: string, signal: AbortSignal) => Promise<Blob> }).readCover;
-    if (!id || !holder.current || !read) return;
-    const abort = new AbortController();
-    let url: string | undefined;
-    const load = () =>
-      read("/works/" + work.workId + "/cover/" + id, abort.signal)
-        .then((blob) => {
-          if (abort.signal.aborted) return;
-          url = URL.createObjectURL(blob);
-          set({ id, url });
-        })
-        .catch(() => {
-          if (!abort.signal.aborted) set({ id });
-        });
+    if (!id || !holder.current) return;
+    const path = "/works/" + work.workId + "/cover/" + id;
+    let mine: Held | undefined, gone = false;
+    const load = () => {
+      mine = holdCover(path);
+      mine?.ready.then((url) => { if (!gone) set({ id, url }); }, () => { if (!gone) set({ id }); });
+    };
     const watch = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           watch.disconnect();
-          void load();
+          load();
         }
       },
       { rootMargin: "320px" },
     );
-    watch.observe(holder.current);
+    if (eager) load();
+    else watch.observe(holder.current);
     return () => {
+      gone = true;
       watch.disconnect();
-      abort.abort();
-      if (url) URL.revokeObjectURL(url);
+      if (mine) dropCover(path, mine);
     };
-  }, [work.workId, id]);
+  }, [work.workId, id, eager]);
   const current = cover?.id === id ? cover : undefined;
   return { holder, url: current?.url, waiting: !!id && !current };
 }
 
-function Artwork({ work, id = work.coverId, full = false }: { work: Work; id?: string | null; full?: boolean }) {
-  const { holder, url, waiting } = useCover(work, id);
+function Artwork({ work, id = work.coverId, full = false, eager }: { work: Work; id?: string | null; full?: boolean; eager?: boolean }) {
+  const { holder, url, waiting } = useCover(work, id, eager);
   return (
     <span ref={holder} className="absolute inset-0 grid place-items-center overflow-hidden">
       {url ? (
@@ -138,63 +174,219 @@ function Artwork({ work, id = work.coverId, full = false }: { work: Work; id?: s
       ) : waiting ? (
         <span aria-hidden className="size-full animate-pulse bg-muted motion-reduce:animate-none" />
       ) : (
-        <span className="grid size-full place-items-center bg-accent p-4 text-center font-serif text-xl font-bold text-primary">
-          {work.title}
-        </span>
+        <Mark className="w-1/3 max-w-16" />
       )}
     </span>
   );
 }
 
-/** 첫 장면: 대화방과 같은 말풍선으로 보이고, 길면 접어 둔다. */
-function FirstScene({ work, scene }: { work: Work; scene: Scene }) {
-  const body = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const { holder, url } = useCover(work);
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    const measure = () => setLong(el.scrollHeight - el.clientHeight > 4);
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  const parts = [["situation", scene.situation], ["opening", scene.firstMessage]] as const;
-  if (!parts.some(([, text]) => text)) return null;
-  const character = { name: scene.speaker || work.title, imageUrl: url };
+/** 웹 ui/chip.tsx와 같은 고르는 알약. 보이는 높이는 36px, 누름 자리는 44px이다. */
+function Chip({ on, press, expanded, children }: { on?: boolean; press: () => void; expanded?: boolean; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="flex min-w-0 items-baseline gap-2 text-base font-bold tracking-tight">
-        <span className="truncate">{scene.label}</span>
-        <span className="shrink-0 text-xs font-medium text-muted-foreground">첫 장면</span>
-      </h2>
-      <div className="relative rounded-2xl border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]">
-        <span ref={holder} aria-hidden className="absolute" />
-        <div ref={body} className={cn("flex flex-col gap-3 p-4 text-sm", !open && "max-h-[18rem] overflow-hidden")}>
-          {parts.map(([source, text]) => text && (
-            <ReplyContent key={source} source={source} segments={segmentReply(text, { source }) ?? []} character={character}
-              textClassName="leading-relaxed" />
+    <button type="button" aria-pressed={expanded === undefined ? !!on : undefined} aria-expanded={expanded} onClick={press}
+      className="group/chip inline-flex min-h-11 max-w-full shrink-0 items-center rounded-full outline-none">
+      <span className={cn("flex h-9 min-w-0 items-center gap-1 rounded-full border border-border px-[0.9375rem] text-sm font-semibold whitespace-nowrap text-muted-foreground transition-colors group-focus-visible/chip:outline-2 group-focus-visible/chip:outline-offset-2 group-focus-visible/chip:outline-primary",
+        on && "border-foreground bg-foreground text-background")}>
+        {children}
+      </span>
+    </button>
+  );
+}
+
+/** 묶음 제목. 오른쪽에는 그 묶음을 모두 보는 길을 둔다. */
+function Head({ title, link = "전체보기", press }: { title: string; link?: string; press?: () => void }) {
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-3">
+      <h2 className="min-w-0 text-title font-bold">{title}</h2>
+      {press && <button type="button" onClick={press} aria-label={link === "전체보기" ? `${title} 전체보기` : undefined}
+        className="min-h-11 min-w-11 shrink-0 text-right text-sub text-subtle">{link}</button>}
+    </div>
+  );
+}
+
+/** 작품 카드. 순위 숫자는 표지 왼쪽 위에 흰 글자로 얹는다. */
+function Card({ work, rank, visit }: { work: Work; rank?: number; visit: (w: Work) => void }) {
+  return (
+    <button type="button" aria-label={(rank ? `${rank}위 ` : "") + work.title + " 상세 보기"} className={cn("block min-w-0 text-left", PRESS)} onClick={() => visit(work)}>
+      <PosterSummary title={work.title} pairing={work.pairing} line={lineOf(work)}>
+        <Artwork work={work} />
+        {rank && (
+          <span className="absolute top-1 left-2.5 text-[2.5rem] leading-none font-extrabold text-white italic tabular-nums [text-shadow:0_2px_14px_rgb(0_0_0/0.7),0_0_3px_rgb(0_0_0/0.55)]">{rank}</span>
+        )}
+      </PosterSummary>
+    </button>
+  );
+}
+
+function Shelf({ title, works, ranked, all, visit }: { title: string; works: Work[]; ranked?: boolean; all?: () => void; visit: (w: Work) => void }) {
+  return (
+    <section aria-label={title} className="min-w-0">
+      <Head title={title} press={all} />
+      <div className="poster-shelf items-start">
+        {works.map((w, i) => <Card key={w.workId} work={w} rank={ranked ? i + 1 : undefined} visit={visit} />)}
+      </div>
+    </section>
+  );
+}
+
+/** 작품 격자. paged는 열두 편씩 더 연다. 고른 조건이 바뀌면 key를 바꿔 처음부터 센다. */
+function Grid({ works, visit, ranked, paged }: { works: Work[]; visit: (w: Work) => void; ranked?: boolean; paged?: boolean }) {
+  const [pages, more] = useState(1);
+  const size = paged ? pages * PAGE : works.length;
+  return (
+    <>
+      <section aria-label="작품 목록" className="poster-grid items-start">
+        {works.slice(0, size).map((w, i) => <Card key={w.workId} work={w} rank={ranked ? i + 1 : undefined} visit={visit} />)}
+      </section>
+      {works.length > size && (
+        <div className="mt-6 flex justify-center">
+          <button type="button" className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full border px-5 text-sm font-semibold", PRESS)} onClick={() => more(pages + 1)}>
+            작품 더보기 <ChevronDown aria-hidden className="size-4" />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 빈 화면. 한 줄과 버튼 하나만 둔다. */
+function Nothing({ children, link, press }: { children: ReactNode; link?: string; press?: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-4 py-10 text-center">
+      <p className="text-body font-semibold break-keep text-balance [overflow-wrap:anywhere]">{children}</p>
+      {press && <button type="button" className={cn("min-h-11 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground", PRESS)} onClick={press}>{link}</button>}
+    </div>
+  );
+}
+
+/**
+ * 홈의 큰 표지. 화면 끝까지 채운 그림이 아래에서 바탕색으로 녹고, 옆으로 넘기거나 점을 눌러 다음 작품을 본다.
+ * 낮은 화면에서는 버튼이 하단 메뉴에 가리지 않게 표지를 줄인다. 비회원이 버튼을 누르면 start가 로그인으로 보낸다.
+ */
+function Hero({ works, visit, start }: { works: Work[]; visit: (w: Work) => void; start: Props["start"] }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [at, move] = useState(0);
+  const [busy, lock] = useState("");
+  async function begin(w: Work) {
+    const scene = w.scenes[sceneOf(w)];
+    if (!scene) return visit(w);
+    lock(w.workId);
+    try {
+      await start(w, scene.key);
+    } finally {
+      lock("");
+    }
+  }
+  function go(i: number) {
+    const el = track.current;
+    el?.scrollTo({ left: i * el.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+  return (
+    <section aria-label="오늘의 작품" className="-mx-[var(--catalog-gutter)]">
+      <div ref={track} className="scrollbar-none flex snap-x snap-mandatory overflow-x-auto"
+        onScroll={(e) => move(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}>
+        {works.map((w, i) => {
+          const line = lineOf(w) || (w.quote && `“${w.quote}”`);
+          const kicker = [pairingBadges(w.pairing ?? "").join("·"), ...(w.tags ?? []).filter((tag) => !GENRE.test(tag)).slice(0, 2)].filter(Boolean).join(" · ");
+          return (
+            <article key={w.workId} className="relative isolate aspect-[5/6] max-h-[max(20rem,min(34rem,calc(100svh-9.5rem-var(--app-nav))))] w-full shrink-0 snap-start snap-always overflow-hidden">
+              <button type="button" aria-label={w.title + " 작품 보기"} className="absolute inset-0 bg-muted focus-visible:-outline-offset-4" onClick={() => visit(w)}>
+                <Artwork work={w} eager={i <= at + 1} />
+              </button>
+              <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,var(--background)_42%,color-mix(in_srgb,var(--background)_88%,transparent)_54%,transparent_76%)]" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-start gap-2 px-[var(--catalog-gutter)] pt-5 pb-2">
+                {kicker && <p className="max-w-full truncate text-label font-bold tracking-[.02em] text-muted-foreground">{kicker}</p>}
+                <h2 className="line-clamp-2 text-display font-bold text-balance [overflow-wrap:anywhere]">{w.title}</h2>
+                {line && <p className="line-clamp-2 font-serif text-quote font-medium [overflow-wrap:anywhere]">{line}</p>}
+                <button type="button" aria-label={w.title + " 바로 대화하기"} disabled={!!busy} className={cn(CTA, "pointer-events-auto mt-1.5")} onClick={() => begin(w)}>
+                  {busy === w.workId && <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />}
+                  바로 대화하기
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {works.length > 1 && (
+        <div className="-mt-1 -mb-3.5 flex justify-center">
+          {works.map((w, i) => (
+            <button key={w.workId} type="button" aria-label={w.title + " 보기"} aria-current={i === at ? "true" : undefined} onClick={() => go(i)}
+              className="group grid size-11 place-items-center focus-visible:-outline-offset-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-input transition-[width] group-aria-[current]:w-[18px] group-aria-[current]:bg-primary" />
+            </button>
           ))}
         </div>
-        {!open && long && (
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 rounded-b-2xl bg-gradient-to-t from-card to-transparent" />
-        )}
-      </div>
-      {(long || open) && (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-          className="flex min-h-11 items-center gap-1 self-center rounded-lg px-2 text-sm font-medium text-muted-foreground">
-          {open ? "접기" : "전체 보기"}
-          <ChevronDown className={cn("size-4 transition", open && "rotate-180")} />
-        </button>
       )}
     </section>
   );
 }
 
-/** 웹 작품 상세와 같은 순서: 표지와 이름, 대표 대사, 시작 설정, 첫 장면, 소개, 다른 캐릭터 */
+/** 넘치는지 실제 높이로 잰다. 글자 수로는 화면 폭에 따른 줄바꿈을 알 수 없다. */
+function useClipped<T extends HTMLElement>(open: boolean) {
+  const ref = useRef<T>(null);
+  const [clipped, set] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const measure = () => set(el.scrollHeight - el.clientHeight > 4);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [open]);
+  return { ref, clipped };
+}
+
+/** 첫 장면의 상황과 첫 대사. 대화방과 같은 부품으로 그린다. 접으면 상황 네 줄과 첫 말풍선까지 보인다. */
+function FirstScene({ work, scene }: { work: Work; scene: Scene }) {
+  const [open, setOpen] = useState(false);
+  const { ref, clipped } = useClipped<HTMLDivElement>(open);
+  const { holder, url } = useCover(work, work.coverId);
+  // 상황을 따로 받지 못한 장면도 목록이 준 앞부분은 읽을 수 있게 한다.
+  const situation = scene.situation || (scene.firstMessage ? "" : scene.preview);
+  const lead = useMemo(() => (situation && segmentReply(situation, { source: "situation" })) || [], [situation]);
+  const opening = useMemo(() => (scene.firstMessage && segmentReply(scene.firstMessage, { source: "opening" })) || [], [scene.firstMessage]);
+  const character = { name: scene.speaker || work.title, imageUrl: url };
+  const more = storyPieces(opening).length > 1 || clipped;
+  const toggle = () => setOpen(!open);
+  if (!lead.length && !opening.length) return null;
+  return (
+    <div className="relative flex min-w-0 flex-col gap-3.5">
+      <span ref={holder} aria-hidden className="absolute" />
+      {/* 펼치는 버튼이 있을 때만 그 누름 자리만큼 당긴다. */}
+      <div className="empty:hidden [&:not(:has(button))_p]:mb-0">
+        <StoryScene segments={lead} character={character} more={more} open={open} onToggle={toggle} className="-mb-2" />
+      </div>
+      {!!opening.length && (
+        <div ref={ref} className={cn(!open && "max-h-[26rem] overflow-hidden", !open && clipped && "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]")}>
+          <StoryReply brief={!open} source="opening" segments={opening} character={character} />
+        </div>
+      )}
+      {!lead.length && (more || open) && (
+        <button type="button" aria-expanded={open} onClick={toggle} className={cn(STORY_LINK, "self-start")}>{open ? "접기" : "더 읽기"}</button>
+      )}
+    </div>
+  );
+}
+
+/** 태그. 접으면 두 줄까지 보인다. */
+function Tags({ tags }: { tags: string[] }) {
+  const [open, setOpen] = useState(false);
+  const { ref, clipped } = useClipped<HTMLDivElement>(open);
+  if (!tags.length) return null;
+  return (
+    <div className="flex flex-col items-start text-sub text-subtle">
+      <div ref={ref} className={cn("flex max-w-full flex-wrap gap-x-3", !open && "max-h-16 overflow-hidden")}>
+        {tags.map((tag) => <span key={tag} className="inline-flex min-h-8 max-w-full items-center [overflow-wrap:anywhere]">#{tag}</span>)}
+      </div>
+      {(clipped || open) && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={STORY_LINK}>{open ? "태그 접기" : "태그 더 보기"}</button>
+      )}
+    </div>
+  );
+}
+
+/** 웹 작품 상세와 같은 순서: 화면 폭 표지, 이름과 소개, 그림 줄, 첫 장면, 소개, 태그, 제작자, 댓글, 다른 캐릭터 */
 export function WorkDetail({
   work: w,
   close,
@@ -211,19 +403,13 @@ export function WorkDetail({
   related?: Work[];
   visit?: (w: Work) => void;
 }) {
-  // 웹처럼 가장 최근에 대화한 장면을 먼저 고른다.
-  const [current, select] = useState(() => {
-    const last = Math.min(...w.scenes.map((s) => s.talking ?? Infinity));
-    return Math.max(0, w.scenes.findIndex((s) => s.talking === last));
-  });
+  const [current, select] = useState(() => sceneOf(w));
   const [index, show] = useState(0);
   const [busy, lock] = useState(false);
-  const [allTags, showTags] = useState(false);
-  const name = useId();
+  const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const gallery = w.gallery?.length ? w.gallery : w.coverId ? [w.coverId] : [];
   const scene = w.scenes[current];
-  const tags = w.tags ?? [];
   async function begin(fresh?: boolean) {
     lock(true);
     try {
@@ -232,122 +418,91 @@ export function WorkDetail({
       lock(false);
     }
   }
-  const badge = "rounded-md px-1.5 py-0.5 text-xs font-semibold";
+  const badge = "inline-flex min-h-6 items-center rounded-md px-2 text-label font-bold";
+  const plain = "bg-foreground/[0.14] text-foreground";
   return (
-    <section className="mx-auto w-full max-w-2xl pb-28">
-      <header className="sticky top-0 z-10 flex h-[54px] items-center gap-1 border-b bg-background/95 px-2 backdrop-blur">
-        <button aria-label="뒤로 가기" className="grid size-11 place-items-center" onClick={close}>
-          <ChevronLeft size={22} />
-        </button>
-        <h1 className="flex-1 font-bold">작품 상세</h1>
-        <button aria-label="댓글과 팔로우" className="flex min-h-11 items-center gap-1.5 px-3 text-sm font-semibold" onClick={() => community(w)}>
-          <MessageCircle size={18} />
-          댓글·팔로우
-        </button>
-      </header>
-      <article className="px-[18px] pt-[22px]">
-        <div className="grid grid-cols-[min(40%,210px)_minmax(0,1fr)] gap-x-[18px]">
-          <button
-            className="relative col-start-1 row-span-3 row-start-1 aspect-[3/4] w-full self-center overflow-hidden rounded-xl bg-muted"
-            disabled={!gallery.length}
-            aria-label={w.title + " 이미지 크게 보기"}
-            onClick={() => { dialog.current?.showModal(); dialog.current?.focus(); }}
-          >
-            <Artwork work={w} />
-            {gallery.length > 1 && (
-              <span className="absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-xs text-white">
-                <Images size={13} />
-                {gallery.length}
-              </span>
-            )}
+    <section aria-label="작품 상세" className="mx-auto w-full max-w-2xl px-[var(--catalog-gutter)] pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
+      <div className={cn("relative -mx-[var(--catalog-gutter)] overflow-hidden bg-muted", gallery.length ? "aspect-[3/4] max-h-[78svh]" : "h-52")}>
+        {gallery.length ? (
+          <button type="button" className="absolute inset-0 focus-visible:-outline-offset-4" aria-label={w.title + " 이미지 크게 보기"}
+            onClick={() => { dialog.current?.showModal(); dialog.current?.focus(); }}>
+            <Artwork work={w} id={gallery[index]} eager />
           </button>
-          <div className="col-start-2 min-w-0 self-end">
-            <h2 className="font-serif text-[25px] leading-tight font-bold tracking-tight wrap-anywhere">{w.title}</h2>
-            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
-              {pairingBadges(w.pairing ?? "").map((label) => <span key={label}>{label}</span>)}
-              <span>전체 이용가</span>
-              {w.official && <span className={cn(badge, "bg-secondary text-secondary-foreground")}>공식</span>}
-              {w.exclusive && <span className={cn(badge, "bg-violet-600 text-white")}>아른 온리</span>}
-            </p>
-          </div>
-          <div className="col-start-2 min-w-0">
-            {w.creator && (
-              <button className="flex min-h-10 max-w-full items-center gap-1 text-sm text-muted-foreground" onClick={() => community(w)}>
-                <span className="truncate">{w.creator}</span>
-                <ChevronRight className="size-4 shrink-0" />
+        ) : <span className="absolute inset-0 grid place-items-center"><Mark className="size-16" /></span>}
+        {!!gallery.length && <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.38),transparent_18%)]" />}
+        <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,var(--background),color-mix(in_srgb,var(--background)_62%,transparent)_9%,transparent_24%)]" />
+        <button type="button" aria-label="뒤로 가기" onClick={close}
+          className={cn("absolute top-[max(0.375rem,env(safe-area-inset-top))] left-2 grid size-11 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm", PRESS)}>
+          <ChevronLeft aria-hidden className="size-6" />
+        </button>
+      </div>
+      <article className="relative -mt-[1.875rem]">
+        <p className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {pairingBadges(w.pairing ?? "").map((label) => <span key={label} className={cn(badge, "bg-primary text-primary-foreground")}>{label}</span>)}
+          <span className={cn(badge, plain)}>전체 이용가</span>
+          {w.official && <span className={cn(badge, plain)}>공식</span>}
+          {w.exclusive && <span className={cn(badge, "bg-violet-600 text-white")}>아른 온리</span>}
+        </p>
+        <h1 className="mt-1.5 min-w-0 text-display font-bold [overflow-wrap:anywhere]">{w.title}</h1>
+        <WorkLead name={w.title} tagline={lineOf(w)} quote={w.quote ?? null} className="mt-1.5" />
+        {gallery.length > 1 && (
+          <div role="group" aria-label="공개 이미지" className={cn(BLEED, "mt-3 py-0.5")}>
+            {gallery.map((id, i) => (
+              <button key={id} type="button" aria-pressed={i === index} aria-label={`${i + 1}번째 이미지 보기`} onClick={() => show(i)}
+                className={cn("relative h-[4.5rem] w-[3.375rem] shrink-0 overflow-hidden rounded-lg bg-muted", i === index ? "ring-2 ring-primary" : "opacity-60")}>
+                <Artwork work={w} id={id} />
               </button>
-            )}
-          </div>
-          <WorkLead name={w.title} tagline={w.blurb ?? ""} description={w.description} quote={w.quote ?? null} />
-        </div>
-        {tags.length > 0 && (
-          <p className="mt-3 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-            {(allTags ? tags : tags.slice(0, 4)).map((tag) => (
-              <span key={tag} className="inline-flex min-h-8 items-center">#{tag}</span>
             ))}
-            {tags.length > 4 && (
-              <button className="min-h-8 font-medium text-primary" onClick={() => showTags(!allTags)}>
-                {allTags ? "태그 접기" : `태그 +${tags.length - 4}`}
+          </div>
+        )}
+        <div className="mt-7 flex min-w-0 flex-col gap-8">
+          {scene ? (
+            <section aria-labelledby={heading} className="flex min-w-0 flex-col gap-3.5">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h2 id={heading} className="text-title font-bold">첫 장면</h2>
+                {w.scenes.length === 1 && <p className="min-w-0 text-sub [overflow-wrap:anywhere] text-subtle">{scene.label}</p>}
+              </div>
+              {w.scenes.length > 1 && (
+                <div role="group" aria-label="시작 설정" className={BLEED}>
+                  {w.scenes.map((s, i) => (
+                    <Chip key={s.key} on={i === current} press={() => select(i)}>
+                      <span className="max-w-60 truncate">{s.label}</span>
+                      {!!s.talking && <span className="text-label font-medium">· 대화 중</span>}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              <FirstScene key={scene.key} work={w} scene={scene} />
+            </section>
+          ) : (
+            <p className="rounded-card bg-muted/50 p-4 text-sm">아직 시작 상황이 없어 대화할 수 없어요.</p>
+          )}
+          <div className="flex min-w-0 flex-col gap-4">
+            <CharacterIntro title="소개" name={w.title} description={w.description ?? ""} />
+            <Tags tags={w.tags ?? []} />
+            {w.creator && (
+              <button type="button" className={cn("flex min-h-11 w-full min-w-0 items-center gap-2.5 text-left text-sm", PRESS)} onClick={() => community(w)}>
+                <AvatarImg name={w.creator} className="size-9" />
+                <span className="min-w-0 flex-1 truncate font-semibold">{w.creator}</span>
+                <span className="shrink-0 text-sub text-subtle">팔로우</span>
+                <ChevronRight aria-hidden className="-ml-1.5 size-4 shrink-0 text-subtle" />
               </button>
             )}
-          </p>
-        )}
-        {scene ? (
-          <section className="mt-5 min-w-0 space-y-3 border-t pt-4" aria-labelledby={name}>
-            <h2 id={name} className="text-lg font-bold tracking-tight">시작 설정</h2>
-            <div role="radiogroup" aria-labelledby={name} className="grid min-w-0 grid-cols-1 gap-2">
-              {w.scenes.map((s, i) => (
-                <label
-                  key={s.key}
-                  className={cn(
-                    "flex min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-[10px] border px-3.5 py-2.5 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring",
-                    current === i && "border-primary bg-primary/[0.07]",
-                  )}
-                >
-                  <input type="radio" name={name} checked={current === i} onChange={() => select(i)} className="size-4 shrink-0 accent-primary" />
-                  <span className="min-w-0 flex-1">
-                    <span className={cn("block font-semibold", current === i && "text-primary")}>{s.label}</span>
-                    {s.preview && (
-                      <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{s.preview.split(/[.。\n]/, 1)[0]}</span>
-                    )}
-                  </span>
-                  {s.talking && <span className="shrink-0 text-xs font-semibold text-primary">대화 중</span>}
-                </label>
-              ))}
-            </div>
-            {scene.preview && <p className="text-[15px] leading-[1.72] whitespace-pre-line text-muted-foreground wrap-anywhere">{scene.preview}</p>}
-          </section>
-        ) : (
-          <p className="mt-6 rounded-xl bg-muted/50 p-4 text-sm">아직 시작 상황이 없어 대화할 수 없어요.</p>
-        )}
-        <div className="mt-6 flex min-w-0 flex-col gap-7 border-t pt-6">
-          {scene && <FirstScene key={scene.key} work={w} scene={scene} />}
-          <CharacterIntro name={w.title} description={w.description ?? ""} />
+          </div>
+          <button type="button" className={cn("flex min-h-11 w-full items-center justify-between gap-2 text-left", PRESS)} onClick={() => community(w)}>
+            <span className="text-title font-bold">{w.creator ? "댓글" : "댓글·팔로우"}</span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
+          </button>
+          {visit && related.length > 0 && <Shelf title="함께 보면 좋은 캐릭터" works={related} visit={visit} />}
         </div>
       </article>
-      {visit && related.length > 0 && (
-        <section aria-label="함께 보면 좋은 캐릭터" className="mt-8 border-t pt-6">
-          <h2 className="px-[18px] font-serif text-[21px] leading-tight font-bold tracking-tight">함께 보면 좋은 캐릭터</h2>
-          <div className="mt-3 flex snap-x scroll-px-[18px] items-start gap-2.5 overflow-x-auto px-[18px] [scrollbar-width:none]">
-            {related.map((other) => (
-              <button key={other.workId} aria-label={other.title + " 상세 보기"} className={cn("w-[38%] max-w-40 shrink-0 snap-start text-left", PRESS)} onClick={() => visit(other)}>
-                <Cover work={other} />
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      <div className="fixed inset-x-0 bottom-0 z-10 mx-auto flex max-w-2xl gap-2 border-t bg-background/95 px-[18px] py-3 backdrop-blur">
+      <div className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-2xl gap-2 border-t bg-background/95 px-[var(--catalog-gutter)] pt-2.5 pb-[max(env(safe-area-inset-bottom),0.625rem)] backdrop-blur">
         {!resume && !!scene?.talking && (
-          <button className={cn("h-12 shrink-0 rounded-[10px] border bg-card px-4 text-base font-semibold disabled:opacity-50", PRESS)} disabled={busy} onClick={() => begin(true)}>
+          <button type="button" className={cn("min-h-12 shrink-0 rounded-full border border-input px-5 text-body font-bold disabled:opacity-50", PRESS)} disabled={busy} onClick={() => begin(true)}>
             새로 시작
           </button>
         )}
-        <button
-          className={cn("flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50", PRESS)}
-          disabled={busy || (!resume && !scene)}
-          onClick={() => resume ? close() : begin()}
-        >
+        <button type="button" className={cn(CTA, "min-w-0 flex-1")} disabled={busy || (!resume && !scene)} onClick={() => resume ? close() : begin()}>
           {busy && <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />}
           {resume ? "대화로 돌아가기" : !scene ? "지금은 시작할 수 없어요" : guest ? "로그인하고 대화하기" : scene.talking ? "이어서 대화하기" : "대화 시작하기"}
         </button>
@@ -388,128 +543,35 @@ export function WorkDetail({
   );
 }
 
-/** 랭킹·태그·추천 줄의 표지. 웹처럼 순위 숫자는 그림 밖에 명조로 둔다. */
-function Cover({ work, rank }: { work: Work; rank?: number }) {
-  return (
-    <>
-      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-[10px] bg-muted">
-        <Artwork work={work} />
-      </span>
-      <span className="mt-2 flex min-w-0 items-start gap-2">
-        {rank !== undefined && (
-          <span className="shrink-0 font-serif text-2xl leading-tight font-bold text-primary italic tabular-nums">
-            {rank}
-            <span className="sr-only">위</span>
-          </span>
-        )}
-        <span className="min-w-0">
-          <span className="line-clamp-2 text-base leading-[1.35] font-bold tracking-tight wrap-anywhere">{work.title}</span>
-          {work.creator && <span className="mt-0.5 block truncate text-[13px] leading-5 text-muted-foreground">{work.creator}</span>}
-        </span>
-      </span>
-    </>
-  );
-}
-
-function Covers({ works, visit, ranked }: { works: Work[]; visit: (w: Work) => void; ranked?: boolean }) {
-  return (
-    <section aria-label="작품 목록" className="grid grid-cols-2 items-start gap-x-3 gap-y-6 sm:grid-cols-3">
-      {works.map((w, i) => (
-        <button key={w.workId} aria-label={w.title + " 상세 보기"} className={cn("block min-w-0 text-left", PRESS)} onClick={() => visit(w)}>
-          <Cover work={w} rank={ranked ? i + 1 : undefined} />
-        </button>
-      ))}
-    </section>
-  );
-}
-
-function Heading({ title, note }: { title: string; note: string }) {
-  return (
-    <div className="space-y-1.5">
-      <h1 className="text-2xl leading-tight font-bold tracking-tight">{title}</h1>
-      <p className="text-sm text-muted-foreground">{note}</p>
-    </div>
-  );
-}
-
-function Nothing({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col items-center gap-4 py-20 text-center text-[15px] text-muted-foreground">{children}</div>;
-}
-
-/** 손으로 넘기는 배너. 숫자 알약을 눌러도 다음 작품으로 간다. */
-function Featured({ works, visit }: { works: Work[]; visit: (w: Work) => void }) {
-  const track = useRef<HTMLDivElement>(null);
-  const [at, move] = useState(0);
-  return (
-    <div className="relative">
-      <div
-        ref={track}
-        className="flex snap-x snap-mandatory overflow-x-auto rounded-2xl [scrollbar-width:none]"
-        onScroll={(e) => move(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
-      >
-        {works.map((w) => (
-          <button
-            key={w.workId}
-            className="relative flex h-24 w-full shrink-0 snap-center snap-always items-center overflow-hidden bg-[#271323] px-4 text-left text-white"
-            onClick={() => visit(w)}
-          >
-            <span className="absolute inset-y-0 right-0 w-[48%] [&_img]:object-[50%_22%]">
-              <Artwork work={w} />
-            </span>
-            <span className="absolute inset-0 bg-linear-to-r from-[#211020] from-52% via-[#211020]/70 via-66% to-transparent" />
-            <span className="relative w-[64%] space-y-1">
-              <span className="block text-xs font-semibold text-pink-200">지금 인기 있는 이야기</span>
-              <strong className="line-clamp-1 text-[17px] tracking-tight">{w.title}</strong>
-              <span className="line-clamp-1 text-xs text-white/85">{w.blurb || w.description}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-      <button
-        aria-label="다음 작품 보기"
-        className="absolute right-1 bottom-0 flex size-11 items-end justify-end p-2"
-        onClick={() => {
-          const el = track.current;
-          if (el) el.scrollTo({ left: ((at + 1) % works.length) * el.clientWidth, behavior: "smooth" });
-        }}
-      >
-        <span className="rounded-full bg-black/60 px-2 py-0.5 text-xs whitespace-nowrap text-white tabular-nums">
-          {at + 1} / {works.length}
-        </span>
-      </button>
-    </div>
-  );
-}
-
-type Shelf = { id: string; title: string; match: (w: Work) => boolean };
-function shelvesOf(items: Work[], tags: [string, number][], now: number) {
-  const fresh = (w: Work) => !!w.publishedAt && now - Date.parse(w.publishedAt) < NEW_DAYS * 86_400_000;
-  const shelves: Shelf[] = [
+const GENRE = /^(?:bl|hl|gl)$/i;
+type Filter = { id: string; title: string; match: (w: Work) => boolean };
+function filtersOf(items: Work[], tags: string[], now: number) {
+  const filters: Filter[] = [
     { id: "only", title: "아른 온리", match: (w) => !!w.exclusive },
-    { id: "new", title: "신작", match: fresh },
+    { id: "new", title: "신작", match: (w) => !!w.publishedAt && now - Date.parse(w.publishedAt) < NEW_DAYS * 86_400_000 },
     ...(["BL", "HL", "GL"] as const).map((label) => ({
       id: label, title: label, match: (w: Work) => pairingBadges(w.pairing ?? "").includes(label),
     })),
-    ...tags.slice(0, 8).filter(([tag]) => !/^(?:bl|hl|gl)$/i.test(tag)).map(([tag]) => ({
+    ...tags.slice(0, 8).filter((tag) => !GENRE.test(tag)).map((tag) => ({
       id: "#" + tag, title: tag, match: (w: Work) => !!w.tags?.includes(tag),
     })),
   ];
-  const label = (w: Work) =>
-    w.exclusive ? "아른 온리" : items.length > 10 && (w.rank ?? 99) <= 10 ? "인기" : fresh(w) ? "신작" : w.official ? "공식" : undefined;
-  // 전체와 다르지 않은 묶음은 고를 이유가 없다.
-  return { label, shelves: shelves.filter((s) => { const n = items.filter(s.match).length; return n > 0 && n < items.length; }) };
+  return {
+    fresh: items.filter(filters[1].match).slice(0, ROW),
+    // 전체와 다르지 않은 묶음은 고를 이유가 없다.
+    filters: filters.filter((f) => { const n = items.filter(f.match).length; return n > 0 && n < items.length; }),
+  };
 }
 
 function Explore(props: Props) {
-  const { guest, modern, ranking, state, registerBack, registerLand, reload } = props;
+  const { guest, modern, ranking, inbox, state, registerBack, registerLand, reload } = props;
   const [items, setItems] = useState(props.items);
   const [tab, choose] = useState<Tab>(ranking ? "랭킹" : "홈");
   const [query, setQuery] = useState("");
   const [search, searching] = useState(false);
-  const [shelf, pickShelf] = useState("");
+  const [filter, pickFilter] = useState("");
   const [picked, pickTags] = useState<string[]>([]);
   const [pairing, pickPairing] = useState("");
-  const [pages, more] = useState(1);
   const [stack, setStack] = useState<Work[]>([]);
   const [now] = useState(() => Date.now());
   // 상세를 겹쳐 열어도 각 화면의 보던 자리로 돌아온다.
@@ -518,16 +580,18 @@ function Explore(props: Props) {
   const tags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const tag of items.flatMap((w) => w.tags ?? [])) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]);
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([tag]) => tag);
   }, [items]);
   const ranks = useMemo(() => [...items].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)), [items]);
-  const { shelves, label } = useMemo(() => shelvesOf(items, tags, now), [items, tags, now]);
+  const { filters, fresh } = useMemo(() => filtersOf(items, tags, now), [items, tags, now]);
   const featured = ranks.filter((w) => w.coverId).slice(0, 5);
+  const popular = ranks.slice(0, ROW);
   const key = query.trim().replace(/^#/, "").toLowerCase();
   const found = key ? items.filter((w) => [w.title, w.creator, ...(w.tags ?? [])].join(" ").toLowerCase().includes(key)) : [];
-  const match = shelves.find((s) => s.id === shelf)?.match;
-  const works = match ? items.filter(match) : items;
-  const tagged = items.filter((w) => picked.every((tag) => w.tags?.includes(tag)));
+  const match = filters.find((f) => f.id === filter)?.match;
+  // 바로 위 '새로 온 작품'과 같은 표지가 이어지지 않게, 그 줄에 있는 작품은 모든 작품의 끝에 둔다.
+  const all = fresh.length >= ROW_MIN ? [...items.filter((w) => !fresh.includes(w)), ...fresh] : items;
+  const tagged = ranks.filter((w) => picked.every((tag) => w.tags?.includes(tag)));
   const genres = (["BL", "HL", "GL"] as const).filter((g) => items.some((w) => pairingBadges(w.pairing ?? "").includes(g)));
   const ranked = ranks.filter((w) => !pairing || pairingBadges(w.pairing ?? "").includes(pairing as "BL"));
   const related = selected
@@ -540,10 +604,9 @@ function Explore(props: Props) {
     : [];
   function change(next: Tab, tag?: string) {
     choose(next);
-    pickShelf("");
+    pickFilter("");
     pickPairing("");
     pickTags(tag ? [tag] : []);
-    more(1);
     searching(false);
     setQuery("");
     scrollTo(0, 0);
@@ -567,7 +630,9 @@ function Explore(props: Props) {
     requestAnimationFrame(() => scrollTo(0, place));
   }
   useEffect(() => {
-    state(!!selected, tab === "랭킹", !!selected || search || tab === "태그");
+    // 하단 메뉴에 랭킹이 없는 새 앱에서는 랭킹도 홈 안쪽 화면이라, 기기의 뒤로 가기를 여기서 받아 홈으로 돌아간다.
+    const inner = tab === "태그" || (tab === "랭킹" && document.documentElement.dataset.shell === "2");
+    state(!!selected, tab === "랭킹", !!selected || search || inner);
   }, [selected, search, tab, state]);
   useEffect(() => {
     registerBack(() => {
@@ -591,161 +656,141 @@ function Explore(props: Props) {
   const toggle = (tag: string) =>
     pickTags(picked.includes(tag) ? picked.filter((x) => x !== tag) : [...picked, tag].slice(-MAX_TAGS));
   const looking = search || !!key;
+  const popularShelf = popular.length >= ROW_MIN && <Shelf title="지금 인기" works={popular} ranked visit={visit} all={() => change("랭킹")} />;
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <div hidden={!!selected} className="mx-auto max-w-3xl px-[18px] pb-10">
+      <div hidden={!!selected} className="mx-auto max-w-3xl px-[var(--catalog-gutter)] pb-[calc(2rem+var(--app-nav))]">
         {modern && (
-          <header className="flex h-14 items-center gap-1">
-            <button className="mr-auto flex h-11 items-center" onClick={() => change("홈")}>
-              <Brand />
+          <header className="flex h-[var(--header-height)] items-center gap-1">
+            <button type="button" aria-label="아른 홈" className="mr-auto flex min-h-11 items-center gap-[7px]" onClick={() => change("홈")}>
+              <Mark className="size-[26px]" />
+              <svg aria-hidden viewBox={WORDMARK_VIEWBOX} className="h-[15px] w-auto" fill="currentColor">
+                <path d={WORDMARK_PATH} fillRule="evenodd" />
+              </svg>
             </button>
-            <button
-              aria-label={search ? "검색 닫기" : "검색"}
-              className="grid size-11 place-items-center"
-              onClick={() => {
-                searching(!search);
-                setQuery("");
-              }}
-            >
-              {search ? <X size={21} /> : <Search size={21} />}
-            </button>
-            {guest && (
-              <button className="h-11 pl-1 text-sm font-semibold" onClick={props.login}>
-                로그인
+            <div className={cn("flex items-center", guest ? "-mr-1" : "-mr-[0.6875rem]")}>
+              <button type="button" aria-label={search ? "검색 닫기" : "검색"} className="grid size-11 shrink-0 place-items-center rounded-full"
+                onClick={() => {
+                  searching(!search);
+                  setQuery("");
+                }}
+              >
+                {search ? <X className="size-[22px]" strokeWidth={1.9} /> : <Search className="size-[22px]" strokeWidth={1.9} />}
               </button>
-            )}
+              {inbox && (
+                <button type="button" aria-label="알림" className="grid size-11 shrink-0 place-items-center rounded-full" onClick={inbox}>
+                  <Bell className="size-[22px]" strokeWidth={1.9} />
+                </button>
+              )}
+              {guest && (
+                <button type="button" className="flex min-h-11 items-center rounded-full px-1" onClick={props.login}>
+                  <span className="flex h-9 items-center rounded-full bg-muted px-3.5 text-sub font-bold whitespace-nowrap">로그인</span>
+                </button>
+              )}
+            </div>
           </header>
         )}
         {(search || !modern) && (
-          <label className="mb-3 flex h-12 items-center gap-2.5 rounded-xl border border-input bg-card px-3.5 focus-within:ring-2 focus-within:ring-ring/40">
-            <Search size={17} className="shrink-0 text-muted-foreground" />
+          <label className="relative mb-3 block">
+            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-subtle" />
             <input
               aria-label="작품 찾기"
               placeholder="작품, 제작자, 태그 검색"
               type="search"
               autoFocus={search}
               enterKeyHint="search"
-              className="min-w-0 flex-1 bg-transparent text-base outline-none [&::-webkit-search-cancel-button]:hidden"
+              className="h-12 w-full rounded-full border border-input bg-card pr-11 pl-10 text-base outline-none placeholder:text-subtle focus:border-primary focus:ring-2 focus:ring-primary/25 [&::-webkit-search-cancel-button]:hidden"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
             {query && (
-              <button aria-label="검색어 지우기" className="-mr-2 grid size-9 place-items-center text-muted-foreground" onClick={() => setQuery("")}>
-                <X size={17} />
+              <button type="button" aria-label="검색어 지우기" className="absolute top-0.5 right-0.5 grid size-11 place-items-center rounded-full text-muted-foreground" onClick={() => setQuery("")}>
+                <X className="size-[18px]" />
               </button>
             )}
           </label>
         )}
         {looking ? (
-          key ? (
-            found.length ? (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">검색 결과 {found.length}</p>
-                <Covers works={found} visit={visit} />
-              </div>
-            ) : (
-              <Nothing>‘{query.trim()}’에 맞는 작품이 없어요</Nothing>
-            )
+          !key ? (
+            <div className="flex flex-col gap-6">
+              <h1 className="sr-only">검색</h1>
+              {popularShelf}
+              {tags.length > 0 && (
+                <section aria-label="인기 태그">
+                  <Head title="인기 태그" />
+                  <div className="flex flex-wrap gap-x-2">
+                    {tags.slice(0, 24).map((tag) => <Chip key={tag} press={() => change("태그", tag)}><span className="truncate">#{tag}</span></Chip>)}
+                  </div>
+                </section>
+              )}
+            </div>
+          ) : found.length ? (
+            <>
+              <h1 className="mb-2 text-sub text-muted-foreground">검색 결과 {found.length}</h1>
+              <Grid works={found} visit={visit} />
+            </>
           ) : (
-            tags.length > 0 && <TagCloud title="인기 태그" tags={tags.slice(0, 16)} press={(tag) => change("태그", tag)} />
+            <>
+              <h1 className="sr-only">검색 결과</h1>
+              <Nothing link="태그로 찾기" press={() => change("태그")}>찾는 작품이 없어요</Nothing>
+              {popularShelf}
+            </>
           )
         ) : (
           <>
-            <nav className="flex h-11 items-center gap-4" aria-label="캐릭터 탐색">
+            <nav className="flex gap-2 border-b" aria-label="캐릭터 탐색">
               {tabs.map((t) => (
-                <button key={t} aria-pressed={tab === t} onClick={() => change(t)}
-                  className={cn("h-full text-[17px] font-bold", tab !== t && "text-muted-foreground")}>
+                <button key={t} type="button" aria-pressed={tab === t} onClick={() => change(t)}
+                  className={cn("relative flex h-11 min-w-11 shrink-0 items-center justify-center px-1.5 text-body font-semibold text-muted-foreground",
+                    tab === t && "text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary")}>
                   {t}
                 </button>
               ))}
             </nav>
+            <h1 className="sr-only">{tab === "태그" ? "태그로 찾기" : tab}</h1>
             {!items.length && <Nothing>공개된 작품이 아직 없어요</Nothing>}
             {tab === "홈" && items.length > 0 && (
               <>
-                {featured.length > 1 && <div className="mt-1"><Featured works={featured} visit={visit} /></div>}
-                {shelves.length > 0 && (
-                  <nav aria-label="작품 필터" className="-mx-[18px] my-2.5 flex gap-2 overflow-x-auto px-[18px] [scrollbar-width:none]">
-                    {[{ id: "", title: "전체" }, ...shelves].map(({ id, title }) => (
-                      <button key={id} aria-pressed={shelf === id} className="flex h-11 shrink-0 items-center"
-                        onClick={() => { pickShelf(id); more(1); }}>
-                        <span className={cn(CHIP, shelf === id ? "border-foreground bg-foreground text-background" : "text-muted-foreground")}>{title}</span>
-                      </button>
+                {filters.length > 0 && (
+                  <div role="group" aria-label="작품 필터" className={cn(BLEED, "py-1")}>
+                    {[{ id: "", title: "전체" }, ...filters].map(({ id, title }) => (
+                      <Chip key={id} on={filter === id} press={() => pickFilter(id)}>{title}</Chip>
                     ))}
-                  </nav>
-                )}
-                <section aria-label="작품 목록" className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-6 sm:grid-cols-3">
-                  {works.slice(0, pages * PAGE).map((w) => (
-                    <article className="min-w-0" key={w.workId}>
-                      <button aria-label={w.title + " 상세 보기"} className={cn("group block w-full text-left", PRESS)} onClick={() => visit(w)}>
-                        <PosterSummary title={w.title} blurb={w.blurb || w.description}>
-                          <Artwork work={w} />
-                        </PosterSummary>
-                      </button>
-                      {!!w.tags?.length && (
-                        <div className="mt-1 flex h-8 items-center gap-1" aria-label="작품 태그">
-                          {w.tags.slice(0, 2).map((t) => (
-                            <button key={t} className="flex h-8 min-w-0 items-center" onClick={() => change("태그", t)}>
-                              <span className="truncate rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground/80">#{t}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      <p className="mt-0.5 flex items-center gap-1.5 text-xs leading-5 font-medium text-muted-foreground">
-                        {w.creator && <span className="max-w-[56%] truncate">{w.creator}</span>}
-                        {w.creator && label(w) && <span aria-hidden>·</span>}
-                        {label(w) && <span className="truncate text-primary">{label(w)}</span>}
-                      </p>
-                    </article>
-                  ))}
-                </section>
-                {works.length > pages * PAGE ? (
-                  <div className="mt-6 flex justify-center">
-                    <button className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full border px-5 text-sm font-semibold", PRESS)} onClick={() => more(pages + 1)}>
-                      작품 더보기 <ChevronDown aria-hidden className="size-4" />
-                    </button>
                   </div>
-                ) : (
-                  <p className="mt-14 text-center font-serif text-[15px] text-muted-foreground">자꾸 아른거린다면, 아른</p>
                 )}
+                {match ? <div className="pt-1"><Grid key={filter} works={items.filter(match)} visit={visit} paged /></div> : (
+                  <div className="flex flex-col gap-[1.875rem] pt-1">
+                    {featured.length > 0 && <Hero works={featured} visit={visit} start={start} />}
+                    {popularShelf}
+                    {fresh.length >= ROW_MIN && <Shelf title="새로 온 작품" works={fresh} visit={visit}
+                      all={filters.some((f) => f.id === "new") ? () => { pickFilter("new"); scrollTo(0, 0); } : undefined} />}
+                    <section aria-label="모든 작품" className="min-w-0">
+                      <Head title="모든 작품" link="태그로 찾기" press={() => change("태그")} />
+                      <Grid works={all} visit={visit} paged />
+                    </section>
+                  </div>
+                )}
+                <p className="mt-10 border-t pt-7 text-center font-serif text-sm font-medium text-subtle">자꾸 아른거린다면, 아른</p>
               </>
             )}
             {tab === "랭킹" && items.length > 0 && (
-              <div className="mt-3 space-y-5">
-                <Heading title="캐릭터 랭킹" note="지금 가장 많이 사랑받는 캐릭터예요" />
+              <>
                 {genres.length > 1 && (
-                  <div role="group" aria-label="관계 장르" className="inline-flex rounded-full bg-muted p-1">
-                    {["", ...genres].map((g) => (
-                      <button key={g} aria-pressed={pairing === g} onClick={() => pickPairing(g)}
-                        className={cn("h-9 rounded-full px-4 text-sm", pairing === g ? "bg-card font-semibold shadow-sm" : "text-muted-foreground")}>
-                        {g || "전체"}
-                      </button>
-                    ))}
+                  <div role="group" aria-label="관계 장르" className={cn(BLEED, "py-1")}>
+                    {["", ...genres].map((g) => <Chip key={g} on={pairing === g} press={() => pickPairing(g)}>{g || "전체"}</Chip>)}
                   </div>
                 )}
-                <Covers works={ranked} visit={visit} ranked />
-              </div>
+                <div className="pt-1"><Grid works={ranked} visit={visit} ranked /></div>
+              </>
             )}
-            {tab === "태그" && items.length > 0 && (
-              <div className="mt-3 space-y-8">
-                <Heading title="태그로 찾기" note={`여러 개를 고르면 모두 가진 캐릭터만 보여 드려요. (최대 ${MAX_TAGS}개)`} />
-                {picked.length > 0 && (
-                  <section className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {picked.map((tag) => (
-                        <button key={tag} aria-label={tag + " 태그 빼기"} onClick={() => toggle(tag)}
-                          className="flex min-h-9 items-center gap-1 rounded-full bg-primary/10 px-3 text-sm font-medium text-primary">
-                          #{tag} <X aria-hidden className="size-3.5" />
-                        </button>
-                      ))}
-                      <p className="ml-auto text-sm text-muted-foreground">캐릭터 {tagged.length}개</p>
-                    </div>
-                    {tagged.length ? <Covers works={tagged} visit={visit} /> : <Nothing>고른 태그를 모두 가진 캐릭터가 없어요</Nothing>}
-                  </section>
-                )}
-                {tags.length ? <TagCloud title="인기 태그" tags={tags} picked={picked} press={(tag) => { toggle(tag); scrollTo(0, 0); }} /> : <Nothing>아직 태그가 없어요</Nothing>}
-              </div>
-            )}
+            {tab === "태그" && items.length > 0 && (tags.length ? (
+              <>
+                <TagPicker tags={tags} picked={picked} toggle={toggle} clear={() => pickTags([])} />
+                {tagged.length ? <div className="pt-1"><Grid key={picked.join()} works={tagged} visit={visit} paged /></div>
+                  : <><Nothing link="태그 모두 해제" press={() => pickTags([])}>고른 태그를 모두 가진 작품이 없어요</Nothing>{popularShelf}</>}
+              </>
+            ) : <Nothing>아직 태그가 없어요</Nothing>)}
           </>
         )}
       </div>
@@ -754,20 +799,34 @@ function Explore(props: Props) {
   );
 }
 
-function TagCloud({ title, tags, picked = [], press }: { title: string; tags: [string, number][]; picked?: string[]; press: (tag: string) => void }) {
+/** 한 줄에는 고른 태그와 많이 쓰인 태그만 두고, 나머지는 '모든 태그'를 눌렀을 때 펼친다. 고르는 동안 펼친 상태를 지킨다. */
+function TagPicker({ tags, picked, toggle, clear }: { tags: string[]; picked: string[]; toggle: (tag: string) => void; clear: () => void }) {
+  const [open, setOpen] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const chip = (tag: string) => {
+    const on = picked.includes(tag);
+    return (
+      <Chip key={tag} on={on} press={() => { toggle(tag); row.current?.scrollTo({ left: 0 }); }}>
+        <span className="truncate">#{tag}</span>{on && <X aria-hidden className="-mr-1 size-3.5 shrink-0" />}
+      </Chip>
+    );
+  };
   return (
-    <section className="space-y-3">
-      <h2 className="text-base font-bold tracking-tight">{title}</h2>
-      <div className="flex flex-wrap gap-2">
-        {tags.map(([tag, count]) => (
-          <button key={tag} aria-pressed={picked.includes(tag)} onClick={() => press(tag)}
-            className="min-h-9 rounded-full border border-border/70 bg-card px-3.5 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] aria-pressed:border-primary/60 aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:shadow-none">
-            #{tag}
-            <span className="ml-1 text-xs text-muted-foreground/70">{count}</span>
-          </button>
-        ))}
+    <>
+      <div ref={row} role="group" aria-label="태그" className={cn(BLEED, "py-1")}>
+        <Chip expanded={open} press={() => setOpen(!open)}>
+          모든 태그<ChevronDown aria-hidden className={cn("-mr-1 size-4 transition-transform", open && "rotate-180")} />
+        </Chip>
+        {picked.map(chip)}
+        {picked.length > 1 && <Chip press={clear}>모두 해제</Chip>}
+        {tags.filter((tag) => !picked.includes(tag)).slice(0, 12).map(chip)}
       </div>
-    </section>
+      {open && (
+        <section aria-label="모든 태그" className="mb-2 rounded-card border bg-card px-4 py-2">
+          <div className="flex flex-wrap gap-x-2">{tags.map(chip)}</div>
+        </section>
+      )}
+    </>
   );
 }
 
