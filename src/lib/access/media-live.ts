@@ -146,11 +146,11 @@ async function proof(tx: Executor, userId: string, p: Principal, kind: Kind) {
   if (!(await lockFamily(tx, p))) return null;
   const [control] = await tx.select().from(mobileControls).where(eq(mobileControls.platform, p.platform));
   if (control && !control.turns) return null;
-  const consents = await getConsents(tx, userId);
+  const consents = await getConsents(tx, userId, p.platform);
   const values = [];
   for (const topic of topics(kind)) {
     const row = consents.find((v) => v.topic === topic);
-    if (!row || row.action !== "allow" || (await mobileGate(tx, userId, topic))) return null;
+    if (!row || row.action !== "allow" || (await mobileGate(tx, userId, topic, p.platform))) return null;
     values.push(row.rev, row.manifestHash);
   }
   return digest(JSON.stringify(values));

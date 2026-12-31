@@ -10,15 +10,17 @@ import {
   consentManifests,
   consentTopics,
   mobileAccounts,
+  platforms,
 } from "@/db/mobile-auth";
 import { isAdultVerificationValid } from "@/lib/identity/policy";
 import type { Executor } from "@/lib/points";
 import { digest } from "./session";
-import { aiDisclosure, aiPolicy, liveConsent } from "../ai-policy";
+import { aiDisclosure, aiPolicy, liveConsent, type AiTopic } from "../ai-policy";
 
 export type Topic = (typeof consentTopics)[number];
 export type Channel = (typeof consentEvents.$inferInsert)["channel"];
 type Band = (typeof ageBands)[number];
+type Platform = (typeof platforms)[number];
 export const ageChoice = z.strictObject({ band: z.enum(ageBands), rev: z.int().nonnegative() });
 export const consentChoice = z.strictObject({
   manifestHash: z.string().max(128),
@@ -75,6 +77,21 @@ function manifest(topic: Topic) {
   return { ...value, hash: digest(JSON.stringify(value)) };
 }
 
+/**
+ * AI 기능은 웹처럼 따로 동의를 받지 않고, 회원이 설정에서 끈 기능만 막는다. 끈 설정은 안내 문구가 바뀌어도 유지한다.
+ * iOS만 Apple 심사 지침 5.1.2(i)에 따라 지금 문안에 동의해야 켜진다. 광고 알림은 기종과 관계없이 지금 문안에 동의한 때만 보낸다.
+ */
+function choice(
+  topic: Topic,
+  hash: string,
+  event: Pick<typeof consentEvents.$inferSelect, "action" | "manifestHash"> | undefined,
+  platform?: Platform,
+) {
+  const push = topic === "ad" || topic === "night";
+  if (!push && (platform !== "ios" || (event && event.action !== "allow"))) return event?.action ?? "allow";
+  return event?.manifestHash === hash ? event.action : null;
+}
+
 async function heads(db: Executor, userId: string) {
   const rows = await db
     .select({ event: consentEvents })
@@ -92,7 +109,8 @@ async function heads(db: Executor, userId: string) {
   return new Map(rows.map(({ event }) => [event.topic, event]));
 }
 
-export async function getConsents(db: Executor, userId: string) {
+/** 앱 요청을 처리할 때는 세션의 기종을 넘긴다. 기종이 없으면 회원이 끈 기능만 막는다. */
+export async function getConsents(db: Executor, userId: string, platform?: Platform) {
   const byTopic = await heads(db, userId);
   return consentTopics.map((topic) => {
     const { hash, ...description } = manifest(topic);
@@ -101,18 +119,15 @@ export async function getConsents(db: Executor, userId: string) {
       ...description,
       manifestHash: hash,
       rev: event?.seq ?? 0,
-      action: event?.manifestHash === hash ? event.action : null,
+      action: choice(topic, hash, event, platform),
       changedAt: event?.createdAt ?? null,
     };
   });
 }
 
-export async function hasConsent(db: Executor, userId: string, topic: Topic) {
+export async function hasConsent(db: Executor, userId: string, topic: Topic, platform?: Platform) {
   const byTopic = await heads(db, userId);
-  const allowed = (key: Topic) => {
-    const row = byTopic.get(key);
-    return row?.action === "allow" && row.manifestHash === manifest(key).hash;
-  };
+  const allowed = (key: Topic) => choice(key, manifest(key).hash, byTopic.get(key), platform) === "allow";
   return allowed(topic) && (topic !== "night" || allowed("ad"));
 }
 
@@ -266,10 +281,16 @@ export async function saveVerifiedAge(tx: Executor, userId: string, age: number)
     });
 }
 
-export async function mobileGate(db: Executor, userId: string, topic?: "chat_memory" | "image" | "voice", minAge = 15) {
+export async function mobileGate(
+  db: Executor,
+  userId: string,
+  ...[topic, platform, minAge = 15]:
+    | [topic?: undefined, platform?: undefined, minAge?: number]
+    | [topic: AiTopic, platform: Platform, minAge?: number]
+) {
   const current = await getAge(db, userId, minAge);
   if (!current) return "restricted" as const;
   if (!current.canAct) return "age_required" as const;
-  if (topic && !(await hasConsent(db, userId, topic))) return "consent_required" as const;
+  if (topic && !(await hasConsent(db, userId, topic, platform))) return "consent_required" as const;
   return null;
 }

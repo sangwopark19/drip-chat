@@ -127,12 +127,14 @@ export async function mobilePrice(userId: string) {
 const consent = (userId: string) => and(eq(consentHeads.userId, userId), eq(consentHeads.topic, "chat_memory"));
 const command = (userId: string, key: string) => and(eq(turnCommands.userId, userId), eq(turnCommands.key, key));
 
-export async function commandStatus(userId: string, key: string) {
+type Platform = Principal["platform"];
+
+export async function commandStatus(userId: string, key: string, platform: Platform) {
   const [row] = await db.select().from(turnCommands).where(command(userId, key));
   if (!row || !(await authorizeRoom(db, userId, row.roomId))) return null;
-  return turnStatus(userId, row.roomId, row.generationId);
+  return turnStatus(userId, row.roomId, row.generationId, platform);
 }
-export async function turnStatus(userId: string, roomId: string, generationId: string) {
+export async function turnStatus(userId: string, roomId: string, generationId: string, platform: Platform) {
   const [row] = await db
     .select({
       status: chatGenerations.status,
@@ -159,7 +161,7 @@ export async function turnStatus(userId: string, roomId: string, generationId: s
     );
   if (!row || !(await authorizeRoom(db, userId, roomId))) return null;
   const { safe, ...state } = row;
-  const text = safe && classify(safe) === "allow" && !(await mobileGate(db, userId, "chat_memory")) ? safe : "";
+  const text = safe && classify(safe) === "allow" && !(await mobileGate(db, userId, "chat_memory", platform)) ? safe : "";
   return { ...state, generationId, safeRev: text.length, ...(text ? { text } : {}), clear: state.status === "failed" };
 }
 
@@ -199,7 +201,7 @@ export async function startTurn(
     !(message && parseCommand(message.text, commands).multiple) &&
     opened.seq === input.contextRev &&
     classify(instruction) !== "deny" &&
-    !(await mobileGate(db, userId, "chat_memory"));
+    !(await mobileGate(db, userId, "chat_memory", p.platform));
   const { attended, record } = counts ? await attendByTurn(userId, rules, day) : { attended: false, record: null };
   const claim = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('areun.chat-charge'))`);
@@ -210,7 +212,7 @@ export async function startTurn(
       if (prev.mac !== mac) throw new TurnError(409, "key_conflict");
       return null;
     }
-    const gate = await mobileGate(tx, userId, "chat_memory");
+    const gate = await mobileGate(tx, userId, "chat_memory", p.platform);
     if (gate) throw new TurnError(403, gate);
     const [head] = await tx.select().from(consentHeads).where(consent(userId));
     if (classify(instruction) === "deny") throw new TurnError(422, "unsafe_input");
@@ -271,7 +273,7 @@ export async function startTurn(
       },
       tx,
     );
-    return { room, model, messageId, charge, detailed, consentSeq: head.seq };
+    return { room, model, messageId, charge, detailed, consentSeq: head?.seq ?? 0 };
   });
   if (!claim) return { generationId, duplicate: true, complete: null };
 
@@ -292,8 +294,8 @@ export async function startTurn(
       current.activeGeneration !== generationId ||
       current.versionId !== room.versionId ||
       current.seq !== room.seq ||
-      head?.seq !== consentSeq ||
-      (await mobileGate(tx, userId, "chat_memory")) ||
+      (head?.seq ?? 0) !== consentSeq ||
+      (await mobileGate(tx, userId, "chat_memory", p.platform)) ||
       !(await lockFamily(tx, p))
     )
       throw Error("restricted");
@@ -553,7 +555,7 @@ export async function startTurn(
         });
     }
     if (record) await checkBadges(userId, "checkin");
-    return turnStatus(userId, roomId, generationId);
+    return turnStatus(userId, roomId, generationId, p.platform);
   };
   return { generationId, duplicate: false, complete: run() };
 }

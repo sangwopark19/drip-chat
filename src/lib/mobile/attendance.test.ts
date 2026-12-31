@@ -85,7 +85,7 @@ beforeEach(async () => {
 after(closeDb);
 
 async function allow() {
-  const [consent] = await getConsents(db, userId);
+  const [consent] = await getConsents(db, userId, "ios");
   if (consent.action !== "allow")
     await setConsent(db, userId, "chat_memory", { action: "allow", manifestHash: consent.manifestHash, rev: consent.rev }, "web");
 }

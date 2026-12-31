@@ -14,7 +14,7 @@ const messages: Record<string, string> = {
   invalid_output: "AI 응답을 읽지 못했어요. 내용을 조금 더 구체적으로 적고 다시 시도해 주세요.",
   restricted: "이 기능을 이용할 수 없어요. 계정과 AI 이용 설정을 확인해 주세요.",
   invalid_image: "한 변이 160픽셀 이상인 2MB 이하의 JPG, PNG, WebP 사진을 골라 주세요.",
-  consent_required: "마이에서 대화와 기억에 대한 AI 전송 동의를 확인해 주세요.",
+  consent_required: "설정에서 ‘대화와 기억’을 켜 주세요.",
   image_not_approved: "전체 이용가 작품에 쓸 수 있는 사진을 골라 주세요.",
   invalid_input: "작품 정보와 시작 장면, 글자 수, 등록 설정을 확인해 주세요.",
   rate_limited: "요청이 많아요. 잠시 후 다시 시도해 주세요.",

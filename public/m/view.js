@@ -5,6 +5,8 @@
   let channel,
     csrf,
     active = false;
+  // iOS 앱은 AI 전송 동의를 받아야 하므로 동의 화면으로 보낸다. Android는 묻지 않고, 끈 기능을 설정에서 켜도록 알린다.
+  const setup = ["age_required", ...(/Android/.test(navigator.userAgent) ? [] : ["consent_required"])];
   const lifecycle = new AbortController(), pendingCalls = new Set();
   let deadline = 0, renewTimer, expiryTimer, paused, resume, bound, onLeave, exchanging = false;
   const uuid = () => crypto.randomUUID();
@@ -107,7 +109,7 @@
     if (!live()) return;
     const errors = {
       insufficient_balance: "크라운이 부족해요.",
-      consent_required: "대화와 기억 이용을 먼저 선택해 주세요.",
+      consent_required: "설정에서 ‘대화와 기억’을 켜 주세요.",
       age_required: "연령대를 먼저 확인해 주세요.",
       preview_changed: "내용이 바뀌었어요. 다시 확인해 주세요.",
       stale: "내용이 바뀌었어요. 다시 열어 주세요.",
@@ -218,7 +220,7 @@
             post("OPEN_ROOM", {roomId:(await api("/rooms", {intent, mode:fresh ? "new" : "resume"})).roomId});
             return true;
           } catch (e) {
-            if (["expired", "consent_required", "age_required"].includes(e.message)) post("LOGIN", {intent});
+            if (["expired", ...setup].includes(e.message)) post("LOGIN", {intent});
             else throw e;
           }
         } catch (error) { problem(error); }
@@ -516,7 +518,7 @@
           try {
             await api(path + "/turns", { generationId, kind, target, contextRev: data.seq, message, freeReply }, "POST", key);
           } catch (e) {
-            if (["age_required", "consent_required"].includes(e.message)) {
+            if (setup.includes(e.message)) {
               post("LOGIN");
               return false;
             }

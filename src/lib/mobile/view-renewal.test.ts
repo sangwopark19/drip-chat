@@ -50,7 +50,7 @@ function harness() {
   };
   let next = 0;
   runInNewContext(script, {
-    window, document, addEventListener: listeners, crypto, AbortController,
+    window, document, navigator: { userAgent: "iPhone" }, addEventListener: listeners, crypto, AbortController,
     MutationObserver: class { constructor(fn: () => void) { mutated = fn; } observe() {} },
     Date: { now: () => now, parse: Date.parse },
     setTimeout(fn: () => void, delay: number) {
@@ -225,17 +225,17 @@ type Rendered = {
 type Element = { textContent: string; children: Element[]; onclick?: () => Promise<void> };
 
 // 대화방을 연다. answer는 /views/redeem을 뺀 요청에 답하고, 공통 화면은 받은 값만 기록한다.
-async function openRoom(answer: Answer) {
+async function openRoom(answer: Answer, userAgent = "iPhone") {
   const handlers = new Map<string, EventHandler>();
   const listen = (name: string, fn: EventHandler) => handlers.set(name, fn);
   const timers = new Map<number, () => void>();
   const opened: { media?: string; attendance?: unknown } = {};
-  const drafts: string[] = [];
+  const drafts: string[] = [], posted: string[] = [];
   let actions!: Actions, rendered!: Rendered, retired = false;
   const window = {
     top: {} as unknown,
     addEventListener: listen,
-    ReactNativeWebView: { postMessage() {} },
+    ReactNativeWebView: { postMessage: (raw: string) => { posted.push(JSON.parse(raw).type); } },
     areunRoom: {
       mount(_host: unknown, callbacks: Actions) {
         actions = callbacks;
@@ -266,7 +266,7 @@ async function openRoom(answer: Answer) {
     documentElement: { scrollHeight: 100 }, body: { scrollHeight: 100 },
   };
   runInNewContext(script, {
-    window, document, crypto, AbortController, addEventListener: listen, innerHeight: 600, scrollY: 0, scrollTo() {},
+    window, document, navigator: { userAgent }, crypto, AbortController, addEventListener: listen, innerHeight: 600, scrollY: 0, scrollTo() {},
     MutationObserver: class { observe() {} }, CustomEvent, dispatchEvent: (event: CustomEvent<string>) => drafts.push(event.detail),
     requestAnimationFrame() {}, setInterval() {}, clearInterval() {}, setTimeout(fn: () => void, ms: number) { timers.set(ms, fn); }, clearTimeout() {},
     async fetch(path: string, options: { body?: string }) {
@@ -282,7 +282,7 @@ async function openRoom(answer: Answer) {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   return {
-    actions, notice, opened, drafts, settle,
+    actions, notice, opened, drafts, posted, settle,
     state: () => rendered,
     retired: () => retired,
     leave() { handlers.get("pagehide")!({ data: "" }); },
@@ -345,6 +345,16 @@ test("웹뷰 전송은 공통 화면에 승인된 중간 답변과 상태창만 
   assert.equal(view.retired(), true);
   assert.equal(await actions.submit("퇴장 뒤 전송"), false);
   assert.equal(sent, 1);
+});
+
+test("AI 기능이 막히면 iOS는 동의 화면으로 보내고, Android는 묻지 않고 설정에서 켜도록 알린다", async () => {
+  for (const [userAgent, moves] of [["iPhone", true], ["Linux; Android 16", false]] as const) {
+    const view = await openRoom((path) => path.endsWith("/turns") ? { code: "consent_required" } : path === "/attendance" ? { code: "unavailable" }
+      : { data: { base: 60, title: "일반 작품", messages: [{ id: "m", role: "assistant", text: "안녕하세요" }], seq: 1 } }, userAgent);
+    assert.equal(await view.send("안녕"), false);
+    assert.equal(view.posted.includes("LOGIN"), moves, userAgent);
+    assert.equal(view.notice.textContent === "설정에서 ‘대화와 기억’을 켜 주세요.", !moves, userAgent);
+  }
 });
 
 test("보낸 글은 답변을 기다리는 동안 바로 보이고, 답변이 실패하면 입력칸으로 되돌린다", async () => {

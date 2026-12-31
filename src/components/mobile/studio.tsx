@@ -140,7 +140,7 @@ function Edit({ api, catalog, back, editor }: Settings & { editor: Editor }) {
       update(d => ({ images: appendImage(d.images, result.coverId, primary) }));
       setNotice("이미지를 확인했어요. 작품에 반영하려면 저장해 주세요.");
     } catch (e) { setError(e instanceof Error && e.message === "consent_required"
-      ? "마이에서 이미지 전송 동의를 확인해 주세요." : explain(e)); setNotice(""); }
+      ? "설정에서 ‘이미지 생성’을 켜 주세요." : explain(e)); setNotice(""); }
     finally { setBusy(false); }
   }
   function validate(publish: boolean) {

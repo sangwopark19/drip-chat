@@ -41,7 +41,7 @@ function fail(error: unknown) {
   return response(503, "temporary");
 }
 
-/** 호출 중 탈퇴·정지·연령 변경·권한 해제나 동의 철회 후 재동의가 있으면 결과도 전달하지 않는다. */
+/** 호출 중 탈퇴·정지·연령 변경·권한 해제나 AI 기능을 껐다 켠 기록이 있으면 결과도 전달하지 않는다. */
 async function authorize(db: Database, p: Author, expected?: number, preview?: Preview) {
   const uid = p.userId;
   return db.transaction(async tx => {
@@ -51,20 +51,21 @@ async function authorize(db: Database, p: Author, expected?: number, preview?: P
     }).from(user).where(eq(user.id, uid)).for("share");
     if (!owner || !(await lockFamily(tx, p))) throw Error("expired");
     if (!creatorAccess(owner).canCreateCharacter) throw Error("identity_required");
-    const gate = await mobileGate(tx, uid, "chat_memory");
+    const gate = await mobileGate(tx, uid, "chat_memory", p.platform);
     if (gate) throw Error(gate);
     const [head] = await tx.select({ seq: consentHeads.seq }).from(consentHeads)
       .where(and(eq(consentHeads.userId, uid), eq(consentHeads.topic, "chat_memory")));
-    if (!head || (expected !== undefined && expected !== head.seq)) throw Error("consent_required");
+    const seq = head?.seq ?? 0;
+    if (expected !== undefined && expected !== seq) throw Error("consent_required");
     const [flag] = await tx.select().from(mobileControls).where(eq(mobileControls.platform, p.platform));
     if (flag && (!flag.turns || flag.minBuild > p.build)) throw Error("restricted");
     if (preview && ((p.realm === "prod" && !preview.draft.coverId) || !(await ownsStudioCovers(tx, uid, preview.draft))))
       throw Error("invalid_input");
-    return head.seq;
+    return seq;
   });
 }
 
-/** 무료 보조 모델도 앱 대화 동의에 고지된 수신업체만 쓴다. 미설정·심사 차단 시 모의 응답으로 대체하지 않는다. */
+/** 무료 보조 모델도 앱 대화에 승인한 수신업체만 쓴다. 미설정·심사 차단 시 모의 응답으로 대체하지 않는다. */
 export function studioModelId(policy: Pick<AiPolicy, "chat" | "recipients">, utility = utilityModelId(), review = inReview()) {
   const accepted = policy.recipients.chat_memory;
   // 심사 DB에는 검증된 대화 모델과 그 모델의 단가만 등록한다.

@@ -15,6 +15,7 @@ import { db, runReview, inReview } from "@/db";
 import { reviewDb, isReviewAccount } from "@/lib/store/review";
 import { reviewRequest } from "./review-scope";
 import { handleMobileAuth, mobileGate, mobilePrincipal } from "./auth";
+import type { Principal } from "./auth/session";
 import { serverConfig } from "./environment";
 import { authorizeRoom, deleteRooms, handleStart, readRoom, recentRooms, savePosition } from "@/lib/access";
 import { response } from "@/lib/access/start";
@@ -123,7 +124,7 @@ export async function mobileRequest(request: Request, background: Background) {
         return ok(userId ? (await withTalking(db, userId, [work], id))[0] : work);
       }
       if (path === "/rooms" && method === "POST" && userId) {
-        const gate = await mobileGate(db, userId, "chat_memory");
+        const gate = await mobileGate(db, userId, "chat_memory", p.platform);
         if (gate) return response(403, gate);
       }
       const start = await handleStart(request, path, db, p);
@@ -156,7 +157,7 @@ export async function mobileRequest(request: Request, background: Background) {
         return deleted ? ok({ deleted }) : unavailable();
       }
       if (method === "GET" && resource === "commands" && z.uuid().safeParse(id).success && !op) {
-        const result = await commandStatus(userId, id);
+        const result = await commandStatus(userId, id, p.platform);
         return result ? ok(result) : unavailable();
       }
       if (resource !== "rooms" || !z.uuid().safeParse(id).success || extra !== undefined) return unavailable();
@@ -185,7 +186,7 @@ export async function mobileRequest(request: Request, background: Background) {
         const result = await startTurn(p, id, key, input, createHmac("sha256", secret).update("turn-v1").digest());
         if (result.complete) background(result.complete);
         if (!result.duplicate && request.headers.get("accept") === "text/event-stream") {
-          return streamTurn(request, config.realm, userId, id, input.generationId, input.contextRev);
+          return streamTurn(request, config.realm, p.platform, userId, id, input.generationId, input.contextRev);
         }
         return response(202, { generationId: input.generationId, duplicate: result.duplicate });
       }
@@ -196,10 +197,10 @@ export async function mobileRequest(request: Request, background: Background) {
         return response(202, { stopRequested: true });
       }
       if (method === "GET" && (!action || action === "stream")) {
-        const state = await turnStatus(userId, id, gid);
+        const state = await turnStatus(userId, id, gid, p.platform);
         if (!state) return unavailable();
         if (!action) return ok(state);
-        return streamTurn(request, config.realm, userId, id, gid);
+        return streamTurn(request, config.realm, p.platform, userId, id, gid);
       }
       return unavailable();
     };
@@ -238,7 +239,7 @@ function events(first: { name: string; data: unknown }[]) {
 }
 
 // 전송이 끊기면 읽기만 종료한다. 생성 수명은 after()와 예약 복구가 관리한다.
-function streamTurn(request: Request, realm: string, userId: string, roomId: string, generationId: string, seq?: number) {
+function streamTurn(request: Request, realm: string, platform: Principal["platform"], userId: string, roomId: string, generationId: string, seq?: number) {
   let closed = false;
   let rev = 0;
   return new Response(
@@ -248,7 +249,7 @@ function streamTurn(request: Request, realm: string, userId: string, roomId: str
         const until = Date.now() + 270000;
         try {
           while (!closed && !request.signal.aborted) {
-            const state = await turnStatus(userId, roomId, generationId);
+            const state = await turnStatus(userId, roomId, generationId, platform);
             const current = await mobilePrincipal(request, db, realm);
             if (closed) return;
             if (!state || current?.userId !== userId || current.scope !== "member") {

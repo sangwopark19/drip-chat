@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { account, consentEvents, mobileSessions, mobileTickets, pointTransactions, session, user } from "@/db/schema";
+import { account, consentEvents, consentHeads, consentManifests, mobileSessions, mobileTickets, pointTransactions, session, user } from "@/db/schema";
 import { handleMobileAuth, mobilePrincipal, mobileGate, getConsents, hasConsent, setConsent } from "./index";
 import { revokePushConsent } from "./consent";
 import { resetSink } from "./mail";
@@ -112,7 +112,7 @@ test("뷰 일회권·출처·nonce·CSRF·이중 인증과 계정 전환 검증"
   await call("/me", undefined, member.access, 401);
 });
 
-test("연령 확인 우선순위와 유효한 동의 범위, 웹 철회·재동의·해지 세대 구분", async () => {
+test("Android는 AI 기능을 동의 없이 쓰고 iOS는 동의해야 쓰며, 끈 기능은 둘 다 막고 광고 알림은 동의한 회차만 유효하다", async () => {
   const { member, userId } = await register();
   assert.equal(await mobileGate(db, userId), "age_required");
   await call("/me/age", { band: "under15", rev: 0 }, member.access);
@@ -121,18 +121,39 @@ test("연령 확인 우선순위와 유효한 동의 범위, 웹 철회·재동�
   assert.equal(await mobileGate(db, userId), "age_required");
   await db.update(user).set({ adultVerifiedAt: new Date() }).where(eq(user.id, userId));
   assert.equal(await mobileGate(db, userId), null);
-  assert.equal(await mobileGate(db, userId, "chat_memory"), "consent_required");
-  const [chat, , , ad, night] = await getConsents(db, userId);
+  for (const topic of ["chat_memory", "image", "voice"] as const) {
+    assert.equal(await mobileGate(db, userId, topic, "android"), null);
+    assert.equal(await mobileGate(db, userId, topic, "ios"), "consent_required");
+  }
+  const consents = await getConsents(db, userId, "android");
+  const [chat, , , ad, night] = consents;
+  // 이미 배포된 앱은 chat_memory가 allow이면 동의 화면을 건너뛴다. 동의한 적이 없으므로 기록은 남기지 않는다.
+  assert.deepEqual(consents.map((v) => [v.action, v.rev]), [["allow", 0], ["allow", 0], ["allow", 0], [null, 0], [null, 0]]);
+  assert.deepEqual((await getConsents(db, userId, "ios")).map((v) => v.action), [null, null, null, null, null]);
+  assert.equal(await db.$count(consentEvents, eq(consentEvents.userId, userId)), 0);
   await call("/consents/chat_memory", { manifestHash: opaque(), action: "allow", rev: 0 }, member.access, 409);
   const input = { manifestHash: chat.manifestHash, action: "allow", rev: 0 };
   await call("/consents/chat_memory", input, member.access);
   await call("/consents/chat_memory", input, member.access);
-  assert.equal(await mobileGate(db, userId, "chat_memory"), null);
-  assert.equal(await mobileGate(db, userId, "voice"), "consent_required");
-  assert.equal(await mobileGate(db, userId, "image"), "consent_required");
+  for (const platform of ["android", "ios"] as const) assert.equal(await mobileGate(db, userId, "chat_memory", platform), null);
   await setConsent(db, userId, "chat_memory", { ...input, action: "revoke", rev: 1 }, "web");
-  assert.equal(await mobileGate(db, userId, "chat_memory"), "consent_required");
+  for (const platform of ["android", "ios"] as const) {
+    assert.equal(await mobileGate(db, userId, "chat_memory", platform), "consent_required");
+    assert.equal((await getConsents(db, userId, platform))[0].action, "revoke");
+  }
   assert.equal((await db.select().from(consentEvents).where(eq(consentEvents.userId, userId))).length, 2);
+  // 안내 문구가 바뀌어도 전에 끈 기능은 꺼진 채로 둔다. 전에 동의한 기능은 Android에서 그대로 켜 두고 iOS에서는 다시 묻는다.
+  const [{ subject }] = await db.select({ subject: consentEvents.subject }).from(consentEvents).where(eq(consentEvents.userId, userId));
+  for (const [topic, action] of [["voice", "revoke"], ["image", "allow"]] as const) {
+    const old = { hash: "old-" + topic, topic, copyVersion: "old", recipients: ["이전 업체"], purposes: [], fields: [] };
+    await db.insert(consentManifests).values(old);
+    const [event] = await db.insert(consentEvents)
+      .values({ userId, subject, topic, action, channel: "native", seq: 1, manifestHash: old.hash }).returning({ id: consentEvents.id });
+    await db.insert(consentHeads).values({ userId, topic, eventId: event.id, seq: 1 });
+  }
+  for (const platform of ["android", "ios"] as const) assert.equal(await mobileGate(db, userId, "voice", platform), "consent_required");
+  assert.equal(await mobileGate(db, userId, "image", "android"), null);
+  assert.equal(await mobileGate(db, userId, "image", "ios"), "consent_required");
   const allowNight = { ...input, manifestHash: night.manifestHash };
   const allowAd = { ...input, manifestHash: ad.manifestHash };
   await call("/consents/night", allowNight, member.access, 409);
@@ -282,7 +303,7 @@ test("신고한 만 19세는 더 높은 플랫폼 제한의 증빙이 될 수 �
   const { member, userId } = await register();
   await db.insert(account).values({ id: randomUUID(), userId, providerId: "mock:identity", accountId: "minor-trial" });
   await call("/me/age", { band: "19_plus", rev: 0 }, member.access);
-  assert.equal(await mobileGate(db, userId, undefined, 19), "age_required");
+  assert.equal(await mobileGate(db, userId, undefined, undefined, 19), "age_required");
   const verifier = opaque();
   const { data } = await call("/identity/start", { purpose: "creator", challenge: digest(verifier) }, member.access);
   const result = await call("/identity/" + data.flow + "/complete", { verifier, decision: "approve" }, member.access);
