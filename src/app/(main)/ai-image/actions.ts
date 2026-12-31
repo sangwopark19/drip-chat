@@ -68,7 +68,7 @@ const addSchema = z.object({
 });
 
 /**
- * 생성한 이미지를 내 캐릭터 에셋으로 추가한다.
+ * 생성한 이미지를 내 작품의 캐릭터 에셋으로 추가한다.
  * 성인 이미지는 성인 캐릭터에만 넣을 수 있다.
  */
 export async function addImagesToCharacter(input: z.input<typeof addSchema>): Promise<ActionResult<{ added: number }>> {
@@ -83,14 +83,14 @@ export async function addImagesToCharacter(input: z.input<typeof addSchema>): Pr
     .select({ images: characters.images, status: characters.status, isAdult: characters.isAdult })
     .from(characters)
     .where(and(eq(characters.id, characterId), eq(characters.creatorId, current.id)));
-  if (!character || character.status === "deleted") return fail("캐릭터를 찾을 수 없어요");
+  if (!character || character.status === "deleted") return fail("작품을 찾을 수 없어요");
 
   const rows = await db
     .select({ id: imageGenerations.id, url: imageGenerations.url, isAdult: imageGenerations.isAdult })
     .from(imageGenerations)
     .where(and(eq(imageGenerations.userId, current.id), inArray(imageGenerations.id, generationIds)));
   if (!rows.length) return fail("이미지를 찾을 수 없어요");
-  if (!character.isAdult && rows.some((r) => r.isAdult)) return fail("성인 이미지는 성인 캐릭터에만 추가할 수 있어요");
+  if (!character.isAdult && rows.some((r) => r.isAdult)) return fail("성인 이미지는 성인 작품에만 추가할 수 있어요");
 
   // 요청 순서를 지키고, 이미 들어 있는 이미지는 건너뛴다.
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -99,7 +99,7 @@ export async function addImagesToCharacter(input: z.input<typeof addSchema>): Pr
     .map((gid) => byId.get(gid))
     .filter((r): r is NonNullable<typeof r> => Boolean(r) && !existingUrls.has(r!.url))
     .map((r) => ({ id: nanoid(12), url: r.url, emotion, ...(hidden && !asMain ? { hidden: true } : {}) }));
-  if (!toAdd.length) return fail("이미 이 캐릭터에 들어 있는 이미지예요");
+  if (!toAdd.length) return fail("이미 이 작품에 들어 있는 이미지예요");
   if (character.images.length + toAdd.length > CHARACTER_IMAGES_MAX) {
     return fail(`에셋은 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요 (현재 ${character.images.length}장)`);
   }

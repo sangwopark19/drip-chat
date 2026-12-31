@@ -3,11 +3,11 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ScanFace } from "lucide-react";
 import { FaceImg } from "@/components/common/face-img";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DEFAULT_FACE, FACE_ZOOM_MAX, faceRect, panFace, parseFace, sameFace, storedFace, zoomFace, type FaceFrame } from "@/lib/face-frame";
 import type { DraftImage } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import type { TabProps } from "./types";
 
 /** 이 그림(id)의 대화방 얼굴 위치를 바꾼다. 기본 위치와 같으면 키를 지운다 */
@@ -23,20 +23,11 @@ export function setImageFace(update: TabProps["update"], id: string, face: FaceF
   }));
 }
 
-/**
- * 「얼굴 위치 조정」 줄: 지금 대화방에 보이는 원 + 버튼. 인물 카드·대표 이미지에 쓴다.
- * 위치는 그림에 저장돼서, 같은 그림을 얼굴로 쓰는 곳(인물 카드·감정 얼굴·작품 소개 등장인물)에 함께 적용된다.
- */
-export function FaceFocusRow({ image, label, update, note }: { image: DraftImage; label: string; update: TabProps["update"]; note?: string }) {
+/** 이 그림이 대화방 얼굴 원에 보일 자리를 맞추는 창을 여는 버튼 */
+export function FaceFocusButton({ image, label, update }: { image: DraftImage; label: string; update: TabProps["update"] }) {
   const [open, setOpen] = useState(false);
-  const adjusted = Boolean(storedFace(image.face));
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
-      <FaceImg src={image.url} face={image.face} name={label} className="size-10" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs font-medium">대화방 얼굴 {adjusted ? "· 직접 맞춤" : "· 기본 위치"}</span>
-        <span className="text-xs leading-relaxed text-muted-foreground">{note ?? "원 안이 대화방에서 이름 옆에 보여요"}</span>
-      </div>
+    <>
       <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} aria-label={`${label} 얼굴 위치 조정`}>
         <ScanFace /> 얼굴 위치
       </Button>
@@ -53,6 +44,24 @@ export function FaceFocusRow({ image, label, update, note }: { image: DraftImage
           }}
         />
       )}
+    </>
+  );
+}
+
+/**
+ * 「얼굴 위치 조정」 줄: 지금 대화방에 보이는 원 + 버튼. 인물 카드에 쓴다(대표 이미지는 큰 원 미리보기 옆에 버튼만 둔다).
+ * 위치는 그림에 저장돼서, 같은 그림을 얼굴로 쓰는 곳(인물 카드·감정 얼굴·작품 소개 등장인물)에 함께 적용된다.
+ */
+export function FaceFocusRow({ image, label, update, note }: { image: DraftImage; label: string; update: TabProps["update"]; note?: string }) {
+  const adjusted = Boolean(storedFace(image.face));
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+      <FaceImg src={image.url} face={image.face} name={label} className="size-10" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-xs font-medium">대화방 얼굴 {adjusted ? "· 직접 맞춤" : "· 기본 위치"}</span>
+        <span className="text-xs leading-relaxed text-muted-foreground">{note ?? "원 안이 대화방에서 이름 옆에 보여요"}</span>
+      </div>
+      <FaceFocusButton image={image} label={label} update={update} />
     </div>
   );
 }
@@ -125,7 +134,7 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
         <DialogHeader>
           <DialogTitle>{label} 얼굴 위치</DialogTitle>
           <DialogDescription>
-            그림을 끌거나 방향키로 옮겨 원 안에 얼굴을 맞춰 주세요. 그림 파일은 그대로 두고, 대화방과 작품 소개의 얼굴 원에만 적용돼요.
+            그림을 끌거나 방향키로 옮겨 원 안에 얼굴을 맞춰 주세요. 그림 파일은 바뀌지 않아요.
           </DialogDescription>
         </DialogHeader>
 
@@ -186,7 +195,7 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
             step="0.01"
             disabled={!size}
             value={face.zoom}
-            className="min-w-0 flex-1 accent-primary"
+            className="h-11 min-w-0 flex-1 cursor-pointer accent-primary"
             onChange={(e) => size && setFace(zoomFace(face, size, Number(e.target.value)))}
           />
           <span className="w-12 text-right tabular-nums">{Math.round(face.zoom * 100)}%</span>
@@ -213,8 +222,8 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
           </Button>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>취소</Button>
-          <Button type="button" disabled={!size || !changed} onClick={() => onApply(face)}>적용</Button>
+          <Button type="button" variant="outline" className="h-11" onClick={onClose}>취소</Button>
+          <Button type="button" className="h-11" disabled={!size || !changed} onClick={() => onApply(face)}>적용</Button>
         </div>
       </DialogContent>
     </Dialog>

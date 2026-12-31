@@ -12,9 +12,9 @@ import { cn } from "@/lib/utils";
 export function FilterRow({ title, showTitle, note, children }: { title: string; showTitle?: boolean; note?: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col lg:flex-row lg:items-center lg:gap-3">
-      {!showTitle && <h1 className="sr-only">{title}</h1>}
+      {/* 보이는 제목은 다른 화면의 머리(PageHeader)와 같은 크기로, 휴대폰에서는 칩 위 한 줄에 둔다 */}
+      <h1 className={showTitle ? "flex min-h-11 min-w-0 items-center text-page font-bold break-keep lg:shrink-0" : "sr-only"}>{title}</h1>
       <ChipRow label="작품 고르기" className="items-center lg:min-w-0 lg:shrink">
-        {showTitle && <h1 className="mr-1 max-w-[45vw] shrink-0 truncate text-title font-bold">{title}</h1>}
         {children}
       </ChipRow>
       {note && <p className="pt-0.5 text-sub whitespace-nowrap text-subtle lg:shrink-0 lg:pt-0">{note}</p>}
@@ -33,10 +33,11 @@ export function CoverGrid({ items, liked, ranked }: { items: CharacterCardData[]
   );
 }
 
-/** 표지 격자 자리. row는 고르기 한 줄까지 함께 잡는다 */
-export function CoverGridSkeleton({ row = false, count = 12 }: { row?: boolean; count?: number }) {
+/** 표지 격자 자리. row는 고르기 한 줄, title은 그 위에 보이는 제목 줄까지 함께 잡는다 */
+export function CoverGridSkeleton({ row = false, title = false, count = 12 }: { row?: boolean; title?: boolean; count?: number }) {
   return (
     <div className="flex flex-col gap-2">
+      {title && <div className="-mb-2 flex h-11 items-center lg:hidden"><div className="h-7 w-32 animate-pulse rounded bg-muted" /></div>}
       {row && (
         <div className="flex h-11 items-center gap-2">
           {["w-22", "w-24", "w-26"].map(width => <div key={width} className={cn("h-9 animate-pulse rounded-full bg-muted", width)} />)}

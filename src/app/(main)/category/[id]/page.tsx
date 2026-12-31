@@ -24,11 +24,11 @@ export async function generateMetadata(props: PageProps<"/category/[id]">) {
   return publicCollectionMetadata(title, description, url);
 }
 
-/** 카테고리 하나의 작품. 탭에 없는 이름이라 고르기 줄 맨 앞에 보인다 */
+/** 카테고리 하나의 작품. 탭에 없는 이름이라 고르기 줄 위에 제목으로 보인다 */
 export default function CategoryPage(props: PageProps<"/category/[id]">) {
   return (
     <DiscoverPage>
-      <Suspense fallback={<CoverGridSkeleton row />}>
+      <Suspense fallback={<CoverGridSkeleton title row />}>
         <CategoryList params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </DiscoverPage>

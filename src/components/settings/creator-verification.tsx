@@ -13,11 +13,11 @@ export function CreatorVerification({ returnTo, result }: { returnTo: string; re
     : failure && VERIFY_RESULT_MESSAGES[failure];
 
   return (
-    <div className="flex flex-col gap-4 text-sm leading-relaxed">
+    <div className="flex flex-col gap-4 text-sub">
       {message && (
-        <div role="alert" className="rounded-xl bg-destructive/10 p-3.5">
-          <p className="font-semibold">{message.title}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{message.body}</p>
+        <div role="alert" className="rounded-card bg-destructive/10 p-3.5">
+          <p className="text-body font-semibold">{message.title}</p>
+          <p className="mt-1 text-muted-foreground">{message.body}</p>
         </div>
       )}
       <p className="text-pretty text-muted-foreground">
@@ -28,7 +28,7 @@ export function CreatorVerification({ returnTo, result }: { returnTo: string; re
       <PhoneVerificationButton purpose="creator" returnTo={returnTo} available={Boolean(provider)}>
         {failure ? "휴대폰 본인인증 다시 하기" : "휴대폰 본인인증"}
       </PhoneVerificationButton>
-      <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
+      <p className="text-pretty text-label leading-relaxed text-muted-foreground">
         한 사람은 한 계정만 인증할 수 있어요. 인증에 사용한 이름, 생년월일, 휴대폰 번호는 아른에 저장하지 않아요.{" "}
         <Link href="/policy/privacy" className="underline underline-offset-2 hover:text-foreground">개인정보처리방침</Link>
       </p>

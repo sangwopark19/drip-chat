@@ -59,7 +59,7 @@ export function creationSteps(kind: CreationType): GuideStep[] {
   steps.push(
     { section: "장면", title: "첫 상황과 첫 대사", tab: "profile", simple: true, target: "scenario-situation",
       text: "장소와 사건은 첫 상황에, 독자가 답할 만한 말은 첫 대사에 적으세요. 두 칸은 독자가 읽고 AI도 참고해요. 시작 설정을 더 만들면 독자가 첫 장면을 고를 수 있어요." },
-    { section: "장면", title: "독자가 고를 첫 행동", tab: "start", target: "scenario-first-message",
+    { section: "장면", title: "독자가 고를 첫 행동", tab: "start", target: "scenario-replies",
       text: "상세 모드의 시작 상황에서 추천 답변을 적어 두면 독자가 첫 마디를 고를 수 있어요. 질문하기, 물건 살피기처럼 서로 다른 선택을 넣어 보세요." },
     { section: "장면", title: "한 장면에 여러 인물 배치하기", tab: "cast", target: "transfer-cast",
       text: "상세 모드에서 인물마다 이름과 역할을 정하고 말투와 관계를 따로 적어요. 시작 상황에서 등장인물과 첫 대사를 할 사람을 고르세요." },

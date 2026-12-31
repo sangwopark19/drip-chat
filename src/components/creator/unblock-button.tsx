@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
 
 /** 차단 해제 버튼: 사용자(제작자) 또는 캐릭터 */
-export function UnblockButton({ kind, id, label = "차단 해제" }: { kind: "user" | "character"; id: string; label?: string }) {
+export function UnblockButton({ kind, id, label = "차단 해제", size }: { kind: "user" | "character"; id: string; label?: string; size?: "lg" }) {
   const [pending, startTransition] = useTransition();
   return (
     <Button
       variant="outline"
-      className="rounded-full px-4"
+      size={size}
+      className="px-4"
       disabled={pending}
       onClick={() =>
         startTransition(async () => {

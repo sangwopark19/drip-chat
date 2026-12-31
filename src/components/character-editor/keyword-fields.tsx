@@ -5,17 +5,20 @@ import { lazy, Suspense } from "react";
 import { ChevronDown, Download, FileInput, GripVertical, Minus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { KeywordBook } from "@/db/schema";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Button } from "@/components/ui/button";
 import { KEYWORD_BOOKS_MAX, LOREBOOK_MAX_LIMIT } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, emptyKeywordBook, importedLorebookSchema, newDraftId, type ImportedLorebook, type DraftKeywordBook } from "@/lib/validation/character";
+import { Button } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
-import { BoxedTextarea, boxedInputClass, CharCount, Field, InputBox } from "./field";
+import { BoxedTextarea, boxedInputClass, CharCount, Field, InfoTip, InputBox } from "./field";
+import { Fold } from "./fold";
 import { ValueSlider } from "./form-parts";
 import { LorebookLoadDialog, type LorebookLibrary } from "./lorebook-load-dialog";
+import { MENU, TAP } from "./tap";
 import { hasProblem, type TabProps } from "./types";
 
 const LorebookImportDialog = lazy(() => import("./lorebook-import-dialog").then(module => ({ default: module.LorebookImportDialog })));
@@ -200,44 +203,59 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold">{world ? "세계관 로어북" : "로어북"}</h2>
+          <span className="flex items-center gap-1">
+            <h2 className="text-[15px] font-semibold">{world ? "세계관 로어북" : "로어북"}</h2>
+            {world && <InfoTip label="세계관 로어북 설명">작품 로어북 뒤에 이어서, 작품의 적용 개수 안에서 골라요.</InfoTip>}
+          </span>
           <span className="text-xs tabular-nums text-muted-foreground">
             {books.length}/{KEYWORD_BOOKS_MAX}
           </span>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
           {world
-            ? "이 세계관을 연결한 모든 작품에서 키워드가 나오면 함께 불러와요. 작품 로어북 뒤에 이어서, 작품의 적용 개수 안에서 골라요"
-            : "세계관 또는 추가 내용을 기록해 두면 캐릭터나 이용자가 특정 키워드를 언급 시, 자동으로 관련 내용을 제공해요"}
+            ? "연결한 모든 작품에서 키워드가 나오면 불러와요."
+            : "키워드가 대화에 나오면 AI가 이 내용을 참고해요."}
         </p>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={() => setLoadOpen(true)} disabled={full} className="h-12 text-sm">
-          <Download /> 내 작품에서
-        </Button>
-        <Button id="transfer-lorebook" type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={full} className="h-12 text-sm">
-          <FileInput /> 일괄 가져오기
-        </Button>
-        <Button type="button" variant="outline" onClick={addBook} disabled={full} title={full ? FULL_REASON : undefined} className="h-12 text-sm">
+        <Button type="button" variant="outline" onClick={addBook} disabled={full} title={full ? FULL_REASON : undefined} className="h-12 flex-1 text-sm sm:flex-none">
           <Plus /> 추가
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            {/* 메뉴는 누르기(pointerdown·키보드)로 열린다. 작품 옮기기 안내가 누른 것(data-transfer)이면 일괄 가져오기 창을 바로 연다 */}
+            <Button id="transfer-lorebook" type="button" variant="outline" disabled={full} className="h-12 flex-1 text-sm sm:flex-none"
+              onClick={(e) => { if (e.currentTarget.dataset.transfer !== undefined) setImportOpen(true); }}>
+              <Download /> 가져오기 <ChevronDown className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className={MENU}>
+            <DropdownMenuItem onSelect={() => setLoadOpen(true)}>
+              <Download /> 내 작품에서
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+              <FileInput /> 일괄 가져오기
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {full && <p className="text-xs text-muted-foreground">{FULL_REASON}</p>}
 
-      {!world && <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
+      {!world && <Fold title="적용 설정" summary={`답변당 ${lorebookMax}개까지 · 사용자 메시지 우선 ${draft.chatSettings.prioritizeUserKeywords ? "켬" : "끔"}`}>
         <Field
           label="답변당 적용 상한"
           info={COUNT_TOOLTIP}
-          description="기본은 5개예요. 이용자가 늘릴 수 있는 상한을 정해요. 몇 개가 적용돼도 이용자가 내는 값은 같아요."
+          description="이용자가 늘릴 수 있는 상한이에요. 몇 개가 적용돼도 내는 값은 같아요."
           action={<span className="text-sm font-semibold tabular-nums text-primary">{lorebookMax}개</span>}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
+              size="icon-lg"
+              className="[&_svg]:size-4"
               onClick={() => setLorebookMax(lorebookMax - 1)}
               disabled={lorebookMax <= LIMIT_MIN}
               aria-label="적용 개수 줄이기"
@@ -257,7 +275,8 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
+              size="icon-lg"
+              className="[&_svg]:size-4"
               onClick={() => setLorebookMax(lorebookMax + 1)}
               disabled={lorebookMax >= LOREBOOK_MAX_LIMIT}
               aria-label="적용 개수 늘리기"
@@ -266,15 +285,14 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
             </Button>
           </div>
         </Field>
-      </div>}
-
-      {!world && <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="lore-direct">이번 사용자 메시지의 키워드 우선</Label>
-        <Switch id="lore-direct" checked={Boolean(draft.chatSettings.prioritizeUserKeywords)}
-          onCheckedChange={on => update(d => ({ chatSettings: { ...d.chatSettings, prioritizeUserKeywords: on } }))} />
-      </div>}
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="lore-direct">이번 사용자 메시지의 키워드 우선</Label>
+          <Switch id="lore-direct" className={TAP} checked={Boolean(draft.chatSettings.prioritizeUserKeywords)}
+            onCheckedChange={on => update(d => ({ chatSettings: { ...d.chatSettings, prioritizeUserKeywords: on } }))} />
+        </div>
+      </Fold>}
       {books.length > 0 && (
-        <Input ref={searchRef} type="search" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색"
+        <Input ref={searchRef} type="search" className="h-11" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색"
           value={search} onChange={e => { setSearch(e.target.value); setPreviousSearch(""); setEditing(null); }} />
       )}
       {books.length > 0 && (
@@ -310,6 +328,7 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
                     onKeyDown={(e) => handleKeys(e, i, book.id)}
                     aria-label={`${book.title.trim() || `로어북 ${i + 1}`} 순서 바꾸기 (끌거나 위·아래 화살표)`}
                     className={cn(
+                      TAP,
                       "flex size-8 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground",
                       dragging ? "cursor-grabbing" : "cursor-grab",
                     )}
@@ -319,7 +338,7 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
 
                   {isEditing ? (
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <div className="flex h-9 min-w-0 flex-1 items-center rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
+                      <div className="flex h-[2.875rem] min-w-0 flex-1 items-center rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
                         <input
                           ref={titleRef}
                           value={book.title}
@@ -340,7 +359,7 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
                         />
                         <CharCount count={book.title.length} max={DRAFT_LIMITS.lorebookTitle} className="pr-2.5" />
                       </div>
-                      <Button type="button" size="sm" onClick={confirmTitle}>
+                      <Button type="button" size="sm" variant="outline" onClick={confirmTitle}>
                         확인
                       </Button>
                       <Button type="button" size="sm" variant="ghost" onClick={cancelTitle}>
@@ -394,7 +413,6 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
                       label="내용"
                       htmlFor={`lore-content-${book.id}`}
                       required
-                      description="캐릭터가 불러올 추가 내용을 입력해 주세요"
                     >
                       <InputBox count={book.content.length} max={DRAFT_LIMITS.lorebookContent} invalid={contentInvalid}>
                         <BoxedTextarea
@@ -412,7 +430,7 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
                       label="키워드"
                       htmlFor={`lore-keyword-${book.id}`}
                       required
-                      description={`내용을 불러올 키워드를 최대 ${DRAFT_LIMITS.lorebookKeywords}개까지 입력할 수 있어요\n단어 입력 후 엔터를 눌러주세요`}
+                      description={`적고 엔터를 누르면 추가돼요. 최대 ${DRAFT_LIMITS.lorebookKeywords}개`}
                     >
                       <KeywordInput
                         id={`lore-keyword-${book.id}`}
@@ -432,9 +450,11 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
       )}
 
       <div className="flex flex-col items-stretch gap-2">
-        <Button type="button" variant="outline" onClick={addBook} disabled={full} title={full ? FULL_REASON : undefined} className="min-h-12">
-          <Plus /> 다음 로어북 추가 · {books.length}/{KEYWORD_BOOKS_MAX}
-        </Button>
+        {books.length > 0 && (
+          <Button type="button" variant="outline" onClick={addBook} disabled={full} title={full ? FULL_REASON : undefined} className="min-h-12">
+            <Plus /> 다음 로어북 추가 · {books.length}/{KEYWORD_BOOKS_MAX}
+          </Button>
+        )}
         {full && <p className="text-xs text-muted-foreground">{FULL_REASON}</p>}
         {previousSearch && (
           <Button type="button" variant="ghost" onClick={restoreSearch}>
@@ -509,7 +529,7 @@ function KeywordInput({
         max={DRAFT_LIMITS.lorebookKeyword}
         invalid={invalid}
         footer={
-          <Button type="button" variant="secondary" size="xs" onClick={commit} disabled={full || !text.trim()}>
+          <Button type="button" variant="outline" size="sm" onClick={commit} disabled={full || !text.trim()}>
             추가
           </Button>
         }
@@ -532,17 +552,17 @@ function KeywordInput({
         />
       </InputBox>
       {value.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-x-1.5 gap-y-2.5">
           {value.map((keyword) => (
-            <span key={keyword} className="flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary pl-2.5 pr-1 text-xs font-medium">
+            <span key={keyword} className="flex h-9 max-w-full items-center gap-0.5 rounded-full bg-secondary pl-3 pr-0.5 text-[13px] font-medium">
               <span className="truncate">{keyword}</span>
               <button
                 type="button"
                 onClick={() => onChange(value.filter((k) => k !== keyword))}
                 aria-label={`${keyword} 삭제`}
-                className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+                className={cn(TAP, "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground")}
               >
-                <X className="size-3" />
+                <X className="size-3.5" />
               </button>
             </span>
           ))}

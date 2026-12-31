@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ImagePlus, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { IMAGE_ACCEPT, uploadImage } from "@/components/character-editor/upload";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -87,7 +87,7 @@ export function PostComposer({
     });
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4">
+    <div className="flex flex-col gap-3 rounded-card border border-border/70 bg-card p-4">
       <Textarea
         value={draft.content}
         onFocus={() => setFocused(true)}
@@ -106,10 +106,10 @@ export function PostComposer({
               <button
                 type="button"
                 onClick={() => setDraft((d) => ({ ...d, images: d.images.filter((_, j) => j !== i) }))}
-                className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-black/70 text-white"
+                className="absolute top-0 right-0 flex size-11 items-start justify-end p-1 text-white"
                 aria-label="이미지 빼기"
               >
-                <X className="size-3.5" />
+                <span className="flex size-6 items-center justify-center rounded-full bg-black/70"><X className="size-3.5" /></span>
               </button>
             </div>
           ))}
@@ -136,14 +136,15 @@ export function PostComposer({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="lg"
+                className="px-4"
                 disabled={draft.images.length + uploading >= POST_IMAGES_MAX}
                 onClick={() => fileRef.current?.click()}
               >
                 <ImagePlus /> 이미지 {draft.images.length}/{POST_IMAGES_MAX}
               </Button>
               {showAdult && (
-                <Label className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                <Label className="flex min-h-11 items-center gap-2 text-xs font-normal text-muted-foreground">
                   <Switch
                     checked={draft.isAdult}
                     disabled={!adultVerified || !adultOption}
@@ -170,10 +171,10 @@ export function PostComposer({
             </Link>
           </p>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => (dirty ? setConfirmCancel(true) : reset())} disabled={pending}>
+            <Button type="button" variant="ghost" size="lg" onClick={() => (dirty ? setConfirmCancel(true) : reset())} disabled={pending}>
               취소
             </Button>
-            <Button type="button" onClick={submit} disabled={!canSubmit}>
+            <Button type="button" size="lg" onClick={submit} disabled={!canSubmit}>
               {pending && <Loader2 className="animate-spin" />}
               {editing ? "수정" : "게시"}
             </Button>
@@ -181,7 +182,7 @@ export function PostComposer({
         </>
       )}
 
-      <ConfirmAction
+      <ConfirmDialog
         open={confirmCancel}
         onOpenChange={setConfirmCancel}
         title={editing ? "수정을 그만둘까요?" : "작성을 그만둘까요?"}

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "./button";
 
 const PROCESS = [
   "공개 및 링크공개 캐릭터는 등록하는 즉시 심사가 시작돼요.",
@@ -25,14 +25,16 @@ export function RegisterReviewDialog({
   open,
   onOpenChange,
   onConfirm,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-md">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-lg">캐릭터 등록 심사</DialogTitle>
           <DialogDescription className="flex flex-col gap-1.5">

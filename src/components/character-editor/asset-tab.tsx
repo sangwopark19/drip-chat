@@ -2,11 +2,11 @@
 
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
-  ArrowLeftRight,
   CheckSquare,
   ChevronDown,
   Copy,
   Crown,
+  EllipsisVertical,
   GripVertical,
   ImageIcon,
   Loader2,
@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { releaseEditorUploads } from "@/lib/actions/uploads";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,6 +38,7 @@ import { characterFileUrls } from "@/lib/character-files";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { newDraftId, type DraftImage } from "@/lib/validation/character";
+import { Button } from "./button";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { pruneSelection, removeSelected, selectionState, setSelectedHidden, toggleAll, toggleSelection } from "./asset-selection";
@@ -50,6 +50,7 @@ import { EmotionDrawer } from "./emotion-drawer";
 import { FaceFocusDialog, setImageFace } from "./face-focus-dialog";
 import { InfoTip, RequiredMark } from "./field";
 import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
+import { MENU, TAP } from "./tap";
 import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
 import { IMAGE_ACCEPT, uploadImage } from "./upload";
 
@@ -74,6 +75,10 @@ function releaseRemoved(removed: readonly DraftImage[], remaining: TabProps["dra
 /** 「업로드」·「AI 생성」을 새 에셋 추가로 쓸지, 한 장 교체로 쓸지 */
 type Target = { kind: "add" } | { kind: "replace"; index: number };
 type Dialog = "source" | "library" | "ai";
+
+/** 사진 위 버튼: 누름 자리는 44px, 보이는 크기는 28px */
+const PHOTO_BUTTON =
+  "flex size-7 items-center justify-center rounded-md bg-black/60 text-white group-focus-visible/grip:ring-2 group-focus-visible/grip:ring-ring";
 
 /** 3. 캐릭터 에셋: 상황별 에셋 (투킷과 같다). 대표 이미지(0번)는 맨 앞에 고정한다 */
 export function AssetTab({
@@ -340,8 +345,6 @@ export function AssetTab({
           <RequiredMark />
         </span>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          상황에 어울리는 감정 이미지를 등록해 주세요
-          <br />
           용량은 5MB 이하를 권장하며, 부적절한 이미지는 제한될 수 있어요
         </p>
       </div>
@@ -351,13 +354,13 @@ export function AssetTab({
           {progress ? <Loader2 className="animate-spin" /> : <Plus />}
           {progress ? `업로드 중 ${progress.done}/${progress.total}` : "업로드"}
         </Button>
-        <Button type="button" variant="secondary" disabled={busy} onClick={() => openAdd("ai")} className="h-12 text-sm text-primary">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => openAdd("ai")} className="h-12 text-sm text-primary">
           <Sparkles /> AI 생성
         </Button>
       </div>
 
       {candidates.length > 0 && (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setSuggesting(true)}>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setSuggesting(true)} className="h-11">
           파일명으로 상황 채우기 · {candidates.length}장
         </Button>
       )}
@@ -368,16 +371,16 @@ export function AssetTab({
           <span>
             <b className="font-semibold text-foreground">{images.length}장</b> / {CHARACTER_IMAGES_MAX}장
           </span>
-          <span className="text-border">|</span>
+          <span aria-hidden className="h-3 w-px bg-border" />
           <span className="flex items-center gap-0.5">
             <LockOpen className="size-3" /> 공개 {images.length - hiddenCount}장
           </span>
-          <span className="text-border">|</span>
+          <span aria-hidden className="h-3 w-px bg-border" />
           <span className="flex items-center gap-0.5">
             <Lock className="size-3" /> 비공개 {hiddenCount}장
           </span>
         </p>
-        <span className="flex shrink-0 items-center gap-1">
+        <span className="flex shrink-0 items-center gap-2.5">
           <InfoTip label="이미지 코드 설명">
             <b className="text-foreground">이미지 코드(Slug)란?</b>
             {
@@ -387,7 +390,7 @@ export function AssetTab({
           <Label htmlFor="asset-codes" className="text-xs font-medium">
             이미지 코드
           </Label>
-          <Switch id="asset-codes" size="sm" checked={showCodes} onCheckedChange={setShowCodes} />
+          <Switch id="asset-codes" size="sm" className={TAP} checked={showCodes} onCheckedChange={setShowCodes} />
         </span>
       </div>
 
@@ -418,8 +421,8 @@ export function AssetTab({
                     aria-pressed={active}
                     onClick={() => setOwner(chip.value)}
                     className={cn(
-                      "flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors",
-                      active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent/50",
+                      "flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border px-3.5 text-[13px] font-medium transition-colors",
+                      active ? "border-foreground bg-foreground text-background" : "border-border hover:bg-accent/50",
                     )}
                   >
                     <span className="max-w-32 truncate">{chip.label}</span>
@@ -442,7 +445,7 @@ export function AssetTab({
           <div
             role="toolbar"
             aria-label="에셋 일괄 편집"
-            className="sticky top-[calc(var(--header-height)+7rem)] z-10 lg:top-[calc(var(--header-height)+7.5rem)] flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
+            className="sticky top-[calc(var(--header-height)+6.75rem)] z-10 flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md lg:top-[calc(var(--header-height)+11.25rem)]"
           >
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="asset-select-all" className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2 text-sm font-medium">
@@ -450,7 +453,7 @@ export function AssetTab({
                   id="asset-select-all"
                   checked={allState === "all" ? true : allState === "some" ? "indeterminate" : false}
                   onCheckedChange={() => setPicked(toggleAll(selected, shownImages))}
-                  className="size-5"
+                  className={cn(TAP, "size-5")}
                 />
                 {filtered ? "보이는 에셋 모두 선택" : "전체 선택"}
               </label>
@@ -469,7 +472,7 @@ export function AssetTab({
                       <UserRound /> 인물 지정
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-52">
+                  <DropdownMenuContent align="start" className={MENU}>
                     <OwnerMenuItems mainName={mainName} cast={cast} onSelect={bulkAssign} />
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -500,11 +503,11 @@ export function AssetTab({
       {!hasMain ? (
         <EmptyState description="프로필 탭에서 대표 이미지를 먼저 등록하면 에셋을 추가할 수 있어요" />
       ) : images.length === 1 ? (
-        <EmptyState description={"에셋을 등록하고, 감정/상황을 선택하면\nAI가 자동으로 에셋을 띄워드려요"} />
+        <EmptyState description={"감정이나 상황을 골라 두면 대화에 맞는 그림이 나와요"} />
       ) : (
-        <ul className="grid grid-cols-2 gap-2.5" data-track-mask>
+        <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4" data-track-mask>
           {filtered && shown.length === 0 && (
-            <li className="col-span-2 rounded-xl bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">조건에 맞는 에셋이 없어요</li>
+            <li className="col-span-full rounded-xl bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">조건에 맞는 에셋이 없어요</li>
           )}
           {shown.map(({ image, index }) => {
             const isMain = index === 0;
@@ -559,7 +562,7 @@ export function AssetTab({
                           checked={selected.has(image.id)}
                           onCheckedChange={() => setPicked(toggleSelection(selected, image.id))}
                           aria-label={`${itemLabel} 선택`}
-                          className="size-5 border-white/80 bg-black/45 shadow"
+                          className={cn(TAP, "size-5 border-white/80 bg-black/45 shadow")}
                         />
                       </label>
                     </>
@@ -567,12 +570,12 @@ export function AssetTab({
 
                   {selecting ? (
                     isMain && (
-                      <span className="absolute right-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
+                      <span className="absolute right-1.5 top-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-bold text-primary">
                         대표
                       </span>
                     )
                   ) : isMain ? (
-                    <span className="absolute left-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
+                    <span className="absolute left-1.5 top-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-xs font-bold text-primary">
                       대표
                     </span>
                   ) : filtered ? null : (
@@ -584,21 +587,57 @@ export function AssetTab({
                       onPointerCancel={() => setDrag(null)}
                       onKeyDown={(e) => onHandleKey(e, index)}
                       aria-label={`${index}번 에셋 순서 바꾸기 (끌거나 방향키)`}
-                      className="absolute left-1.5 top-1.5 flex size-7 cursor-grab touch-none items-center justify-center rounded-md bg-black/55 text-white active:cursor-grabbing"
+                      className="group/grip absolute left-0 top-0 flex size-11 cursor-grab touch-none items-center justify-center outline-none active:cursor-grabbing"
                     >
-                      <GripVertical className="size-4" />
+                      <span className={PHOTO_BUTTON}><GripVertical className="size-4" /></span>
                     </button>
                   )}
 
-                  {!isMain && !selecting && (
-                    <button
-                      type="button"
-                      onClick={() => remove(index)}
-                      aria-label={`${index}번 에셋 삭제`}
-                      className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-md bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
+                  {/* 교체·얼굴 위치·공개·삭제는 사진 메뉴 하나에 모은다 (손가락으로 잘못 누르지 않게) */}
+                  {!selecting && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`${itemLabel} 메뉴 (교체·얼굴 위치${isMain ? "" : "·공개 여부·삭제"})`}
+                          className="group/grip absolute right-0 top-0 flex size-11 items-center justify-center outline-none disabled:opacity-50"
+                        >
+                          <span className={PHOTO_BUTTON}><EllipsisVertical className="size-4" /></span>
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className={MENU}>
+                        <DropdownMenuItem onSelect={() => openReplace(index, "source")}>
+                          <Upload /> 업로드로 교체
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => openReplace(index, "ai")}>
+                          <Sparkles /> AI 생성으로 교체
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setFaceId(image.id)}>
+                          <ScanFace /> 대화방 얼굴 위치
+                        </DropdownMenuItem>
+                        {!isMain && (
+                          <>
+                            <DropdownMenuItem onSelect={() => makeMain(index)}>
+                              <Crown /> 대표 이미지로 설정
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => patchImage(index, { hidden: !image.hidden })}>
+                              {image.hidden ? <LockOpen /> : <Lock />} {image.hidden ? "공개로 바꾸기" : "비공개로 바꾸기"}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem variant="destructive" onSelect={() => remove(index)}>
+                              <Trash2 /> 삭제
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+
+                  {image.hidden && !isMain && (
+                    <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-md bg-black/65 px-1.5 text-xs text-white">
+                      <Lock aria-hidden className="size-3" /> 비공개
+                    </span>
                   )}
 
                   {showCodes && image.code && (
@@ -606,62 +645,19 @@ export function AssetTab({
                       type="button"
                       onClick={() => void copyCode(image.code ?? "")}
                       aria-label={`이미지 코드 ${image.code} 복사`}
-                      className="absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-4.5rem)] items-center gap-1 rounded-md bg-black/65 px-1.5 font-mono text-xs text-white"
+                      className={cn("absolute bottom-0 left-0 flex h-11 min-w-11 items-end p-1.5", image.hidden && !isMain ? "max-w-[calc(100%-4.5rem)]" : "max-w-full")}
                     >
-                      <span className="truncate">{image.code}</span>
-                      <Copy className="size-3 shrink-0" />
+                      <span className="flex h-6 min-w-0 items-center gap-1 rounded-md bg-black/65 px-1.5 font-mono text-xs text-white">
+                        <span className="truncate">{image.code}</span>
+                        <Copy className="size-3 shrink-0" />
+                      </span>
                     </button>
                   )}
 
-                  <span className="absolute bottom-1.5 right-1.5 flex gap-1">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          aria-label={`${isMain ? "대표 이미지" : `${index}번 에셋`} 교체·얼굴 위치`}
-                          className="flex size-7 items-center justify-center rounded-md bg-black/55 text-white disabled:opacity-50"
-                        >
-                          <ArrowLeftRight className="size-3.5" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem onSelect={() => openReplace(index, "source")}>
-                          <Upload /> 업로드
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => openReplace(index, "ai")}>
-                          <Sparkles /> AI 생성
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onSelect={() => setFaceId(image.id)}>
-                          <ScanFace /> 대화방 얼굴 위치
-                        </DropdownMenuItem>
-                        {!isMain && (
-                          <DropdownMenuItem onSelect={() => makeMain(index)}>
-                            <Crown /> 대표 이미지로 설정
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    {!isMain && (
-                      <button
-                        type="button"
-                        onClick={() => patchImage(index, { hidden: !image.hidden })}
-                        aria-pressed={Boolean(image.hidden)}
-                        aria-label={image.hidden ? "비공개 에셋 (눌러서 공개)" : "공개 에셋 (눌러서 비공개)"}
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-md",
-                          image.hidden ? "bg-primary text-primary-foreground" : "bg-black/55 text-white",
-                        )}
-                      >
-                        {image.hidden ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
-                      </button>
-                    )}
-                  </span>
                 </div>
 
                 {isMain ? (
-                  <p className="flex h-9 items-center justify-center text-xs text-muted-foreground">대표 이미지</p>
+                  <p className="flex h-11 items-center justify-center text-xs text-muted-foreground">대표 이미지</p>
                 ) : (
                   <button
                     type="button"
@@ -669,7 +665,7 @@ export function AssetTab({
                     aria-describedby={invalid ? "character-issues" : undefined}
                     onClick={() => setEmotionIndex(index)}
                     className={cn(
-                      "flex h-9 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-accent/50",
+                      "flex h-11 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-accent/50",
                       invalid ? "border-destructive text-destructive" : blank ? "border-primary/70 text-muted-foreground" : "border-input",
                     )}
                   >
@@ -680,7 +676,7 @@ export function AssetTab({
                 {(blank || invalid) && <p className="px-0.5 text-xs text-destructive">감정/상황을 선택해주세요.</p>}
                 {cast.length > 0 &&
                   (isMain ? (
-                    <p className="flex h-8 items-center justify-center gap-1 text-xs text-muted-foreground">
+                    <p className="flex h-11 items-center justify-center gap-1 text-xs text-muted-foreground">
                       <UserRound className="size-3" /> {mainName}
                     </p>
                   ) : (
@@ -690,7 +686,7 @@ export function AssetTab({
                           type="button"
                           aria-label={`${itemLabel} 인물: ${ownerName(image.castId)} (눌러서 바꾸기)`}
                           className={cn(
-                            "flex h-8 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs transition-colors hover:bg-accent/50",
+                            "flex h-11 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs transition-colors hover:bg-accent/50",
                             ownerId === UNCLASSIFIED ? "border-dashed border-input text-muted-foreground" : "border-input",
                           )}
                         >
@@ -701,7 +697,7 @@ export function AssetTab({
                           <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-52">
+                      <DropdownMenuContent align="start" className={MENU}>
                         <OwnerMenuItems mainName={mainName} cast={cast} current={ownerId} onSelect={(castId) => assignOne(index, castId)} />
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -711,11 +707,11 @@ export function AssetTab({
           })}
 
           {remaining > 0 && (
-            <li className="flex aspect-square flex-col items-stretch justify-center gap-2 rounded-xl border border-dashed border-input bg-muted/30 p-3">
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => openAdd("source")} className="h-9">
+            <li className="flex min-h-36 flex-col items-stretch justify-center gap-2 rounded-xl border border-dashed border-input bg-muted/30 p-3">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => openAdd("source")} className="h-11">
                 <Plus /> 업로드
               </Button>
-              <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => openAdd("ai")} className="h-9 text-primary">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => openAdd("ai")} className="h-11 text-primary">
                 <Sparkles /> AI 생성
               </Button>
             </li>

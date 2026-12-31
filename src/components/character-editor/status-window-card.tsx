@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { creatorCommands, publicCommands } from "@/lib/chat-commands";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,7 +31,9 @@ import {
   STATUS_WINDOW_NAME_REQUIRED,
   type DraftStatusWindow,
 } from "@/lib/validation/status-window";
+import { Button } from "./button";
 import { InfoTip } from "./field";
+import { OPTIONS, TAP } from "./tap";
 import { StatusButtonGroupsEditor, StatusTemplateEditor } from "./status-window-design";
 import type { TabProps } from "./types";
 
@@ -50,7 +51,7 @@ type FieldText = "label" | "hint" | "initial";
 
 const LIMITS = STATUS_WINDOW_LIMITS;
 const FORBIDDEN_ALL = new RegExp(STATUS_WINDOW_LABEL_FORBIDDEN.source, "g");
-const PLACEHOLDER_TIP = "값 규칙과 시작 값에 {{char}}를 쓰면 캐릭터의 이름으로, {{user}}를 쓰면 유저의 이름으로 바뀌어요.";
+const PLACEHOLDER_TIP = "값 규칙에는 AI가 지킬 형식을 적어요(예: 0~100 숫자). 시작 값은 첫 장면에 보여 주고, 비워 두면 첫 답변부터 채워져요.\n날짜·시간·장소는 시작 설정에서 가져오면 시작 설정마다 맞는 값으로 시작해요.\n\n값 규칙과 시작 값에 {{char}}를 쓰면 캐릭터의 이름으로, {{user}}를 쓰면 유저의 이름으로 바뀌어요.";
 const EMPTY: DraftStatusWindow = { enabled: false, fields: [] };
 /** Radix Select는 빈 값을 받지 않는다 */
 const MANUAL = "manual";
@@ -158,15 +159,15 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
             </Label>
             <InfoTip>
               {
-                "AI가 답변 끝에 값만 따로 적고, 그 글은 본문에 보이지 않아요. 상태창을 켜도 독자가 내는 값은 같아요.\n프롬프트로 직접 만든 마크다운 상태창(표·코드 블록)은 지금처럼 본문에 그대로 보여요."
+                STATUS_WINDOW_NOTE + "\n독자가 방마다 상단에 고정할 수도 있어요.\n\nAI가 답변 끝에 값만 따로 적고, 그 글은 본문에 보이지 않아요. 상태창을 켜도 독자가 내는 값은 같아요.\n프롬프트로 직접 만든 마크다운 상태창(표·코드 블록)은 지금처럼 본문에 그대로 보여요."
               }
             </InfoTip>
           </span>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 기본으로 마지막 답변 아래에 보여 줘요. 독자가 방마다 상단에 고정할 수도 있어요. {STATUS_WINDOW_NOTE}
+            날짜·호감도 같은 값을 마지막 답변 아래에 보여 줘요.
           </p>
         </div>
-        <Switch id="status-window-enabled" checked={enabled} onCheckedChange={toggle} />
+        <Switch id="status-window-enabled" className={TAP} checked={enabled} onCheckedChange={toggle} />
       </div>
 
       {enabled && (
@@ -181,7 +182,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
               maxLength={LIMITS.title}
               onChange={(e) => patch((w) => ({ ...w, title: e.target.value }))}
               placeholder={STATUS_WINDOW_DEFAULT_TITLE}
-              className="h-10"
+              className="h-11"
             />
           </div>
 
@@ -195,10 +196,6 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                 {fields.length}/{LIMITS.fields}
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              값 규칙에는 AI가 지킬 형식을 적어요(예: 0~100 숫자). 시작 값은 첫 장면에 보여 주고, 비워 두면 첫 답변부터 채워져요.
-              날짜·시간·장소는 시작 설정에서 가져오면 시작 설정마다 맞는 값으로 시작해요.
-            </p>
             <ol className="flex flex-col gap-2">
               {fields.map((field, index) => {
                 const number = index + 1;
@@ -209,7 +206,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                   <li key={field.id} className="flex flex-col gap-2.5 rounded-xl border border-border px-3 py-3">
                     <div className="flex items-center gap-1">
                       <span className="text-xs font-medium text-muted-foreground">항목 {number}</span>
-                      <div className="ml-auto flex items-center">
+                      <div className="ml-auto flex items-center gap-3">
                         <Button
                           type="button"
                           variant="ghost"
@@ -254,7 +251,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                           placeholder="예: 호감도"
                           aria-invalid={same || missing || undefined}
                           aria-describedby={same || missing ? `status-field-error-${field.id}` : undefined}
-                          className="h-10"
+                          className="h-11"
                         />
                       </div>
                       <div className="flex min-w-0 flex-col gap-1.5">
@@ -265,11 +262,11 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                           <SelectTrigger
                             id={`status-field-source-${field.id}`}
                             aria-label={`항목 ${number} 시작 값 가져오기`}
-                            className="w-full data-[size=default]:h-10"
+                            className="w-full data-[size=default]:h-11"
                           >
                             <SelectValue />
                           </SelectTrigger>
-                          <SelectContent position="popper">
+                          <SelectContent className={OPTIONS} position="popper">
                             <SelectItem value={MANUAL}>직접 입력</SelectItem>
                             {STATUS_WINDOW_SOURCES.map((source) => (
                               <SelectItem key={source} value={source}>
@@ -285,7 +282,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                           onChange={(e) => setField(field.id, "initial", e.target.value)}
                           placeholder={field.source ? "시작 설정에 값이 없을 때 쓸 값" : "예: 30"}
                           aria-label={field.source ? `항목 ${number} 시작 설정에 값이 없을 때 쓸 시작 값` : `항목 ${number} 시작 값`}
-                          className="h-10"
+                          className="h-11"
                         />
                         {field.source && (
                           <p className="text-xs leading-relaxed text-muted-foreground">
@@ -304,7 +301,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                         maxLength={LIMITS.hint}
                         onChange={(e) => setField(field.id, "hint", e.target.value)}
                         placeholder="예: 0~100 숫자. 대화가 잘 풀리면 조금씩 올라요"
-                        className="h-10"
+                        className="h-11"
                       />
                     </div>
                     {(same || missing) && (
@@ -316,7 +313,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
                 );
               })}
             </ol>
-            <Button type="button" variant="outline" onClick={addField} disabled={full} className="h-10 text-sm">
+            <Button type="button" variant="outline" onClick={addField} disabled={full} className="h-11 text-sm">
               <Plus /> 항목 추가
             </Button>
             {full && <p className="text-xs text-muted-foreground">항목은 {LIMITS.fields}개까지 만들 수 있어요.</p>}
@@ -348,9 +345,7 @@ export function StatusWindowCard({ draft, update, problems, allowDesign = true }
               )}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {usesStart ? "시작 설정에서 가져오는 값은 기본 시작 설정으로 보여 줘요. " : ""}
-              {preview?.buttons || preview?.design ? "단축어 버튼은 채팅 테스트에서 눌러 볼 수 있어요. " : ""}
-              저장하지 않아도 채팅 테스트에서 바로 확인해 볼 수 있어요.
+              {usesStart ? "기본 시작 설정의 값으로 보여 줘요. " : ""}저장하지 않아도 채팅 테스트에서 확인할 수 있어요.
             </p>
           </div>
         </div>

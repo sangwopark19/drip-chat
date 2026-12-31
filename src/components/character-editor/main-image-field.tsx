@@ -5,10 +5,11 @@ import Link from "next/link";
 import { Loader2, Sparkles, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AreunMark } from "@/components/brand/logo";
-import { Button } from "@/components/ui/button";
+import { FaceImg } from "@/components/common/face-img";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { CropButton } from "./image-crop-dialog";
-import { FaceFocusRow } from "./face-focus-dialog";
+import { FaceFocusButton } from "./face-focus-dialog";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { UploadSourceDialog } from "./asset-upload-dialog";
@@ -16,6 +17,7 @@ import { RequiredMark } from "./field";
 import { withMainImage } from "./main-image";
 import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
 import { IMAGE_ACCEPT, uploadImage } from "./upload";
+import { TAP } from "./tap";
 
 type PickerDialog = "source" | "library" | "ai";
 
@@ -65,51 +67,57 @@ export function MainImageField({
           <RequiredMark />
         </span>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          대화방에서 보이는 얼굴이에요. 썸네일이 없으면 표지로도 쓰여요.
+          대화방 얼굴이에요. 썸네일이 없으면 표지로도 쓰여요.
         </p>
       </div>
       <div className="flex items-start gap-4">
-        <div
-          className={cn(
-            "relative flex aspect-[3/4] w-[84px] shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted/50",
-            invalid ? "border-destructive ring-3 ring-destructive/20" : "border-border",
-          )}
-        >
-          {main ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={main.url} alt="대표 이미지" className="size-full object-cover" />
-          ) : (
-            <AreunMark className="size-10 opacity-40 grayscale" />
-          )}
-          {uploading && (
-            <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-white">
-              <Loader2 className="size-6 animate-spin" />
-            </span>
-          )}
+        {/* 대화방에서 보이는 모양(원)으로 그려 세로 카드인 표지와 구분한다 */}
+        <div className="flex w-[84px] shrink-0 flex-col items-center gap-1.5">
+          <div
+            className={cn(
+              "relative flex size-[84px] items-center justify-center overflow-hidden rounded-full border bg-muted/50",
+              invalid ? "border-destructive ring-3 ring-destructive/20" : "border-border",
+            )}
+          >
+            {main ? (
+              <FaceImg src={main.url} face={main.face} className="size-full" />
+            ) : (
+              <AreunMark className="size-10 opacity-40 grayscale" />
+            )}
+            {uploading && (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-white">
+                <Loader2 className="size-6 animate-spin" />
+              </span>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">대화방 얼굴</span>
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
-            <Button type="button" id="character-main-image" aria-describedby={invalid ? "character-issues" : undefined} variant="outline" disabled={uploading} onClick={() => setDialog("source")} className="h-10 px-2">
+            <Button type="button" id="character-main-image" aria-describedby={invalid ? "character-issues" : undefined} variant="outline" disabled={uploading} onClick={() => setDialog("source")} className="h-11 px-2">
               <Upload /> 업로드
             </Button>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               disabled={uploading}
               onClick={() => setDialog("ai")}
-              className="h-10 px-2 text-primary"
+              className="h-11 px-2 text-primary"
             >
               <Sparkles /> AI 생성
             </Button>
           </div>
-          {!uploading && <CropButton target="main" draft={draft} update={update} />}
-          {!uploading && main && <FaceFocusRow image={main} label="대표 이미지" update={update} note="감정 이미지가 없을 때 대화방 이름 옆에 보여요" />}
+          {!uploading && (
+            <div className="flex flex-wrap gap-2">
+              <CropButton target="main" draft={draft} update={update} />
+              {main && <FaceFocusButton image={main} label="대표 이미지" update={update} />}
+            </div>
+          )}
           <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
-            <li>PNG · JPG · WebP</li>
-            <li>세로 3:4 권장 · 5MB 이하</li>
+            <li>PNG·JPG·WebP · 세로 3:4 · 5MB 이하</li>
             <li>
               이미지 제한은{" "}
-              <Link href="/policy/character-creation" target="_blank" className="underline underline-offset-2 hover:text-foreground">
+              <Link href="/policy/character-creation" target="_blank" className={cn(TAP, "underline underline-offset-2 hover:text-foreground")}>
                 제작 정책
               </Link>
               을 참고해 주세요

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col" aria-label={title}>
-      {title && <h2 className="px-1 pb-1 text-base font-bold tracking-tight">{title}</h2>}
+      {title && <h2 className="pb-1 text-title">{title}</h2>}
       <ul className="flex flex-col">{children}</ul>
     </section>
   );
@@ -31,18 +31,18 @@ function RowBody({ icon: Icon, label, hint, value, dot, tone = "default" }: RowP
     <>
       <Icon aria-hidden className={cn("size-[18px] shrink-0", tone === "danger" ? "text-destructive" : "text-muted-foreground")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn("flex items-center gap-1.5 text-[15px] font-semibold", tone === "danger" && "text-destructive")}>
+        <span className={cn("flex items-center gap-1.5 text-body font-semibold", tone === "danger" && "text-destructive")}>
           {label}
           {dot && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="새 소식" />}
         </span>
-        {hint && <span className="text-[13px] leading-relaxed text-muted-foreground">{hint}</span>}
+        {hint && <span className="text-sub break-keep text-muted-foreground">{hint}</span>}
       </span>
-      {value && <span className="max-w-[38%] [overflow-wrap:anywhere] text-[13px] tabular-nums text-muted-foreground">{value}</span>}
+      {value && <span className="max-w-[38%] [overflow-wrap:anywhere] text-sub tabular-nums text-muted-foreground">{value}</span>}
     </>
   );
 }
 
-const rowClass = "flex min-h-14 w-full items-center gap-3 rounded-lg px-1 py-3.5 text-left";
+const rowClass = "flex min-h-14 w-full items-center gap-3 rounded-lg py-2.5 text-left";
 
 export function SettingsLink({ href, external, ...props }: RowProps & { href: string; external?: boolean }) {
   return (
@@ -51,7 +51,7 @@ export function SettingsLink({ href, external, ...props }: RowProps & { href: st
         href={href}
         target={external ? "_blank" : undefined}
         rel={external ? "noopener" : undefined}
-        className={cn(rowClass, "group outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring")}
+        className={cn(rowClass, "group transition-colors hover:bg-foreground/[0.03] focus-visible:-outline-offset-2")}
       >
         <RowBody {...props} />
         <ChevronRight

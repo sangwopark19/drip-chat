@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { List, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { OUTPUT_MULTIPLIERS, POINT_NAME, THINKING_EFFORTS } from "@/lib/config";
@@ -16,8 +15,10 @@ import {
   thinkingSupported,
 } from "@/lib/model-output";
 import { DEFAULT_MODEL_CONFIG, type DraftModelConfig } from "@/lib/validation/character";
+import { Button } from "./button";
 import { Field } from "./field";
 import { OptionButton, StepSlider } from "./form-parts";
+import { OPTIONS } from "./tap";
 import type { EditorModel } from "./types";
 
 /*
@@ -33,7 +34,7 @@ const TOKEN_TOOLTIP = `토큰은 AI가 내용을 이해하고 답변을 만들 �
 생각을 지원하는 모델은 답변을 만들기 위한 '생각 과정'이 토큰 한도에 함께 포함돼요.
 (같은 토큰 설정을 사용하더라도, 모델에 따라 실제 출력되는 답변 길이는 달라질 수 있어요)
 
-1배를 넘게 권장하면 독자가 메시지를 보낼 때마다 정해진 ${POINT_NAME}이 더 나가요. 값은 보내기 전에 독자에게 보이고, 답변이 더 길어져도 늘지 않아요.`;
+1배까지는 독자가 내는 값이 같아요. 1배를 넘게 권장하면 독자가 메시지를 보낼 때마다 정해진 ${POINT_NAME}이 더 나가요. 값은 보내기 전에 독자에게 보이고, 답변이 더 길어져도 늘지 않아요.`;
 const THINKING_TOOLTIP = "생각을 높이면, AI가 답변을 만들기 전에 더 깊이 고민해요";
 
 const thinkingLabel = (value: string) => THINKING_EFFORTS.find((t) => t.value === value)?.label ?? value;
@@ -89,7 +90,7 @@ export function OutputConfig({
     <Field
       label="권장 최대 출력량"
       info={TOKEN_TOOLTIP}
-      description="독자가 직접 고른 값이 우선이에요. 1배까지는 독자가 내는 값이 같고, 더 길게 권장하면 모델마다 정해진 값이 더해져요."
+      description="독자가 직접 고른 값이 우선이에요."
     >
       <div className="grid grid-cols-2 gap-2">
         <OptionButton selected={config.mode === "bulk"} onClick={() => patch({ mode: "bulk" })}>
@@ -109,6 +110,9 @@ export function OutputConfig({
               onChange={(outputLevel) => patch({ outputLevel })}
               label="출력량"
             />
+            {config.outputLevel > 1 && (
+              <p className="text-xs leading-relaxed text-muted-foreground">독자가 보낼 때마다 모델마다 정해진 값이 더해져요.</p>
+            )}
           </Field>
           <Field label={<BetaLabel />} info={THINKING_TOOLTIP} description={THINKING_UNSUPPORTED_NOTE}>
             <StepSlider
@@ -123,10 +127,10 @@ export function OutputConfig({
         <div className="mt-2 flex flex-col gap-6 rounded-2xl border border-border bg-card/60 p-4">
           <div className="flex flex-col gap-2 sm:flex-row">
             <Select value={picked?.id ?? ""} onValueChange={setPickedId} disabled={!models.length}>
-              <SelectTrigger aria-label="모델 선택" className="w-full min-w-0 data-[size=default]:h-10 sm:flex-1">
+              <SelectTrigger aria-label="모델 선택" className="w-full min-w-0 data-[size=default]:h-11 sm:flex-1">
                 <SelectValue placeholder="모델 선택" />
               </SelectTrigger>
-              <SelectContent position="popper">
+              <SelectContent className={OPTIONS} position="popper">
                 {models.map((m) => (
                   <SelectItem key={m.id} value={m.id}>
                     {m.name}
@@ -135,7 +139,7 @@ export function OutputConfig({
                 ))}
               </SelectContent>
             </Select>
-            <Button type="button" variant="outline" onClick={() => setListOpen(true)} className="h-10 shrink-0">
+            <Button type="button" variant="outline" onClick={() => setListOpen(true)} className="h-11 shrink-0">
               <List /> 모델별 설정 보기
             </Button>
           </div>
@@ -197,7 +201,7 @@ export function OutputConfig({
                         setPickedId(s.model);
                         setListOpen(false);
                       }}
-                      className="flex min-w-0 flex-1 flex-col text-left"
+                      className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-left"
                     >
                       <span className="truncate text-sm font-medium">{model?.name ?? s.model}</span>
                       <span className="text-xs text-muted-foreground">

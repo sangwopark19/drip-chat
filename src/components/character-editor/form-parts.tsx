@@ -20,7 +20,7 @@ export function OptionButton({
       type="button"
       aria-pressed={selected}
       className={cn(
-        "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        "flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
         selected
           ? "border-primary bg-primary/15 text-foreground"
           : "border-border text-muted-foreground hover:bg-accent hover:text-foreground disabled:hover:bg-transparent disabled:hover:text-muted-foreground",
@@ -60,7 +60,7 @@ export function ValueSlider({
       value={[value]}
       onValueChange={([next]) => next !== undefined && next !== value && onChange(next)}
       disabled={disabled}
-      className={cn("relative flex h-5 w-full touch-none items-center select-none data-disabled:opacity-50", className)}
+      className={cn("relative flex h-11 w-full touch-none items-center select-none data-disabled:opacity-50", className)}
     >
       <SliderPrimitive.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-muted">
         <SliderPrimitive.Range className="absolute h-full bg-primary" />
@@ -95,7 +95,7 @@ export function StepSlider<T extends string | number>({
   );
   const last = Math.max(options.length - 1, 1);
   return (
-    <div className="flex flex-col gap-1.5 px-1">
+    <div className="flex flex-col px-1">
       <ValueSlider
         min={0}
         max={options.length - 1}
@@ -109,7 +109,7 @@ export function StepSlider<T extends string | number>({
         disabled={disabled}
       />
       {options.length > 6 ? (
-        <div role="group" aria-label={label} className="grid grid-cols-4 gap-1">
+        <div role="group" aria-label={label} className="grid grid-cols-4 gap-1.5">
           {options.map(o => (
             <button key={o.value} type="button" disabled={disabled} aria-pressed={value === o.value}
               aria-label={[label, o.label, o.note].filter(Boolean).join(" ")}
@@ -121,7 +121,7 @@ export function StepSlider<T extends string | number>({
           ))}
         </div>
       ) : (
-        <div className="relative h-5 text-xs">
+        <div className="relative h-11 text-xs">
           {options.map((o, i) => (
             <button
               key={String(o.value)}
@@ -130,7 +130,8 @@ export function StepSlider<T extends string | number>({
               onClick={() => onChange(o.value)}
               tabIndex={-1}
               className={cn(
-                "absolute top-0 whitespace-nowrap tabular-nums text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none",
+                "absolute top-0 flex h-11 min-w-11 items-start justify-center whitespace-nowrap tabular-nums text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none",
+                i === 0 ? "justify-start" : i === options.length - 1 && "justify-end",
                 i === index && "font-semibold text-primary hover:text-primary",
               )}
               style={{

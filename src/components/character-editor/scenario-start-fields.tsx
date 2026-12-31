@@ -2,6 +2,7 @@
 
 import { DRAFT_LIMITS, type DraftScenario } from "@/lib/validation/character";
 import { boxedInputClass, Field, InputBox } from "./field";
+import { Fold } from "./fold";
 
 /*
  * 시작 상황 탭의 「시작 날짜·시간」·「시작 장소」 (시작 설정마다). 이전에는 캐릭터 설정 탭의 상세 정보 카드에 있어
@@ -22,15 +23,8 @@ export function ScenarioStartFields({
   const date = scenario.date ?? "";
   const location = scenario.location ?? "";
   return (
-    <div className="flex flex-col gap-3" role="group" aria-labelledby="scenario-start-heading">
-      <div className="flex flex-col gap-1">
-        <span id="scenario-start-heading" className="flex flex-wrap items-center gap-1.5 text-[15px] font-semibold">
-          시작 시간과 장소 <AiBadge />
-        </span>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          AI가 대화를 시작하는 시간·장소로 쓰고, 첫 답변 위의 날짜·장소 표시에도 보여요
-        </p>
-      </div>
+    <Fold title="시작 시간과 장소" badge={<AiBadge />} summary={[date.trim(), location.trim()].filter(Boolean).join(" · ")}
+      hint="첫 답변 위의 날짜·장소 표시에도 보여요.">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="시작 날짜·시간" htmlFor="scenario-date">
           <InputBox count={date.length} max={DRAFT_LIMITS.detailShort}>
@@ -57,6 +51,6 @@ export function ScenarioStartFields({
           </InputBox>
         </Field>
       </div>
-    </div>
+    </Fold>
   );
 }

@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { CharacterDraft } from "@/lib/validation/character";
 import { Field } from "./field";
 import { OptionButton } from "./form-parts";
+import { OPTIONS } from "./tap";
 import type { EditorCategory, TabProps } from "./types";
 
 export const VISIBILITY_OPTIONS = [
@@ -30,17 +31,23 @@ export function VisibilityField({ draft, update, invalid, options = VISIBILITY_O
   );
 }
 
+/** 로맨스 계열을 앞에 둔다. 다른 화면의 카테고리 순서는 그대로다 */
+const ROMANCE = ["romance", "rofan"];
+function romanceFirst(categories: EditorCategory[]) {
+  return [...categories.filter(c => ROMANCE.includes(c.id)), ...categories.filter(c => !ROMANCE.includes(c.id))];
+}
+
 export function CategoryField({ draft, invalid, categories, choose }: Pick<Common, "draft" | "invalid"> & {
   categories: EditorCategory[]; choose: (id: string) => void;
 }) {
   return (
-    <Field label="카테고리" htmlFor="character-category" required description="작품과 잘 어울리는 카테고리를 선택해 주세요">
+    <Field label="카테고리" htmlFor="character-category" required>
       <Select value={draft.categoryId ?? ""} onValueChange={choose}>
-        <SelectTrigger id="character-category" aria-invalid={invalid || undefined} className="w-full data-[size=default]:h-10">
+        <SelectTrigger id="character-category" aria-invalid={invalid || undefined} className="w-full data-[size=default]:h-11">
           <SelectValue placeholder="카테고리를 선택해 주세요" />
         </SelectTrigger>
-        <SelectContent position="popper">
-          {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+        <SelectContent className={OPTIONS} position="popper">
+          {romanceFirst(categories).map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
         </SelectContent>
       </Select>
     </Field>
@@ -53,10 +60,10 @@ export function ModelField<T extends EditorCategory>({ draft, update, invalid, m
   return (
     <Field label="권장 모델" htmlFor="character-model" required description="독자가 이 작품을 처음 시작할 때 권하는 모델이에요.">
       <Select value={draft.recommendedModel ?? ""} onValueChange={v => update({ recommendedModel: v || null })}>
-        <SelectTrigger id="character-model" aria-invalid={invalid || undefined} className="w-full data-[size=default]:h-10">
+        <SelectTrigger id="character-model" aria-invalid={invalid || undefined} className="w-full data-[size=default]:h-11">
           <SelectValue placeholder="권장 모델을 선택해주세요" />
         </SelectTrigger>
-        <SelectContent position="popper">
+        <SelectContent className={OPTIONS} position="popper">
           {models.map(m => <SelectItem key={m.id} value={m.id}>{m.name}{extra?.(m)}</SelectItem>)}
         </SelectContent>
       </Select>

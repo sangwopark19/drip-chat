@@ -1,5 +1,16 @@
 import type { CharacterDraft, DraftField, DraftProblem } from "@/lib/validation/character";
 
+/** 접힌 묶음(details) 안의 칸이면 묶음을 펼친다. 이번에 펼친 묶음을 돌려준다 */
+export function reveal(field: Element) {
+  const opened: HTMLDetailsElement[] = [];
+  for (let box = field.closest("details"); box; box = box.parentElement?.closest("details") ?? null) {
+    if (box.open) continue;
+    box.open = true;
+    opened.push(box);
+  }
+  return opened;
+}
+
 /** 필드가 없는 서버 오류나 검색으로 가려진 항목은 해당 탭의 안내로 돌아간다. */
 export function problemTarget({ field, index = 0 }: DraftProblem, draft: CharacterDraft) {
   const book = draft.keywordBooks[index]?.id;

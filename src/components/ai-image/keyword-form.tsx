@@ -3,7 +3,8 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
 import { RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
-import { IMAGE_KEYWORD_MAX_LENGTH, IMAGE_KEYWORDS_MAX } from "./constants";
+import { cn } from "@/lib/utils";
+import { CHIP, IMAGE_KEYWORD_MAX_LENGTH, IMAGE_KEYWORDS_MAX } from "./constants";
 import { recommendKeywords } from "./keywords";
 
 const RECOMMEND_SIZE = 10;
@@ -29,15 +30,15 @@ export function KeywordForm({ keywords, onChange }: { keywords: string[]; onChan
   }
 
   return (
-    <div className="flex flex-col gap-3.5 rounded-2xl border border-border bg-card p-4">
-      <div className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-xl bg-background px-2 py-1.5">
+    <div className="flex flex-col gap-3.5 rounded-card border border-border bg-card p-4">
+      <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-xl bg-background px-2">
         {keywords.map((k) => (
           <button
             key={k}
             type="button"
             onClick={() => onChange(keywords.filter((x) => x !== k))}
             aria-label={`${k} 빼기`}
-            className="flex h-8 items-center gap-1 rounded-lg bg-primary/15 px-2 text-sm text-primary"
+            className={cn(CHIP, "bg-primary/15 text-primary")}
           >
             {k}
             <X className="size-3" />
@@ -52,33 +53,33 @@ export function KeywordForm({ keywords, onChange }: { keywords: string[]; onChan
             setText("");
           }}
           maxLength={IMAGE_KEYWORD_MAX_LENGTH}
-          placeholder={keywords.length ? "더 적고 Enter" : "예: 은발, 정장, 비 오는 거리 — 적고 Enter"}
+          placeholder={keywords.length ? "더 적고 Enter" : "예: 은발, 정장 · 적고 Enter"}
           aria-label="키워드 입력"
-          className="h-8 min-w-40 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground"
+          className="h-11 min-w-40 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground"
         />
-        <span className="px-1 text-xs tabular-nums text-muted-foreground">
+        <span className="px-1 text-label tabular-nums text-muted-foreground">
           {keywords.length}/{IMAGE_KEYWORDS_MAX}
         </span>
       </div>
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-muted-foreground">이런 키워드는 어때요?</span>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1">
+          <span className="text-sub font-semibold text-muted-foreground">이런 키워드는 어때요?</span>
           <button
             type="button"
             onClick={() => setSeed(Math.random())}
             aria-label="다른 키워드 보기"
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <RefreshCw className="size-3.5" />
           </button>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {recommended.map((k) => (
             <button
               key={k}
               type="button"
               onClick={() => add(k)}
-              className="h-8 rounded-lg border border-border px-2.5 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+              className={cn(CHIP, "border border-border text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground")}
             >
               + {k}
             </button>

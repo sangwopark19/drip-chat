@@ -2,10 +2,10 @@
 
 import { useMemo, useRef, useState } from "react";
 import { lazy, Suspense } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, FileInput, Info, Lock, Plus, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, EllipsisVertical, FileInput, Info, Lock, Plus, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { FaceImg } from "@/components/common/face-img";
-import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { castCardChars, cleanCastName } from "@/lib/cast-format";
@@ -27,10 +27,12 @@ import { castFaceImage, faceOwnerLabel, imagesForMember } from "@/lib/cast-asset
 import { cn } from "@/lib/utils";
 import { castOverlapNotes, castProblems, isEmptyCastMember, type CastNote, type CastProblemField } from "@/lib/validation/cast";
 import { emptyCastMember, newDraftId, type DraftCastMember } from "@/lib/validation/character";
+import { Button } from "./button";
 import { ChipInput } from "./chip-input";
 import { ConfirmDialog } from "./confirm-dialog";
 import { FaceFocusRow } from "./face-focus-dialog";
-import { BoxedTextarea, boxedInputClass, CharCount, Field, InfoBox, InputBox } from "./field";
+import { BoxedTextarea, boxedInputClass, CharCount, Field, InfoTip, InputBox } from "./field";
+import { MENU, TAP } from "./tap";
 import { hasProblem, type TabProps } from "./types";
 
 /*
@@ -40,6 +42,12 @@ import { hasProblem, type TabProps } from "./types";
  */
 
 const CastImportDialog = lazy(() => import("./cast-import-dialog").then(module => ({ default: module.CastImportDialog })));
+
+const CAST_TIP = `이름·별명·한 줄 역할은 매 답변에 모든 인물 것을 전달하고, 인물 설정·말투·관계와 호칭은 지금 장면에 있거나 방금 언급된 인물 것만 불러와요. (답변당 최대 ${CAST_TURN_MAX_CARDS}명·${CAST_TURN_MAX_CHARS.toLocaleString()}자)
+
+상세 프롬프트(${CHARACTER_PROMPT_MAX.toLocaleString()}자)와 따로 저장돼요. 로어북 적용 개수에 들어가지 않고 대화 요금도 늘지 않아요.
+
+한도를 넘으면 위에 있는 인물부터 불러와요. 채팅 테스트에서 답변마다 불러온 인물과 빠진 인물을 확인할 수 있어요.`;
 
 /** 별명에 쓸 수 없는 글자를 입력할 때 뺀다 (쉼표는 칩 구분자라 ChipInput이 먼저 나눈다) */
 const cleanAlias = (raw: string) => cleanCastName(raw).trim().slice(0, CAST_ALIAS_MAX);
@@ -136,29 +144,18 @@ export function CastTab({ draft, update, problems }: TabProps) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold">등장인물</h2>
+          <span className="flex items-center gap-1">
+            <h2 className="text-[15px] font-semibold">등장인물</h2>
+            <InfoTip label="인물 카드 설명">{CAST_TIP}</InfoTip>
+          </span>
           <span className="text-xs tabular-nums text-muted-foreground">
             {cast.length}/{CAST_MAX}
           </span>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          여러 인물이 나오는 작품이라면 인물마다 카드를 만들어 주세요. 답변마다 지금 장면에 있는 인물의 카드만 불러와요. (추가 요금 없음)
+          캐릭터 본인 말고 함께 나오는 인물을 적어 주세요.
         </p>
       </div>
-
-      <InfoBox>
-        <ul className="flex list-disc flex-col gap-1 pl-4">
-          <li>
-            이름·별명·한 줄 역할은 매 답변에 모든 인물 것을 전달하고, 인물 설정·말투·관계와 호칭은 지금 장면에 있거나 방금 언급된 인물 것만
-            불러와요. (답변당 최대 {CAST_TURN_MAX_CARDS}명·{CAST_TURN_MAX_CHARS.toLocaleString()}자)
-          </li>
-          <li>
-            캐릭터 상세 프롬프트({CHARACTER_PROMPT_MAX.toLocaleString()}자)와 따로 저장돼요. 인물 카드는 로어북 적용 개수에 들어가지 않고
-            대화 요금도 늘지 않아요.
-          </li>
-          <li>캐릭터 본인은 카드로 만들지 않아요. 한 명만 나오는 작품이라면 이 탭은 비워 두세요.</li>
-        </ul>
-      </InfoBox>
 
       <div className="flex flex-wrap gap-2">
         <Button id="transfer-cast" type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={filled >= CAST_MAX} className="h-12 text-sm">
@@ -173,7 +170,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
         <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm leading-relaxed text-muted-foreground">
           아직 인물 카드가 없어요.
           <br />
-          「인물 추가」로 직접 쓰거나, 상세 프롬프트에 적어 둔 인물을 「프롬프트에서 가져오기」로 옮겨 보세요.
+          한 명만 나오는 작품이라면 비워 두세요.
         </p>
       ) : (
         <div ref={listRef} className="flex flex-col gap-3" data-track-mask>
@@ -197,27 +194,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                 key={member.id}
                 className={cn("flex flex-col rounded-2xl border bg-card/60", invalid ? "border-destructive/70" : "border-border")}
               >
-                <div className="flex items-center gap-1.5 px-2 py-2.5 pr-3">
-                  <div className="flex shrink-0 flex-col">
-                    <button
-                      type="button"
-                      onClick={() => move(member.id, -1)}
-                      disabled={i === 0}
-                      aria-label={`${title} 위로 옮기기`}
-                      className="flex h-5 w-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-                    >
-                      <ArrowUp className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => move(member.id, 1)}
-                      disabled={i === cast.length - 1}
-                      aria-label={`${title} 아래로 옮기기`}
-                      className="flex h-5 w-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-                    >
-                      <ArrowDown className="size-3.5" />
-                    </button>
-                  </div>
+                <div className="flex items-center gap-2 py-2 pl-3 pr-1.5">
                   {face ? (
                     <FaceImg src={face.url} face={face.face} name={title} className="size-9" />
                   ) : (
@@ -225,7 +202,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       <UserRound className="size-4" />
                     </span>
                   )}
-                  <button type="button" onClick={() => toggle(member.id)} className="flex min-w-0 flex-1 flex-col text-left">
+                  <button type="button" onClick={() => toggle(member.id)} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-left">
                     <span className={cn("truncate text-sm font-semibold", !member.name.trim() && "text-muted-foreground")}>
                       {member.name.trim() || "이름 없음"}
                       {member.hideOnProfile && <span className="ml-1.5 text-xs text-muted-foreground">소개에서 숨김</span>}
@@ -235,19 +212,28 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       {member.role.trim() || "한 줄 역할을 적어 주세요"} · {chars.toLocaleString()}자
                     </span>
                   </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon-lg" aria-label={`${title} 순서·삭제`} className="-mr-2 text-muted-foreground">
+                        <EllipsisVertical />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className={MENU}>
+                      <DropdownMenuItem disabled={i === 0} onSelect={() => move(member.id, -1)}>
+                        <ArrowUp /> 위로 옮기기
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={i === cast.length - 1} onSelect={() => move(member.id, 1)}>
+                        <ArrowDown /> 아래로 옮기기
+                      </DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onSelect={() => (empty ? remove(member.id) : setDeleteId(member.id))}>
+                        <Trash2 /> 삭제
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
-                    onClick={() => (empty ? remove(member.id) : setDeleteId(member.id))}
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    삭제
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
+                    size="icon-lg"
                     onClick={() => toggle(member.id)}
                     aria-expanded={open}
                     aria-label={open ? `${title} 접기` : `${title} 펼치기`}
@@ -262,7 +248,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       label="이름"
                       htmlFor={`cast-name-${member.id}`}
                       required
-                      description="대화 화면에는 별명으로 불려도 늘 이 이름으로 보여요"
+                      description="별명으로 불려도 대화에는 이 이름으로 보여요"
                       hint={problemHint(empty ? [] : messagesOf(i, "name"), undefined, empty ? [] : notesOf(i, "name"))}
                     >
                       <InputBox count={member.name.length} max={CHARACTER_NAME_MAX} invalid={nameInvalid}>
@@ -281,7 +267,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                     <Field
                       label="별명"
                       htmlFor={`cast-alias-${member.id}`}
-                      description={`이 별명으로 불러도 같은 인물로 알아봐요. 최대 ${CAST_ALIASES_MAX}개, 입력 후 엔터를 눌러 주세요`}
+                      description={`이렇게 불러도 알아봐요. 적고 엔터, 최대 ${CAST_ALIASES_MAX}개`}
                       hint={problemHint(empty ? [] : messagesOf(i, "aliases"), undefined, empty ? [] : notesOf(i, "aliases"))}
                     >
                       <ChipInput
@@ -298,20 +284,23 @@ export function CastTab({ draft, update, problems }: TabProps) {
 
                     <div className="flex items-start justify-between gap-4 rounded-xl border px-4 py-3">
                       <div className="flex min-w-0 flex-col gap-1">
-                        <Label htmlFor={`cast-show-${member.id}`}>작품 소개에 공개</Label>
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          끄면 인물 카드와 연결된 갤러리 그림을 숨기고 첫 장면의 화자를 ‘등장인물’로 표시해요.
-                          대화에서는 그대로 등장해요. 소개·첫 장면에 직접 쓴 이름이나 삽입한 공개 그림, 표지는 그대로 보여요.
-                        </p>
+                        <span className="flex items-center gap-1">
+                          <Label htmlFor={`cast-show-${member.id}`}>작품 소개에 공개</Label>
+                          <InfoTip label="작품 소개에 공개 설명">
+                            끄면 인물 카드와 연결된 갤러리 그림을 숨기고 첫 장면의 화자를 ‘등장인물’로 표시해요.
+                            대화에서는 그대로 등장해요. 소개·첫 장면에 직접 쓴 이름이나 삽입한 공개 그림, 표지는 그대로 보여요.
+                          </InfoTip>
+                        </span>
+                        <p className="text-xs leading-relaxed text-muted-foreground">끄면 소개에서 숨기고 대화에는 그대로 나와요.</p>
                       </div>
-                      <Switch id={`cast-show-${member.id}`} checked={!member.hideOnProfile}
+                      <Switch id={`cast-show-${member.id}`} className={TAP} checked={!member.hideOnProfile}
                         onCheckedChange={on => patch(member.id, { hideOnProfile: !on || undefined })} />
                     </div>
 
                     <Field
                       label="한 줄 역할"
                       htmlFor={`cast-role-${member.id}`}
-                      description="매 답변에 이름과 함께 전달돼요. 소개에 공개한 인물만 역할이 보여요."
+                      description="매 답변에 전달돼요. 소개에 공개한 인물만 독자에게 보여요."
                       hint={problemHint(empty ? [] : messagesOf(i, "role"))}
                     >
                       <InputBox count={member.role.length} max={CAST_ROLE_MAX} invalid={roleInvalid}>
@@ -330,8 +319,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                     <div className="flex flex-col gap-4 rounded-xl border border-border/70 p-3.5">
                       <div className="flex items-start justify-between gap-3">
                         <p className="text-xs leading-relaxed text-muted-foreground">
-                          아래 세 칸은 이 인물이 장면에 있을 때만 불러와요. 세 칸을 합쳐 {CAST_CARD_MAX_CHARS.toLocaleString()}자까지 쓸 수
-                          있어요.
+                          장면에 있을 때만 불러와요. 글자 수는 세 칸을 합쳐요.
                         </p>
                         <CharCount count={chars} max={CAST_CARD_MAX_CHARS} />
                       </div>
@@ -366,7 +354,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                     <Field
                       label="키워드"
                       htmlFor={`cast-keyword-${member.id}`}
-                      description={`이름·별명이 나오지 않아도 이 인물을 떠올리게 하는 말이에요 (예: 학생회실). 대화에 나오면 카드를 불러와요. 최대 ${CAST_KEYWORDS_MAX}개`}
+                      description={`대화에 나오면 이 카드를 불러올 말이에요. 최대 ${CAST_KEYWORDS_MAX}개`}
                       hint={problemHint(empty ? [] : messagesOf(i, "keywords"))}
                     >
                       <ChipInput
@@ -382,10 +370,11 @@ export function CastTab({ draft, update, problems }: TabProps) {
 
                     <Field
                       label="얼굴 이미지"
-                      description="에셋에 올린 이미지 중 하나를 고르면, 대화에서 이 인물이 말할 때 이름 옆에 보여요. 고르지 않으면 에셋 탭에서 이 인물로 지정한 첫 이미지를 써요"
+                      description="대화에서 이 인물이 말할 때 이름 옆에 보여요."
+                      info="고르지 않으면 캐릭터 에셋 탭에서 이 인물로 지정한 첫 이미지를 써요."
                     >
                       {draft.images.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">「프로필」이나 「에셋」 탭에서 이미지를 먼저 올려 주세요.</p>
+                        <p className="text-xs text-muted-foreground">「프로필」이나 「캐릭터 에셋」 탭에서 이미지를 먼저 올려 주세요.</p>
                       ) : (
                         <div className="flex gap-2 overflow-x-auto pb-1">
                           <button
@@ -433,7 +422,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                                   <span
                                     className={cn(
                                       "absolute inset-x-0 bottom-0 truncate px-0.5 text-center text-xs leading-4",
-                                      mine ? "bg-primary/80 text-primary-foreground" : "bg-black/60 text-white",
+                                      mine ? "bg-background/90 font-medium text-primary" : "bg-black/60 text-white",
                                     )}
                                   >
                                     {owner}
@@ -454,22 +443,24 @@ export function CastTab({ draft, update, problems }: TabProps) {
                           image={face}
                           label={title}
                           update={update}
-                          note={image ? "원 안이 대화에서 이 인물 이름 옆에 보여요" : "에셋 탭에서 이 인물로 지정한 첫 이미지예요. 원 안이 이름 옆에 보여요"}
+                          note={image ? "원 안이 대화에서 이 인물 이름 옆에 보여요" : "캐릭터 에셋 탭에서 이 인물로 지정한 첫 이미지예요"}
                         />
                       )}
                     </Field>
 
                     <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-4 py-3.5">
                       <div className="flex min-w-0 flex-col gap-1">
-                        <Label htmlFor={`cast-pinned-${member.id}`} className="text-[15px] font-semibold">
-                          항상 불러오기
-                        </Label>
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          켜면 장면에 없어도 매 답변에 이 카드를 불러와요. 답변당 한도를 먼저 차지하니 꼭 필요한 인물에만 켜 주세요.
-                        </p>
+                        <span className="flex items-center gap-1">
+                          <Label htmlFor={`cast-pinned-${member.id}`} className="text-[15px] font-semibold">
+                            항상 불러오기
+                          </Label>
+                          <InfoTip label="항상 불러오기 설명">답변당 한도를 먼저 차지하니 꼭 필요한 인물에만 켜 주세요.</InfoTip>
+                        </span>
+                        <p className="text-xs leading-relaxed text-muted-foreground">장면에 없어도 매 답변에 이 카드를 불러와요.</p>
                       </div>
                       <Switch
                         id={`cast-pinned-${member.id}`}
+                        className={TAP}
                         checked={Boolean(member.pinned)}
                         onCheckedChange={(on) => patch(member.id, { pinned: on || undefined })}
                       />
@@ -480,13 +471,6 @@ export function CastTab({ draft, update, problems }: TabProps) {
             );
           })}
         </div>
-      )}
-
-      {cast.length > 1 && (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          한도 때문에 카드를 다 불러올 수 없을 때는 위에 있는 인물이 먼저예요. 채팅 테스트에서 답변마다 불러온 인물과 빠진 인물을 확인할 수
-          있어요.
-        </p>
       )}
 
       <ConfirmDialog

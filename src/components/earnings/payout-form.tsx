@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -61,7 +61,7 @@ export function PayoutForm({
       toast.success("정산 신청을 접수했어요. 운영팀이 확인 후 등록한 이메일로 안내해 드릴게요.");
     });
 
-  if (blocked) return <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{blocked}</p>;
+  if (blocked) return <p className="rounded-xl bg-muted/50 p-4 text-sub text-muted-foreground">{blocked}</p>;
 
   return (
     <div className="flex flex-col gap-3">
@@ -75,18 +75,19 @@ export function PayoutForm({
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, "").slice(0, 9))}
             placeholder={`${minimum.toLocaleString()} 이상`}
             aria-invalid={Boolean(amount) && !valid}
+            className="h-11"
           />
-          <Button type="button" variant="outline" onClick={() => setAmount(String(stars))}>
+          <Button type="button" variant="outline" size="lg" onClick={() => setAmount(String(stars))}>
             전액
           </Button>
         </div>
         {amount && !valid && (
-          <p className="text-xs text-destructive">
+          <p className="text-label text-destructive">
             {minimum.toLocaleString()} ~ {stars.toLocaleString()} 사이로 입력해 주세요
           </p>
         )}
         {tax && (
-          <p className="text-xs text-muted-foreground tabular-nums">
+          <p className="text-label text-muted-foreground tabular-nums">
             정산액 {tax.gross.toLocaleString()}원(1{STAR_NAME} = {STAR_WON}원) · 원천징수 {tax.total.toLocaleString()}원(사업소득 3.3%
             {tax.total === 0 ? ", 소액이라 면제" : ""}) · 실지급 {tax.net.toLocaleString()}원 · 지급 예정일 {payDay}
           </p>
@@ -94,14 +95,15 @@ export function PayoutForm({
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="payout-note">메모 (선택)</Label>
-        <Input id="payout-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="운영팀에 전할 말이 있으면 적어 주세요" />
-        <p className="text-xs text-muted-foreground">계좌번호 등 금융 정보는 여기에 적지 마세요. 운영팀이 이메일로 따로 안내해요.</p>
+        <Input id="payout-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="운영팀에 전할 말이 있으면 적어 주세요" className="h-11" />
+        <p className="text-label text-muted-foreground">계좌번호 등 금융 정보는 여기에 적지 마세요. 운영팀이 이메일로 따로 안내해요.</p>
       </div>
-      <Button className="self-start" disabled={!valid || pending} onClick={() => setConfirmOpen(true)}>
+      {/* 로즈로 채운 단추는 지갑의 「현금 정산」 하나다. 여기는 테두리로 둔다 */}
+      <Button variant="outline" size="lg" className="self-start" disabled={!valid || pending} onClick={() => setConfirmOpen(true)}>
         {pending && <Loader2 className="animate-spin" />}
         정산 신청
       </Button>
-      <ConfirmAction
+      <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={`${valid ? value.toLocaleString() : "-"}${STAR_NAME} 정산을 신청할까요?`}

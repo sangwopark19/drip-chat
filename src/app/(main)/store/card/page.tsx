@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { PageFrame } from "@/components/layout/page-header";
 import { formatDateTime, won } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
@@ -10,11 +11,11 @@ export const metadata: Metadata = { title: "카드 등록 결과", robots: { ind
 
 export default function CardResultPage(props: PageProps<"/store/card">) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col px-4 py-8 sm:py-12">
+    <PageFrame width="read">
       <Suspense fallback={<PaymentResultSkeleton />}>
         <CardResult searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 

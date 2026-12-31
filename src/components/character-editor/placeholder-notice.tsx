@@ -3,9 +3,9 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { fixDraftPlaceholders, placeholderSpots } from "@/lib/placeholder-slips";
 import type { CharacterDraft, EditorTab } from "@/lib/validation/character";
+import { Button } from "./button";
 import type { DraftUpdate } from "./types";
 
 /** 목록에 보여 줄 칸 수 (나머지는 「외 N곳」) */
@@ -47,16 +47,15 @@ export function PlaceholderNotice({
         이름 자리 표기를 확인해 주세요
       </p>
       <p>
-        아른은 <code className="font-mono">{"{{user}}"}</code>·<code className="font-mono">{"{{char}}"}</code>만 독자·캐릭터 이름으로
-        바꿔요. {written.map((w) => `「${w}」`).join(" ")} 같은 표기는 대화와 캐릭터 페이지에 글자 그대로 보여요.
+        {written.map((w) => `「${w}」`).join(" ")} 같은 표기는 이름으로 바뀌지 않고 글자 그대로 보여요.
       </p>
-      <ul className="flex flex-col gap-0.5">
+      <ul className="flex flex-col">
         {spots.slice(0, SHOWN).map((spot) => (
           <li key={`${spot.tab}-${spot.where}-${spot.slips[0].index}`}>
-            <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => onOpenTab(spot.tab)}>
+            <button type="button" className="min-h-11 text-left font-medium underline underline-offset-4" onClick={() => onOpenTab(spot.tab)}>
               {tabLabel(spot.tab)} › {spot.where}
             </button>{" "}
-            <span className="text-amber-900/70 dark:text-amber-100/70">
+            <span className="text-amber-900/90 dark:text-amber-100/80">
               {spot.slips
                 .slice(0, 3)
                 .map((slip) => `${slip.written} → ${slip.fixed}`)
@@ -65,10 +64,10 @@ export function PlaceholderNotice({
             </span>
           </li>
         ))}
-        {spots.length > SHOWN && <li className="text-amber-900/70 dark:text-amber-100/70">외 {spots.length - SHOWN}곳</li>}
+        {spots.length > SHOWN && <li className="text-amber-900/90 dark:text-amber-100/80">외 {spots.length - SHOWN}곳</li>}
       </ul>
       <div className="flex flex-wrap gap-2 pt-0.5">
-        <Button type="button" size="sm" onClick={fixAll}>
+        <Button type="button" variant="outline" size="sm" onClick={fixAll}>
           모두 {"{{user}}"}·{"{{char}}"}로 고치기
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => setDismissed(signature)}>

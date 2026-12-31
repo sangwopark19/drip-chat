@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { ChevronDown, Undo2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { coverChoices } from "./public-preview-data";
 import type { TabProps } from "./types";
 
@@ -76,7 +76,7 @@ export function CoverChoices({ draft, selection, compare }: { draft: Draft; sele
       </div>}
       <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
         {compare ? "선택한 표지를 편집 중인 초안에 바로 적용해요." : choices.length > 1
-          ? "공개 이미지 중 하나를 고르면 목록과 상세의 첫 그림이 바뀌어요. 대화방 얼굴은 유지돼요."
+          ? "고른 그림이 목록과 상세의 첫 그림이 돼요."
           : draft.images.length ? "썸네일을 따로 넣지 않으면 대표 이미지가 표지로 보여요." : "등록하려면 먼저 대표 이미지가 필요해요."}
       </p>
     </section>

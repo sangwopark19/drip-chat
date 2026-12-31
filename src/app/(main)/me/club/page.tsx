@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Crown, Gift, Info, Ticket } from "lucide-react";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { SupporterBadgeSwitch } from "@/components/me/supporter-badge-switch";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,17 +18,15 @@ const pct = (r: number) => `${Math.round(r * 100)}%`;
 /** 결제 등급은 본인에게만 보인다. '다음 등급까지'도 이 화면에만 두고 푸시하지 않는다 (정책안 v2.8 원칙) */
 export default function ClubPage() {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="flex min-h-11 items-center text-page font-bold">아른 클럽</h1>
-        <p className="text-sm text-muted-foreground">
-          최근 {CLUB_WINDOW_DAYS}일 결제액으로 등급이 정해지고, 등급에 따라 페이백·출석 가산·무료 장면 이미지를 받아요. 등급은 나에게만 보여요.
-        </p>
-      </div>
+    <PageFrame className="gap-5">
+      <PageHeader
+        title="아른 클럽"
+        description={`최근 ${CLUB_WINDOW_DAYS}일 결제액으로 등급이 정해지고, 등급에 따라 페이백·출석 가산·무료 장면 이미지를 받아요. 등급은 나에게만 보여요.`}
+      />
       <Suspense fallback={<Skeleton className="h-64 w-full rounded-card" />}>
         <ClubContent />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
@@ -40,12 +39,12 @@ async function ClubContent() {
 
   return (
     <>
-      <section className="relative overflow-hidden rounded-card border bg-card p-6 sm:p-8">
+      <section className="relative overflow-hidden rounded-card border border-border/70 bg-card p-4 sm:p-5">
         <div className="relative flex flex-col gap-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-col gap-1">
               <p className="text-sm text-muted-foreground">나의 등급</p>
-              <p className="flex items-center gap-2 text-3xl font-extrabold">
+              <p className="flex items-center gap-2 text-display">
                 <Crown className="size-7" /> {info.label}
               </p>
               <p className="text-xs text-muted-foreground">
@@ -58,12 +57,12 @@ async function ClubContent() {
             )}
           </div>
           {club.grace && (
-            <p className="rounded-xl bg-muted p-3 text-xs leading-relaxed">
+            <p className="rounded-poster bg-muted p-3 text-xs leading-relaxed">
               지난 심사에서 등급 기준에 못 미쳐 이번 달은 유예 중이에요. 다음 달 1일 심사에서도 못 미치면 한 단계 내려가요.
             </p>
           )}
           {next ? (
-            <div className="flex flex-col gap-1.5 rounded-xl bg-muted p-4">
+            <div className="flex flex-col gap-1.5 rounded-poster bg-muted p-4">
               <div className="flex justify-between text-xs">
                 <span>{next.tier.label}까지</span>
                 <span className="tabular-nums">{won(next.remaining)} 남음</span>
@@ -75,7 +74,7 @@ async function ClubContent() {
               />
             </div>
           ) : (
-            <p className="rounded-xl bg-muted p-4 text-sm">
+            <p className="rounded-poster bg-muted p-4 text-sm">
               {club.tier === "archduke" ? "초청으로 대공 등급을 받았어요." : "대공 등급은 운영 심사를 거쳐 초청으로만 받을 수 있어요."}
             </p>
           )}
@@ -106,7 +105,7 @@ async function ClubContent() {
       <OfflineTable current={club.tier} />
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">받은 클럽 보상</h2>
+        <h2 className="text-title">받은 클럽 보상</h2>
         {club.rewards.length === 0 ? (
           <p className="text-sm text-muted-foreground">아직 받은 보상이 없어요.</p>
         ) : (
@@ -123,7 +122,7 @@ async function ClubContent() {
         )}
       </section>
 
-      <ul className="flex flex-col gap-1 rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
+      <ul className="flex flex-col gap-1 rounded-poster bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
         <li className="flex gap-1.5">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           결제하면 바로 승급하고, 매월 1일 심사에서 기준에 못 미치면 1개월 유예 뒤 한 단계씩 내려가요. 환불·취소한 결제는 빼고 세요.
@@ -170,7 +169,7 @@ function BenefitTable({ current }: { current: string }) {
   ];
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-base font-semibold">등급별 혜택</h2>
+      <h2 className="text-title">등급별 혜택</h2>
       <div className="overflow-x-auto rounded-card border">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">
@@ -206,7 +205,7 @@ function OfflineTable({ current }: { current: string }) {
   const offline = tiers.filter((t) => tierIndex(t.id) >= tierIndex("viscount"));
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-base font-semibold">ICONS 오프라인 혜택</h2>
+      <h2 className="text-title">ICONS 오프라인 혜택</h2>
       <div className="overflow-x-auto rounded-card border">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">

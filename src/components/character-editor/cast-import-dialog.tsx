@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { Button } from "./button";
 import { useEditorRequest } from "./editor-request";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -25,6 +25,7 @@ import { castProblems, isEmptyCastMember } from "@/lib/validation/cast";
 import type { CharacterDraft } from "@/lib/validation/character";
 import { ChipInput } from "./chip-input";
 import { BoxedTextarea, boxedInputClass, CharCount, InputBox } from "./field";
+import { TAP } from "./tap";
 
 /*
  * 등장인물 탭의 「프롬프트에서 가져오기」.
@@ -191,7 +192,7 @@ export function CastImportDialog({
         <DialogHeader>
           <DialogTitle>프롬프트에서 인물 가져오기</DialogTitle>
           <DialogDescription>
-            상세 프롬프트에 적어 둔 인물을 인물 카드 후보로 보여 드려요. 고른 인물만 카드가 되고, 상세 프롬프트는 그대로 둬요.
+            고른 인물만 카드가 되고, 상세 프롬프트는 그대로 둬요.
           </DialogDescription>
         </DialogHeader>
 
@@ -207,7 +208,7 @@ export function CastImportDialog({
               setOpenKey(null);
               setSearched(false);
             }} />
-          <span className="text-xs font-normal text-muted-foreground">인물마다 ‘### 등장인물 · 이름’으로 시작하세요. 붙여넣은 글은 원래 상세 프롬프트를 바꾸지 않아요.</span>
+          <span className="text-xs font-normal text-muted-foreground">인물마다 ‘### 등장인물 · 이름’으로 시작하세요.</span>
         </label>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Button type="button" variant="outline" size="lg" onClick={() => void findWithAi()} disabled={finding || !!external}>
@@ -220,9 +221,9 @@ export function CastImportDialog({
         </div>
 
         {unparsed && rows.length > 0 && (
-          <details className="rounded-lg bg-muted p-3 text-xs" data-track-mask>
-            <summary className="cursor-pointer font-medium">확인 필요 · 인물 카드에 들어가지 않는 부분 {unparsed.length}자</summary>
-            <p className="mt-2 whitespace-pre-wrap break-words">{unparsed}</p>
+          <details className="rounded-lg bg-muted px-3 text-xs" data-track-mask>
+            <summary className="min-h-11 cursor-pointer py-3 font-medium">확인 필요 · 인물 카드에 들어가지 않는 부분 {unparsed.length}자</summary>
+            <p className="pb-3 whitespace-pre-wrap break-words">{unparsed}</p>
           </details>
         )}
         {rows.length === 0 ? (
@@ -256,13 +257,13 @@ export function CastImportDialog({
                     rowProblems.length ? "border-destructive/70" : row.checked ? "border-primary/60" : "border-border",
                   )}
                 >
-                  <div className="flex items-start gap-2.5 px-3 py-2.5">
+                  <div className="flex items-start gap-3.5 px-3.5 py-3">
                     <Checkbox
                       id={id}
                       checked={row.checked && !row.exists}
                       disabled={row.exists}
                       onCheckedChange={(v) => patch(row.key, { checked: v === true })}
-                      className="mt-1"
+                      className={cn(TAP, "mt-1")}
                     />
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <Label htmlFor={id} className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
@@ -357,8 +358,8 @@ export function CastImportDialog({
         )}
 
         {!external && pickedRanges.length > 0 && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-border px-3.5 py-3">
-            <Checkbox id="cast-remove-blocks" checked={removeBlocks} onCheckedChange={(v) => setRemoveBlocks(v === true)} className="mt-0.5" />
+          <div className="flex items-start gap-3.5 rounded-xl border border-border px-3.5 py-3">
+            <Checkbox id="cast-remove-blocks" checked={removeBlocks} onCheckedChange={(v) => setRemoveBlocks(v === true)} className={cn(TAP, "mt-0.5")} />
             <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="cast-remove-blocks" className="text-sm font-semibold">
                 가져온 블록을 상세 프롬프트에서 지우기
@@ -372,10 +373,10 @@ export function CastImportDialog({
         )}
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" className="h-11" onClick={onClose}>
             취소
           </Button>
-          <Button type="button" disabled={!canImport} onClick={submit}>
+          <Button type="button" className="h-11" disabled={!canImport} onClick={submit}>
             {picked.length ? `${picked.length}명 카드로 추가` : "가져올 인물을 골라 주세요"}
           </Button>
         </DialogFooter>

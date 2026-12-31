@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { UserBadge } from "@/components/badges/user-badge";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { ReportDialog } from "@/components/common/report-dialog";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
@@ -80,7 +80,7 @@ export function PostComments({
               key={s}
               type="button"
               onClick={() => setSort(s)}
-              className={cn("rounded-full px-2.5 py-1", sort === s ? "bg-muted font-semibold text-foreground" : "text-muted-foreground")}
+              className={cn("min-h-11 rounded-full px-2.5", sort === s ? "font-semibold text-foreground" : "text-muted-foreground")}
             >
               {s === "likes" ? "좋아요순" : "최신순"}
             </button>
@@ -94,16 +94,16 @@ export function PostComments({
             value={text}
             onChange={(e) => setText(e.target.value.slice(0, POST_COMMENT_MAX))}
             placeholder="댓글을 남겨 보세요"
-            className="min-h-10 flex-1 py-2 text-sm"
+            className="min-h-11 flex-1 py-2.5 text-sm"
             rows={1}
           />
-          <Button size="sm" className="self-end" onClick={submit} disabled={pending || !text.trim()}>
+          <Button size="lg" className="self-end px-4" onClick={submit} disabled={pending || !text.trim()}>
             {pending ? <Loader2 className="animate-spin" /> : "등록"}
           </Button>
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          <Link href={`/login?next=${encodeURIComponent(`/creator/${postAuthorId}?tab=posts`)}`} className="font-medium text-primary">
+          <Link href={`/login?next=${encodeURIComponent(`/creator/${postAuthorId}?tab=posts`)}`} className="relative font-medium text-primary after:absolute after:-inset-x-2 after:-inset-y-3.5">
             로그인
           </Link>
           하고 댓글을 남겨 보세요.
@@ -182,7 +182,7 @@ function PostCommentItem({
       <AvatarImg src={comment.user.image} name={comment.user.name} className="size-7" />
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
-          <Link href={`/creator/${comment.user.id}`} className="truncate font-semibold">
+          <Link href={`/creator/${comment.user.id}`} className="relative font-semibold [overflow-wrap:anywhere] after:absolute after:-inset-x-1 after:-inset-y-3.5">
             {comment.user.name}
           </Link>
           <UserBadge badge={comment.user.badge} />
@@ -194,7 +194,7 @@ function PostCommentItem({
           type="button"
           onClick={like}
           disabled={pending}
-          className="mt-1 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          className="-mb-2 -ml-2 flex min-h-11 min-w-11 items-center gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
           aria-pressed={liked}
           aria-label="댓글 좋아요"
         >
@@ -205,11 +205,11 @@ function PostCommentItem({
       {viewer && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label="댓글 메뉴">
+            <Button variant="ghost" size="icon-lg" className="-mt-2.5 -mr-2 [&_svg]:size-4" aria-label="댓글 메뉴">
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-32">
+          <DropdownMenuContent align="end" className="w-32 [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:px-3">
             {canDelete && (
               <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
                 <Trash2 /> 삭제
@@ -223,7 +223,7 @@ function PostCommentItem({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      <ConfirmAction
+      <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="댓글을 삭제할까요?"

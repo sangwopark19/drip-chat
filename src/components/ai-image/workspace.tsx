@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Loader2 } from "lucide-react";
+import { ChevronLeft, Coins, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { addImagesToCharacter, loadImageWorkspace, myImageWallet } from "@/app/(main)/ai-image/actions";
-import { DripMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,8 +38,8 @@ import { WorkbenchResults, type ResultState } from "./workbench";
 /**
  * 어디서 열었는지에 따라 「넣기」가 하는 일:
  * - editor: 캐릭터 제작 화면 위에 연 창. 고른 그림을 초안의 대표 이미지(main)·목록 썸네일(cover)·에셋(asset)으로 넣고 창을 닫는다.
- * - character: 내 캐릭터 목록의 「에셋 만들기」(?from=character-asset). 그 캐릭터 에셋에 바로 넣고 돌아간다.
- * - 없으면 AI 이미지 화면: 넣을 캐릭터와 감정 라벨을 고른다.
+ * - character: 내 작품 목록의 「에셋 만들기」(?from=character-asset). 그 작품의 에셋에 바로 넣고 돌아간다.
+ * - 없으면 AI 이미지 화면: 넣을 작품과 감정 라벨을 고른다.
  */
 export type WorkspaceTarget =
   | {
@@ -119,6 +118,8 @@ export function AiImageWorkspace({
   const inEditor = target?.kind === "editor";
   const canAdult = config.canAdult && (target?.kind !== "editor" || target.allowAdult);
   const [form, setForm] = useState<ImageForm>(() => initialForm(target?.kind === "editor" ? target.defaultGender : undefined));
+  /** 직접 고른 단계. 그림체와 구도는 처음 값이 있어 값만으로는 골랐는지 알 수 없다 */
+  const [chosen, setChosen] = useState({ style: false, frame: false });
   const [batches, setBatches] = useState<ImageBatch[] | null>(initialBatches);
   const [wallet, setWallet] = useState<Wallet | null>(initialWallet);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -150,7 +151,7 @@ export function AiImageWorkspace({
           : "에셋으로 넣기"
       : target
         ? "에셋으로 넣기"
-        : "캐릭터에 넣기";
+        : "작품에 넣기";
 
   // 제작 화면에서 열면 지난 작업과 잔액을 불러온다. 충전 화면(새 탭)에서 돌아오면 잔액을 다시 읽는다.
   useEffect(() => {
@@ -197,6 +198,8 @@ export function AiImageWorkspace({
 
   function patch(p: Partial<ImageForm>) {
     setForm((f) => ({ ...f, ...p }));
+    if (p.style || p.gender) setChosen((c) => ({ ...c, style: true }));
+    if (p.aspectRatio || p.count) setChosen((c) => ({ ...c, frame: true }));
   }
 
   function exit() {
@@ -267,6 +270,7 @@ export function AiImageWorkspace({
     const startedAt = Date.now();
     setNow(startedAt);
     setGenerating({ startedAt });
+    setChosen({ style: true, frame: true });
     setResult({ kind: "generating", count: form.count, aspectRatio: form.aspectRatio });
     mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     try {
@@ -340,6 +344,7 @@ export function AiImageWorkspace({
       reference: null,
       adult: canAdult && b.isAdult,
     }));
+    setChosen({ style: true, frame: true });
     setResult({ kind: "result", images: b.images, aspectRatio: b.aspectRatio });
     mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -368,7 +373,7 @@ export function AiImageWorkspace({
 
   function addImage(image: BatchImage) {
     if (target?.kind === "editor") {
-      if (image.isAdult && !target.allowAdult) return void toast.info("성인 그림은 성인 캐릭터에만 넣을 수 있어요");
+      if (image.isAdult && !target.allowAdult) return void toast.info("성인 그림은 성인 작품에만 넣을 수 있어요");
       target.onPick(image.url);
       onClose?.();
       return;
@@ -393,36 +398,36 @@ export function AiImageWorkspace({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background text-foreground lg:left-[var(--sidebar-width)]">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2 lg:h-[60px] lg:gap-3 lg:px-6">
+      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 lg:h-[60px] lg:gap-3 lg:px-6">
         <button
           type="button"
           onClick={requestExit}
           aria-label="뒤로"
-          className="flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
         >
           <ChevronLeft className="size-6" />
         </button>
-        <h1 className="truncate text-[17px] font-bold lg:text-lg">AI 이미지 만들기</h1>
-        <Button type="button" variant="outline" size="sm" onClick={() => setHistoryOpen(true)} className="ml-auto h-9">
+        <h1 className="min-w-0 truncate text-page">AI 이미지 만들기</h1>
+        <Button type="button" variant="outline" size="lg" onClick={() => setHistoryOpen(true)} className="ml-auto px-4">
           지난 작업{batches?.length ? ` ${batches.length}` : ""}
         </Button>
         <button
           type="button"
           onClick={openStore}
           aria-label={`충전 ${POINT_NAME} ${wallet?.paid ?? 0}, 충전하기`}
-          className="hidden h-9 items-center gap-1.5 rounded-lg bg-secondary px-3 text-sm font-semibold tabular-nums lg:flex"
+          className="hidden h-11 items-center gap-1.5 rounded-full bg-secondary px-4 text-sub font-semibold tabular-nums lg:flex"
         >
-          <DripMark className="size-4" />
+          <Coins aria-hidden className="size-4 text-primary" />
           {wallet ? wallet.paid.toLocaleString() : "-"}
         </button>
       </header>
 
-      <nav aria-label="진행 단계" className="flex shrink-0 gap-1.5 px-4 pb-3 pt-1 lg:hidden">
+      <nav aria-label="진행 단계" className="flex shrink-0 gap-1.5 px-4 pb-1 lg:hidden">
         {(
           [
-            ["style", "1 그림체", true],
+            ["style", "1 그림체", chosen.style],
             ["scene", "2 장면", sceneDone],
-            ["frame", "3 구도·장수", true],
+            ["frame", "3 구도·장수", chosen.frame],
           ] as const
         ).map(([key, label, done]) => (
           // 링크(#…)로 옮기면 방문 기록이 쌓여 뒤로 가기가 단계 사이를 오가므로 기록 없이 스크롤만 한다.
@@ -430,27 +435,27 @@ export function AiImageWorkspace({
             key={key}
             type="button"
             onClick={() => document.getElementById(STEP_IDS[key])?.scrollIntoView({ behavior: "smooth", block: "start" })}
-            className={cn("flex flex-1 flex-col gap-1.5 text-left text-xs", done ? "font-semibold text-primary" : "text-muted-foreground")}
+            className={cn("flex min-h-11 flex-1 flex-col justify-center gap-1.5 text-left text-label", done ? "font-semibold text-primary" : "text-muted-foreground")}
           >
-            <span className={cn("h-1 rounded-full", done ? "bg-primary" : "bg-secondary")} />
-            {label}
+            <span aria-hidden className={cn("h-1 rounded-full", done ? "bg-primary" : "bg-secondary")} />
+            <span>{label}{done && <span className="sr-only"> 고름</span>}</span>
           </button>
         ))}
       </nav>
 
       <div className="mx-auto flex min-h-0 w-full max-w-[79rem] flex-1 gap-8 lg:px-8 lg:py-7">
-        <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 lg:px-0 lg:pb-0">
+        <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 lg:-mx-2 lg:px-2 lg:pb-0">
           <div className="mx-auto flex max-w-[820px] flex-col gap-7">
             {config.mock && (
-              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-label text-amber-400">
                 모의 모드에서는 예시 그림을 만들어요. {POINT_NAME}은 그대로 차감돼요.
               </p>
             )}
             {result.kind !== "idle" && (
               <section aria-label="작업대" className="flex flex-col gap-3 lg:hidden">
                 <div className="flex items-center justify-between">
-                  <span className="text-base font-bold">작업대</span>
-                  <span className="text-xs text-muted-foreground">{status}</span>
+                  <span className="text-title">작업대</span>
+                  <span className="text-label text-muted-foreground">{status}</span>
                 </div>
                 {results}
               </section>
@@ -513,14 +518,14 @@ export function AiImageWorkspace({
           </div>
         </main>
 
-        <aside aria-label="작업대" className="hidden w-[340px] xl:w-[400px] shrink-0 flex-col gap-4 rounded-2xl border border-border bg-card p-5 lg:flex">
+        <aside aria-label="작업대" className="hidden w-[340px] xl:w-[400px] shrink-0 flex-col gap-4 rounded-card border border-border bg-card p-5 lg:flex">
           <div className="flex items-center justify-between">
-            <span className="text-base font-bold">작업대</span>
-            <span className="text-xs text-muted-foreground">{status}</span>
+            <span className="text-title">작업대</span>
+            <span className="text-label text-muted-foreground">{status}</span>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{results}</div>
-          <p className="text-[13px] text-muted-foreground">이미지 생성에는 충전한 {POINT_NAME}만 쓸 수 있어요.</p>
-          <dl className="flex flex-col gap-2 text-sm">
+          <p className="text-sub text-muted-foreground">이미지 생성에는 충전한 {POINT_NAME}만 쓸 수 있어요.</p>
+          <dl className="flex flex-col gap-2 text-sub">
             <SummaryRow label="설정" value={settings} />
             <SummaryRow
               label="이번 차감"
@@ -551,7 +556,7 @@ export function AiImageWorkspace({
             type="button"
             onClick={() => (short ? openStore() : void generate())}
             disabled={generating !== null}
-            className="h-12 text-base font-bold"
+            size="cta"
           >
             {generating && <Loader2 className="animate-spin" />}
             {generateLabel}
@@ -561,11 +566,11 @@ export function AiImageWorkspace({
 
       <footer className="flex shrink-0 items-center gap-3 border-t border-border bg-card px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 lg:hidden">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs text-muted-foreground">
+          <span className="text-label text-muted-foreground">
             <span className="hidden sm:inline">{IMAGE_RATIO_LABELS[form.aspectRatio]} · </span>
             충전 잔액 {wallet ? wallet.paid.toLocaleString() : "-"}{short && (wallet.bonus > 0 ? " · 보너스 제외" : " · 부족")}
           </span>
-          <span className={cn("text-base font-bold tabular-nums", short && "text-destructive")}>
+          <span className={cn("text-body font-bold tabular-nums", short && "text-destructive")}>
             이번 비용 {total.toLocaleString()}{POINT_NAME}
           </span>
         </div>
@@ -573,7 +578,8 @@ export function AiImageWorkspace({
           type="button"
           onClick={() => (short ? openStore() : void generate())}
           disabled={generating !== null}
-          className="h-[52px] min-w-24 flex-1 px-2 text-[15px] font-bold"
+          size="cta"
+          className="min-w-24 flex-1 px-2"
         >
           {generating && <Loader2 className="animate-spin" />}
           {generateLabel}
@@ -672,16 +678,17 @@ function HideableConfirm({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <Label className="flex cursor-pointer items-center gap-2 font-normal text-muted-foreground">
+        <Label className="flex min-h-11 cursor-pointer items-center gap-2 font-normal text-muted-foreground">
           <Checkbox checked={dontShow} onCheckedChange={(v) => setDontShow(v === true)} />
           다시 묻지 않기
         </Label>
         <DialogFooter className="flex-row gap-2 sm:justify-stretch">
-          <Button type="button" variant="secondary" className="flex-1" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="secondary" size="lg" className="flex-1" onClick={() => onOpenChange(false)}>
             {cancelLabel}
           </Button>
           <Button
             type="button"
+            size="lg"
             className="flex-1"
             onClick={() => {
               if (dontShow) hide(hideKey);

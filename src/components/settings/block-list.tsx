@@ -5,10 +5,12 @@ import Link from "next/link";
 import { Hash, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { saveSetting, settingSaved } from "@/components/settings/save";
 import { SettingsCard } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
+import type { ActionResult } from "@/lib/actions/result";
 
 export type BlockedUser = { id: string; name: string; image: string | null };
 export type BlockedCharacter = { id: string; name: string; image: string | null; available: boolean };
@@ -30,14 +32,14 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
   const visibleCharacters = characters.filter((c) => !removed.has(`character:${c.id}`));
   const visibleTags = tags.filter((t) => !removed.has(`tag:${t}`));
 
-  function unblock(key: string, run: () => Promise<{ ok: boolean; error?: string }>, label: string) {
+  function unblock(key: string, run: () => Promise<ActionResult<unknown>>, label: string) {
     setBusy(key);
     startTransition(async () => {
-      const result = await run();
+      const result = await saveSetting(run);
       setBusy(null);
-      if (!result.ok) return void toast.error(result.error ?? "차단을 해제하지 못했어요");
+      if (!result.ok) return void toast.error(result.error);
       setRemoved((s) => new Set(s).add(key));
-      toast.success(`${label} 차단을 해제했어요`);
+      settingSaved(`${label} 차단을 해제했어요`);
     });
   }
 
@@ -49,7 +51,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
     if (visibleTags.includes(tag)) return void toast.info("이미 차단한 태그예요");
     startTransition(async () => {
       // toggle이므로 목록에 없는 태그만 보낸다(=차단).
-      const result = await toggleContentBlock({ kind: "tag", value: tag });
+      const result = await saveSetting(() => toggleContentBlock({ kind: "tag", value: tag }));
       if (!result.ok) return void toast.error(result.error);
       setRemoved((s) => {
         const next = new Set(s);
@@ -57,7 +59,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
         return next;
       });
       setTagInput("");
-      toast.success(`#${tag} 태그가 붙은 캐릭터를 숨길게요`);
+      settingSaved(`#${tag} 태그가 붙은 캐릭터를 숨길게요`);
     });
   }
 
@@ -66,7 +68,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
       <Group
         title="제작자"
         count={visibleUsers.length}
-        empty="차단한 제작자가 없어요. 제작자 페이지 메뉴에서 차단할 수 있어요."
+        empty="제작자 페이지 메뉴에서 차단할 수 있어요"
       >
         {visibleUsers.map((u) => (
           <Row
@@ -84,7 +86,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
       <Group
         title="캐릭터"
         count={visibleCharacters.length}
-        empty="차단한 캐릭터가 없어요. 캐릭터 상세 메뉴에서 차단할 수 있어요."
+        empty="캐릭터 상세 메뉴에서 차단할 수 있어요"
       >
         {visibleCharacters.map((c) => (
           <Row
@@ -112,17 +114,15 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
                 maxLength={TAG_MAX + 1}
                 placeholder="숨기고 싶은 태그"
                 aria-label="차단할 태그"
-                className="h-10 rounded-xl pl-9 pr-3"
+                className="h-11 rounded-xl pl-9 pr-3"
               />
             </div>
-            <Button type="submit" variant="outline" disabled={pending || !normalizeTag(tagInput)} className="h-10">
+            <Button type="submit" variant="outline" size="lg" disabled={pending || !normalizeTag(tagInput)} className="px-4">
               <Plus /> 추가
             </Button>
           </form>
           {visibleTags.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              차단한 태그가 없어요. 태그를 추가하면 그 태그가 붙은 캐릭터가 목록에서 빠져요.
-            </p>
+            <p className="text-sub text-muted-foreground">추가한 태그가 붙은 캐릭터는 목록에서 빠져요.</p>
           ) : (
             <ul className="flex flex-wrap gap-1.5">
               {visibleTags.map((t) => (
@@ -131,7 +131,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
                     type="button"
                     disabled={pending}
                     onClick={() => unblock(`tag:${t}`, () => toggleContentBlock({ kind: "tag", value: t }), `#${t}`)}
-                    className="flex h-8 items-center gap-1 rounded-full border bg-muted/40 pl-3 pr-2 text-xs font-medium hover:border-destructive/50 hover:text-destructive disabled:opacity-60"
+                    className="flex h-11 items-center gap-1.5 rounded-full border bg-muted/40 pr-3 pl-4 text-sub font-medium hover:border-destructive/50 hover:text-destructive disabled:opacity-60"
                     aria-label={`#${t} 차단 해제`}
                   >
                     #{t}
@@ -150,15 +150,24 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
 function Title({ label, count }: { label: string; count: number }) {
   return (
     <>
-      {label} <span className="font-sans text-xs font-normal tabular-nums text-muted-foreground">{count}</span>
+      {label} <span className="text-sub font-normal tabular-nums text-muted-foreground">{count}</span>
     </>
   );
 }
 
+/** 차단한 것이 없으면 카드 대신 한 줄(이름과 차단하는 곳)만 둔다 */
 function Group({ title, count, empty, children }: { title: string; count: number; empty: string; children: ReactNode }) {
+  if (count === 0) {
+    return (
+      <section className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-border/60 pb-3">
+        <h2 className="text-body font-bold"><Title label={title} count={count} /></h2>
+        <p className="text-sub text-muted-foreground">{empty}</p>
+      </section>
+    );
+  }
   return (
     <SettingsCard title={<Title label={title} count={count} />}>
-      {count === 0 ? <p className="text-xs text-muted-foreground">{empty}</p> : <ul className="flex flex-col">{children}</ul>}
+      <ul className="flex flex-col">{children}</ul>
     </SettingsCard>
   );
 }
@@ -181,19 +190,19 @@ function Row({
   const body = (
     <>
       {media}
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-body font-medium">{label}</span>
     </>
   );
   return (
     <li className="flex items-center gap-3 border-b border-border/60 py-3 first:pt-0 last:border-b-0 last:pb-0">
       {href ? (
-        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 hover:underline">
+        <Link href={href} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg hover:underline">
           {body}
         </Link>
       ) : (
         <span className="flex min-w-0 flex-1 items-center gap-3 text-muted-foreground">{body}</span>
       )}
-      <Button type="button" size="sm" variant="outline" onClick={onUnblock} disabled={disabled}>
+      <Button type="button" size="lg" variant="outline" className="px-4" onClick={onUnblock} disabled={disabled}>
         {busy && <Loader2 className="animate-spin" />}
         차단 해제
       </Button>

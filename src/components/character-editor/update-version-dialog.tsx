@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { DRAFT_LIMITS, UPDATE_FIELD_LABELS, type UpdateField } from "@/lib/validation/character";
+import { Button } from "./button";
 import { BoxedTextarea, InputBox } from "./field";
+import { TAP } from "./tap";
 
 export type UpdateNote = { comment: string; notify: boolean };
 
@@ -21,6 +22,7 @@ export function UpdateVersionDialog({
   changes,
   saving,
   onComplete,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,10 +30,11 @@ export function UpdateVersionDialog({
   changes: UpdateField[];
   saving: boolean;
   onComplete: (note: UpdateNote) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !saving && onOpenChange(v)}>
-      <DialogContent className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-md">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-lg">업데이트 버전 확인</DialogTitle>
           <DialogDescription className="sr-only">바뀐 항목을 확인하고 제작자 코멘트를 남겨 주세요.</DialogDescription>
@@ -88,21 +91,21 @@ function UpdateForm({
             disabled={empty}
           />
         </InputBox>
-        <Label htmlFor="update-notify" className="mt-1 cursor-pointer gap-2 text-sm font-normal">
-          <Checkbox id="update-notify" checked={notify} disabled={empty} onCheckedChange={(v) => setNotify(v === true)} />
+        <Label htmlFor="update-notify" className="min-h-11 cursor-pointer gap-2.5 text-sm font-normal">
+          <Checkbox id="update-notify" className={TAP} checked={notify} disabled={empty} onCheckedChange={(v) => setNotify(v === true)} />
           업데이트 내용을 팔로워들에게 알림으로 보낼게요
         </Label>
       </section>
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+        <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="h-11">
           닫기
         </Button>
         <Button
           type="button"
           disabled={empty || saving}
           onClick={() => onComplete({ comment: comment.trim(), notify })}
-          className="font-semibold"
+          className="h-11 font-semibold"
         >
           {saving && <Loader2 className="animate-spin" />}
           완료

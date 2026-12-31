@@ -2,12 +2,13 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { ChevronRight, FileClock, Globe, ImagePlus, Plus, Star } from "lucide-react";
-import { CARD } from "@/components/home/home-sections";
+import { ChevronRight, Globe, ImagePlus, Plus, Star } from "lucide-react";
+import { EmptyState } from "@/components/discover/section";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { Section } from "@/components/me/section";
 import { DraftSnapshotList } from "@/components/my-characters/draft-snapshot-list";
 import { MyCharacterList, MyCharacterTabs } from "@/components/my-characters/my-character-list";
-import { parseSort, parseTab, type MyCharacterTab } from "@/components/my-characters/options";
+import { matchesTab, MY_CHARACTER_TABS, parseSort, parseTab, type MyCharacterTab } from "@/components/my-characters/options";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
@@ -17,41 +18,27 @@ import { STAR_NAME } from "@/lib/config";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "내 캐릭터" };
+export const metadata: Metadata = { title: "내 작품" };
+
+const title = "내 작품";
+const createButton = (
+  <Button asChild size="lg" className="px-4">
+    <Link href="/create"><Plus aria-hidden /> 작품 만들기</Link>
+  </Button>
+);
 
 /*
- * 내 캐릭터. 머리(만들기·세계관) → 보유 플로린과 수익 바로 가기 → 분류 밑줄 탭·정렬 → 작품 줄 카드 순서다.
- * 홈·상점과 같은 흰 카드 결이다.
+ * 내 작품. 머리(작품 만들기) → 세계관·AI 이미지·플로린으로 가는 작은 링크 한 줄 → 분류와 정렬 → 작품 줄 순서다.
+ * 만든 작품이 없으면 만들기 버튼은 빈 상태 안에 하나만 둔다.
  */
 export default function MyCharactersPage({ searchParams }: PageProps<"/my/characters">) {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <div className="grid grid-cols-[1fr_auto] items-center gap-3 sm:grid-cols-[1fr_auto_auto]">
-        <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">내 캐릭터</h1>
-        <div className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-          <Button asChild variant="outline" className="h-10 flex-1 sm:flex-none">
-            <Link href="/my/worlds"><Globe /> 내 세계관</Link>
-          </Button>
-          <Button asChild variant="outline" className="h-10 flex-1 sm:flex-none">
-            <Link href="/ai-image"><ImagePlus /> AI 이미지</Link>
-          </Button>
-        </div>
-        <Button asChild className="h-10">
-          <Link href="/create"><Plus /> 작품 만들기</Link>
-        </Button>
-      </div>
+    <PageFrame className="gap-1">
       <Suspense fallback={<MyCharactersSkeleton />}>
         <MyCharacters searchParams={searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
-}
-
-function matchesTab(c: { status: string; visibility: string; isGame: boolean }, tab: MyCharacterTab) {
-  if (tab === "all") return true;
-  if (tab === "game" || tab === "character") return c.isGame === (tab === "game");
-  if (tab === "draft") return c.status === "draft";
-  return c.status === "published" && c.visibility === tab;
 }
 
 async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/characters">["searchParams"] }) {
@@ -60,7 +47,7 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
   const tab = parseTab(query.tab);
   const sort = parseSort(query.sort);
 
-  // 사용자 한 명의 캐릭터 수는 많지 않으므로 한 번에 읽어 탭 수와 목록을 함께 만든다. 삭제한 캐릭터는 빼고 보여 준다.
+  // 사용자 한 명의 작품 수는 많지 않으므로 한 번에 읽어 탭 수와 목록을 함께 만든다. 삭제한 작품은 빼고 보여 준다.
   const [rows, snapshots] = await Promise.all([
     db
       .select({
@@ -74,6 +61,7 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
         isAdult: characters.isAdult,
         isExclusive: characters.isExclusive,
         reviewStatus: characters.reviewStatus,
+        reviewNote: characters.reviewNote,
         chatCount: characters.chatCount,
         likeCount: publicLikeCount,
         updatedAt: characters.updatedAt,
@@ -104,72 +92,68 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
       : Promise.resolve([]),
   ]);
 
-  const counts = {
-    all: rows.length,
-    character: rows.filter((c) => !c.isGame).length,
-    game: rows.filter((c) => c.isGame).length,
-    public: rows.filter((c) => matchesTab(c, "public")).length,
-    private: rows.filter((c) => matchesTab(c, "private")).length,
-    link: rows.filter((c) => matchesTab(c, "link")).length,
-    draft: rows.filter((c) => matchesTab(c, "draft")).length,
-  } satisfies Record<MyCharacterTab, number>;
+  const counts = Object.fromEntries(
+    MY_CHARACTER_TABS.map(({ value }) => [value, rows.filter((c) => matchesTab(c, value)).length]),
+  ) as Record<MyCharacterTab, number>;
 
   const items = rows.filter((c) => matchesTab(c, tab));
   if (sort === "chats") items.sort((a, b) => b.chatCount - a.chatCount || b.updatedAt.getTime() - a.updatedAt.getTime());
 
   return (
-    <div className="flex flex-col gap-4">
-      {(rows.length > 0 || me.stars > 0) && (
-        // 작품을 고치다 수익을 보러 가는 길. 상점 지갑의 '보유 플로린 · 제작자 수익' 줄과 같은 모양이다.
-        <Link
-          href="/me/earnings"
-          className={cn("group flex w-full items-center gap-2 rounded-xl px-4 py-3 text-sm", CARD)}
-        >
-          <Star aria-hidden className="size-4 shrink-0 fill-amber-400 text-amber-400" />
-          <span className="truncate">
-            보유 {STAR_NAME}
-            <span className="ml-1.5 font-bold tabular-nums">{me.stars.toLocaleString()}</span>
-          </span>
-          <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-2 text-[13px] text-muted-foreground group-hover:text-foreground">
-            제작자 수익 <ChevronRight aria-hidden className="size-4" />
-          </span>
-        </Link>
+    <>
+      <PageHeader title={title} action={rows.length > 0 && createButton} />
+      <nav aria-label="제작 도구" className="flex flex-wrap items-center gap-x-4 text-sub font-semibold text-muted-foreground">
+        <Link href="/my/worlds" className={TOOL}><Globe aria-hidden className="size-4" /> 내 세계관</Link>
+        <Link href="/ai-image" className={TOOL}><ImagePlus aria-hidden className="size-4" /> AI 이미지</Link>
+        {(rows.length > 0 || me.stars > 0) && (
+          <Link href="/me/earnings" aria-label={`보유 ${STAR_NAME} ${me.stars.toLocaleString()}, 제작자 수익 보기`} className={cn(TOOL, "sm:ml-auto")}>
+            <Star aria-hidden className="size-4" /> {STAR_NAME}
+            <span className="text-foreground tabular-nums">{me.stars.toLocaleString()}</span>
+            <ChevronRight aria-hidden className="size-4" />
+          </Link>
+        )}
+      </nav>
+      {rows.length > 0 && <MyCharacterTabs tab={tab} sort={sort} counts={counts} />}
+      {rows.length === 0 ? (
+        <EmptyState title="아직 만든 작품이 없어요" action={createButton} />
+      ) : items.length === 0 ? (
+        <EmptyState title={tab === "draft" ? "임시 저장한 작품이 없어요" : "이 분류에 해당하는 작품이 없어요"} />
+      ) : (
+        <MyCharacterList items={items} />
       )}
-      <MyCharacterTabs tab={tab} sort={sort} counts={counts} />
-      <MyCharacterList items={items} tab={tab} />
       {tab === "draft" && (
         <Section
-          title={
-            <>
-              <FileClock aria-hidden className="size-4" /> 임시 저장 내역
-            </>
-          }
+          title="임시 저장 내역"
           description="임시 저장할 때마다 남는 기록이에요. 최대 50개, 저장한 날부터 1년 동안 보관해요."
-          action={<span className="shrink-0 text-xs tabular-nums text-muted-foreground">{snapshots.length} / 50</span>}
+          action={<span className="shrink-0 text-label tabular-nums text-muted-foreground">{snapshots.length} / 50</span>}
+          className="mt-4"
         >
           <DraftSnapshotList items={snapshots.map((s) => ({ ...s, updatedAt: s.updatedAt.toISOString() }))} />
         </Section>
       )}
-    </div>
+    </>
   );
 }
 
+const TOOL = "flex min-h-11 items-center gap-1 rounded-full transition-colors hover:text-foreground";
+
 function MyCharactersSkeleton() {
   return (
-    <div className="flex flex-col gap-4">
-      <Skeleton className="h-9 w-56 rounded-full" />
-      <Skeleton className="h-11 w-full rounded-lg" />
-      <div className={cn("flex flex-col divide-y divide-border/60 rounded-3xl", CARD)}>
+    <>
+      <PageHeader title={title} action={createButton} />
+      <div aria-busy className="flex flex-col gap-1">
+        <div className="flex h-11 items-center"><Skeleton className="h-5 w-56 rounded-full" /></div>
+        <div className="flex h-11 items-center"><Skeleton className="h-6 w-64 rounded-full" /></div>
         {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
-            <Skeleton className="aspect-[3/4] w-12 rounded-lg" />
+          <div key={i} className="flex items-center gap-3 border-b py-4">
+            <Skeleton className="aspect-[3/4] w-[76px] shrink-0 rounded-poster sm:w-20" />
             <div className="flex flex-1 flex-col gap-2">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="h-4 w-24" />
             </div>
           </div>
         ))}
       </div>
-    </div>
+    </>
   );
 }

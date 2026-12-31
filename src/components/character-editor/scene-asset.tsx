@@ -1,10 +1,11 @@
 import { useState, type RefObject } from "react";
 import { ImagePlus } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MULTI_IMAGE_MAX } from "@/lib/chat-markdown";
 import { sceneImageIssues, sceneImages } from "@/lib/opening-scene";
 import type { DraftImage } from "@/lib/validation/character";
+import { Button } from "./button";
+import { InfoTip } from "./field";
 
 export function SceneAssetButton({ label, field, images, onChange }: {
   label: string; field: RefObject<HTMLTextAreaElement | null>; images: DraftImage[]; onChange: (value: string) => void;
@@ -34,10 +35,12 @@ export function SceneAssetButton({ label, field, images, onChange }: {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[80dvh] overflow-y-auto" onCloseAutoFocus={e => { e.preventDefault(); field.current?.focus({ preventScroll: true }); }}>
           <DialogHeader>
-            <DialogTitle>{label} 에셋 삽입</DialogTitle>
-            <DialogDescription>커서 위치에 그림 코드를 넣어요. 각 칸의 공개 에셋은 상세에서 최대 {MULTI_IMAGE_MAX}장까지 보여요. 상세를 봐도 앨범은 열리지 않아요.</DialogDescription>
+            <DialogTitle className="flex items-center gap-1">{label} 에셋 삽입
+              <InfoTip label="상세에서 보이는 그림">각 칸의 공개 에셋은 상세에서 최대 {MULTI_IMAGE_MAX}장까지 보여요. 상세를 봐도 앨범은 열리지 않아요.</InfoTip>
+            </DialogTitle>
+            <DialogDescription>커서 위치에 그림 코드를 넣어요.</DialogDescription>
           </DialogHeader>
-          {!images.length && <p className="text-sm">에셋 탭에서 그림을 먼저 올려 주세요.</p>}
+          {!images.length && <p className="text-sm">「캐릭터 에셋」 탭에서 그림을 먼저 올려 주세요.</p>}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-track-mask>
             {images.map(i => (
               <button key={i.id} type="button" disabled={!i.code} className="min-w-0 rounded-lg p-1 text-sm hover:bg-accent disabled:opacity-50"

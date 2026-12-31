@@ -5,7 +5,6 @@ import { BookOpen, Check, ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { getMyLorebook, listMyCharacterOptions, MyCharacterOption } from "@/app/(main)/character/actions";
 import type { KeywordBook } from "@/db/schema";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -17,6 +16,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 
 /*
  * 로어북 불러오기 (투킷 2단계 모달): 1단계 내 캐릭터 고르기 → 2단계 가져올 항목 고르기.
@@ -140,7 +140,7 @@ export function LorebookLoadDialog({
                     <ChevronDown />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
+                <DropdownMenuContent align="start" className="[&_[role=menuitemradio]]:min-h-11">
                   <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as Filter)}>
                     {FILTERS.map((f) => (
                       <DropdownMenuRadioItem key={f.value} value={f.value}>
@@ -201,7 +201,7 @@ export function LorebookLoadDialog({
               )}
             </div>
             <DialogFooter>
-              <Button type="button" onClick={goNext} disabled={!source} className="w-full sm:w-auto">
+              <Button type="button" onClick={goNext} disabled={!source} className="h-11 w-full sm:w-auto">
                 다음
               </Button>
             </DialogFooter>
@@ -221,7 +221,7 @@ export function LorebookLoadDialog({
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
-                    className="w-fit text-xs font-medium text-primary"
+                    className="min-h-11 w-fit pr-3 text-left text-[13px] font-medium text-primary"
                     onClick={() => setSelected(allSelected ? new Set() : new Set(books.slice(0, remaining).map((b) => b.id)))}
                   >
                     {allSelected ? "모두 해제" : "모두 선택"}
@@ -262,13 +262,13 @@ export function LorebookLoadDialog({
               )}
             </div>
             <DialogFooter className="flex-row gap-2">
-              <Button type="button" variant="outline" onClick={() => setStep(1)} className="flex-1 sm:flex-none">
+              <Button type="button" variant="outline" onClick={() => setStep(1)} className="h-11 flex-1 sm:flex-none">
                 이전
               </Button>
               <Button
                 type="button"
                 disabled={!books || selected.size === 0}
-                className="flex-1 sm:flex-none"
+                className="h-11 flex-1 sm:flex-none"
                 onClick={() => {
                   const picked = (books ?? []).filter((b) => selected.has(b.id));
                   if (onImport(picked)) close(false);

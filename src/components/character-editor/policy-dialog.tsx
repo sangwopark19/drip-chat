@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "./button";
 
 const STORAGE_KEY = "drip.creatorPolicyAccepted";
 
@@ -49,7 +49,7 @@ const BULLETS = [
 const linkClass = "font-semibold text-primary underline-offset-2 hover:underline";
 
 /** 처음 캐릭터를 만들 때 한 번 보여 주는 정책 안내 (투킷 info_drawer). 버튼 하나로 동의한다 */
-export function PolicyDialog() {
+export function PolicyDialog({ onCloseAutoFocus }: { onCloseAutoFocus?: (event: Event) => void } = {}) {
   // 서버 렌더링에서는 동의한 것으로 보고, 브라우저에서 실제 값을 읽는다.
   const accepted = useSyncExternalStore(subscribe, readAccepted, () => true);
 
@@ -57,6 +57,7 @@ export function PolicyDialog() {
     <Dialog open={!accepted}>
       <DialogContent
         showCloseButton={false}
+        onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
         className="gap-4 sm:max-w-md"

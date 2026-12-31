@@ -15,7 +15,7 @@ import { lockOwnedWorld } from "@/lib/worlds/linked";
 const uuid = z.uuid();
 
 /**
- * 내 캐릭터 삭제: 제작자 본인만. 기존 대화방이 "삭제된 캐릭터"를 안내하고 운영자가 되살릴 수 있도록
+ * 내 작품 삭제: 제작자 본인만. 기존 대화방이 "삭제된 캐릭터"를 안내하고 운영자가 되살릴 수 있도록
  * 행은 남기고 status만 deleted로 바꾼다(목록·검색·새 대화에서 빠진다). 이미지 파일도 행과 함께 남는다.
  */
 export async function deleteMyCharacter(id: string): Promise<ActionResult> {
@@ -28,12 +28,12 @@ export async function deleteMyCharacter(id: string): Promise<ActionResult> {
     .set({ status: "deleted", isExclusive: false, exclusiveSince: null })
     .where(and(eq(characters.id, id), eq(characters.creatorId, current.id), ne(characters.status, "deleted")))
     .returning({ id: characters.id });
-  if (removed.length === 0) return fail("캐릭터를 찾을 수 없어요");
+  if (removed.length === 0) return fail("작품을 찾을 수 없어요");
   refresh();
   return ok(undefined);
 }
 
-/** 내 캐릭터를 임시 저장 상태의 새 캐릭터로 복제한다. */
+/** 내 작품을 임시 저장 상태의 새 작품으로 복제한다. */
 export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: string }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
@@ -44,12 +44,12 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
     .select()
     .from(characters)
     .where(and(eq(characters.id, id), eq(characters.creatorId, current.id), ne(characters.status, "deleted")));
-  if (!src) return fail("캐릭터를 찾을 수 없어요");
+  if (!src) return fail("작품을 찾을 수 없어요");
   // 운영 조치(숨김·위반)를 받은 캐릭터를 복제해 조치를 피하지 못하게 한다.
-  if (src.moderation !== "ok") return fail("운영 정책에 따라 조치된 캐릭터는 복사할 수 없어요");
+  if (src.moderation !== "ok") return fail("운영 정책에 따라 조치된 작품은 복사할 수 없어요");
 
   const suffix = " (복사)";
-  const base = src.name.trim() || "이름 없는 캐릭터";
+  const base = src.name.trim() || "이름 없는 작품";
   const name = base.length + suffix.length > CHARACTER_NAME_MAX ? base.slice(0, CHARACTER_NAME_MAX - suffix.length) + suffix : base + suffix;
 
   const newId = await db.transaction(async (tx) => {
@@ -104,7 +104,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
   return ok({ id: newId });
 }
 
-/** 임시 저장 내역 삭제 (내 캐릭터 화면) */
+/** 임시 저장 내역 삭제 (내 작품 화면) */
 export async function deleteMyDraftSnapshot(id: string): Promise<ActionResult> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");

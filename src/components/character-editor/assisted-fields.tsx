@@ -11,6 +11,7 @@ import type { TabProps } from "./types";
 type SimpleProps = TabProps & {
   imageField: ReactNode;
   introField?: ReactNode;
+  introNote?: ReactNode;
   showSceneTitle?: boolean;
   active: number;
   onActiveChange: (index: number) => void;

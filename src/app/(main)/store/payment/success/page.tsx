@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { PageFrame } from "@/components/layout/page-header";
 import { giftTitle, giftUntil } from "@/components/store/charge-preview";
 import { formatDay, formatDateTime, won } from "@/components/store/format";
 import { GiftAmount, GiftTicket } from "@/components/store/gift-ticket";
@@ -23,11 +24,11 @@ export const metadata: Metadata = { title: "결제 결과", robots: { index: fal
 
 export default function PaymentSuccessPage(props: PageProps<"/store/payment/success">) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col px-4 py-8 sm:py-12">
+    <PageFrame width="read">
       <Suspense fallback={<PaymentResultSkeleton />}>
         <SuccessContent searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
