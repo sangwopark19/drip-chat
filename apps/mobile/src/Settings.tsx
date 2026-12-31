@@ -4,6 +4,7 @@ import type { consents, profile } from "@areun/mobile-contracts";
 import type { z } from "zod";
 import { VerifyAge } from "./Account";
 import type { Call } from "./load";
+import { Terms } from "./Terms";
 import { Button, c, Card, Group, Heading, Note, Row } from "./ui";
 
 export type Option = z.infer<typeof consents>["items"][number];
@@ -13,25 +14,26 @@ const bands: Record<Band, string> = { under15: "만 15세 미만", "15_18": "만
 const labels: Record<Option["topic"], string> = {
   chat_memory: "대화와 기억", image: "이미지 생성", voice: "음성 합성", ad: "아른 광고 알림", night: "야간 광고 알림 (21시~08시)",
 };
-/** 어디에 무엇을 보내는지는 켜기 전에 언제나 보인다. */
+/** 설정에서 켜고 끌 때 어디에 무엇을 보내는지 보여 준다. */
 function disclosure({ topic, purposes, recipients, fields }: Option) {
   const use = purposes.join(", ");
   return [use !== labels[topic] && use, recipients.length && "받는 곳 · " + recipients.join(", "), fields.length && "보내는 정보 · " + fields.join(", ")].filter(Boolean).join("\n");
 }
 
-/** 첫 대화 전에 필요한 두 가지(연령대, 대화 동의)를 한 화면에서 마친다. */
+/** 첫 대화 전에 연령대를 고른다. 약관 동의는 가입·로그인 때 받으므로, 기록이 없거나 대화 기능을 끈 회원에게만 여기서 묻는다. */
 export function Ready({ age, chat, intent, busy, begin, later, call }: {
   age: Profile; chat?: Option; intent: boolean; busy: boolean; later: () => void; call: Call;
   begin: (band: Band | undefined, agree: boolean) => void;
 }) {
   const [picked, pick] = useState<Band>();
-  const asking = !age.band, agree = chat?.action !== "allow";
+  const asking = !age.band, agree = chat?.action !== "allow", off = agree && !!chat?.action;
   const blocked = !asking && !age.canAct;
+  const title = blocked ? "연령 확인이 필요해요" : asking || !agree ? "대화를 시작하기 전에" : off ? "대화와 기억이 꺼져 있어요" : "필수 약관에 동의해 주세요";
   return (
     <View style={s.page}>
       <View style={s.head}>
-        <Heading>{blocked ? "연령 확인이 필요해요" : "대화를 시작하기 전에"}</Heading>
-        <Note>{blocked ? `만 ${age.minAge}세 이상인지 확인하기 전에는 기존 대화만 읽을 수 있어요.` : "한 번만 확인하면 바로 대화할 수 있어요."}</Note>
+        <Heading>{title}</Heading>
+        {blocked && <Note>{`만 ${age.minAge}세 이상인지 확인하기 전에는 기존 대화만 읽을 수 있어요.`}</Note>}
       </View>
       {asking && (
         <Group title="연령대">
@@ -49,15 +51,10 @@ export function Ready({ age, chat, intent, busy, begin, later, call }: {
           <Text lineBreakStrategyIOS="hangul-word" style={s.small}>대화·댓글·제작은 만 {age.minAge}세부터 이용할 수 있고, 고른 뒤에는 본인확인으로만 바꿀 수 있어요.</Text>
         </Group>
       )}
-      {!blocked && agree && chat && (
-        <Card>
-          <Text style={s.title}>{labels.chat_memory}</Text>
-          <Text lineBreakStrategyIOS="hangul-word" style={s.detail}>{disclosure(chat)}</Text>
-        </Card>
-      )}
+      {!blocked && agree && <Terms />}
       <View style={s.actions}>
         {blocked ? <VerifyAge call={call} /> : (
-          <Button title={agree ? (intent ? "동의하고 대화 시작하기" : "동의하고 시작하기") : intent ? "대화 시작하기" : "확인"} busy={busy} disabled={asking && !picked}
+          <Button title={off ? "켜고 대화 시작하기" : agree ? (intent ? "동의하고 대화 시작하기" : "동의하고 시작하기") : intent ? "대화 시작하기" : "확인"} busy={busy} disabled={asking && !picked}
             press={() => begin(asking ? picked : undefined, agree)} />
         )}
         <Button kind="soft" title={blocked ? "작품 둘러보기" : "나중에 할게요"} disabled={busy} press={later} />
@@ -115,6 +112,5 @@ const s = StyleSheet.create({
   dotOn: { borderWidth: 5.5, borderColor: c.brand },
   bandText: { fontSize: 15, fontWeight: "600", color: c.ink }, bandTextOn: { color: c.brand },
   small: { fontSize: 13, lineHeight: 19, color: c.sub },
-  title: { fontSize: 16, fontWeight: "700", color: c.ink },
   detail: { fontSize: 13, lineHeight: 20, color: c.sub },
 });

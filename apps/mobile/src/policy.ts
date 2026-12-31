@@ -6,6 +6,14 @@ export function sceneAfterLogin(pending: string | undefined, auth: { scope: stri
   return auth.scope === "member" && auth.installProof === undefined ? pending : undefined;
 }
 
+/**
+ * 가입·로그인 화면의 약관 동의로 켜는 AI 기능. 아직 고르지 않은 것만 켜고 회원이 끈 기능은 그대로 둔다.
+ * Android는 서버가 처음부터 허용으로 내려줘 켤 것이 없고, 광고 알림은 약관 동의와 따로 받는다.
+ */
+export function coveredByTerms<T extends { topic: string; action: string | null }>(options: T[]) {
+  return options.filter((o) => o.action === null && ["chat_memory", "image", "voice"].includes(o.topic));
+}
+
 export function uuid7(bytes: Uint8Array, now = Date.now()) {
   for (let i = 5; i >= 0; i--) {
     bytes[i] = now % 256;

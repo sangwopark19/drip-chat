@@ -25,7 +25,7 @@ import * as SecureStore from "expo-secure-store";
 import { z } from "zod";
 import { consents, profile, recent, ROOM_REMOVAL_MAX } from "@areun/mobile-contracts";
 import { call, type login, logout, onExpired, resumeSession, prepareInstallation } from "../src/client";
-import { AppLock, sceneAfterLogin } from "../src/policy";
+import { AppLock, coveredByTerms, sceneAfterLogin } from "../src/policy";
 import { SecureView, type Shaded } from "../src/SecureView";
 import { Wallet, useStoreRecovery } from "../src/Wallet";
 import { registerPush, usePush } from "../src/push";
@@ -33,7 +33,7 @@ import { Attendance } from "../src/Attendance";
 import { Blocks, Following, Inbox } from "../src/Inbox";
 import { Account } from "../src/Account";
 import { Chats, type RoomItem } from "../src/Chats";
-import { Login } from "../src/Login";
+import { forgetDraft, Login } from "../src/Login";
 import { forget, spots } from "../src/load";
 import { Me } from "../src/Me";
 import { Ready, Settings, type Option, type Profile } from "../src/Settings";
@@ -53,6 +53,8 @@ type Screen = Tab | "방" | "로그인" | "준비" | "설정" | "지갑" | "계�
 const isTab = (screen: Screen): screen is Tab => (tabs as readonly string[]).includes(screen);
 type Loaded = { rooms: RoomItem[]; options: Option[]; member: Profile };
 const canChat = ({ member, options }: Loaded) => member.canAct && options.find((o) => o.topic === "chat_memory")?.action === "allow";
+const allow = (option: Option, on: boolean) =>
+  call("/consents/" + option.topic, { rev: option.rev, manifestHash: option.manifestHash, action: on ? "allow" : "revoke" }, "PUT");
 
 export default function Home() {
   const backAction = useRef<(() => boolean) | null>(null);
@@ -332,21 +334,27 @@ export default function Home() {
     else show("준비");
   }, [enter]);
   const signedIn = useCallback(async (auth: Awaited<ReturnType<typeof login>>) => {
+    forgetDraft();
     keepScene(sceneAfterLogin(scene.current, auth));
     setStatus(auth.scope);
     if (auth.scope === "withdrawal") {
       show("계정");
       return;
     }
-    await proceed(await load());
+    let loaded = await load();
+    const agreed = coveredByTerms(loaded.options);
+    if (agreed.length) {
+      // 기록하지 못하면 첫 대화 전에 다시 묻는다.
+      await Promise.allSettled(agreed.map((option) => allow(option, true)));
+      loaded = await load();
+    }
+    await proceed(loaded);
   }, [keepScene, load, proceed]);
   function signIn(pending?: string) {
     keepScene(pending);
     if (status === "guest") show("로그인");
     else doTask(async () => proceed(await load()));
   }
-  const allow = (option: Option, on: boolean) =>
-    call("/consents/" + option.topic, { rev: option.rev, manifestHash: option.manifestHash, action: on ? "allow" : "revoke" }, "PUT");
   const begin = (band: Profile["band"] | undefined, agree: boolean) =>
     doTask(async () => {
       if (band && age) await call("/me/age", { band, rev: age.rev }, "PUT");
@@ -355,6 +363,7 @@ export default function Home() {
       const chat = loaded.options.find((o) => o.topic === "chat_memory");
       if (agree && chat && chat.action !== "allow") {
         await allow(chat, true);
+        await Promise.allSettled(coveredByTerms(loaded.options).filter((o) => o !== chat).map((option) => allow(option, true)));
         loaded = await load();
       }
       await enter(loaded);

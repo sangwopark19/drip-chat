@@ -167,14 +167,14 @@ vercel logs --no-branch --deployment "$DEPLOYMENT_ID" --level error
 - [ ] 한국 판매 지역, 실제 판매자와 고객지원 연락처, 지원·개인정보처리방침·탈퇴 페이지, 앱 이름·소개·카테고리·검색어·권리·연령 설문을 확정한다. 앱 개발사와 심사 연락 담당자를 구분한다.
 - [ ] 정식 디자인과 합성 콘텐츠로 탐색 → 일반 작품 → 대화 → 최근 복귀 → 제작 → 알림 설정을 촬영한다. 개발 배지·실사용자 대화·성인 작품·미제공 기능은 넣지 않는다. [Apple 스크린샷 규격](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)과 Play의 아이콘·피처 그래픽·화면 요구값을 각 콘솔에서 확인한다.
 - [ ] 네이티브 SDK와 WebView가 처리하는 계정·대화·사진·음성·본인확인·거래·푸시 토큰·진단·분석 데이터를 실제 수집·목적·공유·추적·보유·삭제와 대조한다. [Apple 앱 개인정보](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/), 개인정보 매니페스트·필수 사유 API·암호화 수출 규정, [Play 데이터 보안](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)과 [앱 밖 삭제 경로](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en)를 작성한다.
-- [ ] AI 전송 동의(iOS)와 기능 끄기·신고·차단·삭제·광고 수신 거부를 실제 화면과 대조한다. [Apple 심사 지침](https://developer.apple.com/app-store/review/guidelines/)의 1.2·2.1·3.1·4.2·4.7·4.8·5.1, [Play의 AI 생성물](https://support.google.com/googleplay/android-developer/answer/13985936?hl=en)과 [사용자 제작 콘텐츠](https://support.google.com/googleplay/android-developer/answer/9876937?hl=en) 기준을 확인한다. 작품 데이터와 실행 코드의 구분, 네이티브 로그인·복귀·잠금·결제 기능을 설명한다.
+- [ ] AI 정보 전송 동의(iOS 가입·로그인 화면의 약관 링크)와 기능 끄기·신고·차단·삭제·광고 수신 거부를 실제 화면과 대조한다. [Apple 심사 지침](https://developer.apple.com/app-store/review/guidelines/)의 1.2·2.1·3.1·4.2·4.7·4.8·5.1, [Play의 AI 생성물](https://support.google.com/googleplay/android-developer/answer/13985936?hl=en)과 [사용자 제작 콘텐츠](https://support.google.com/googleplay/android-developer/answer/9876937?hl=en) 기준을 확인한다. 작품 데이터와 실행 코드의 구분, 네이티브 로그인·복귀·잠금·결제 기능을 설명한다.
 - [ ] 한국 휴대전화 없이 심사 가능한 독자·제작자 예시 계정을 격리된 영역에 준비한다. 일반 작품과 승인 대기 초안, 대화와 시험 잔액을 제공한다. 로그인 정보는 콘솔의 심사자 전용 필드에만 넣는다. 권한을 우회하는 비밀 메뉴는 만들지 않는다. 심사 기간 중 서버와 계정의 유효성을 유지하고 탈퇴 검증용 계정은 별도로 마련한다.
 
 ### 심사 메모에 넣을 재현 순서
 
 출시본의 실제 버튼명과 계정 상태를 확인한 뒤 각 스토어 심사 메모에 반영한다.
 
-1. 게스트로 일반 작품과 시작 장면을 선택한 뒤 독자 계정으로 로그인한다. 연령 확인과 대화 전송 동의(iOS만)를 거쳐 같은 장면을 연다.
+1. 게스트로 일반 작품과 시작 장면을 선택한 뒤 독자 계정으로 로그인한다. 연령대를 고르면 같은 장면이 열린다. AI 정보 전송 동의(iOS만)는 가입·로그인 화면의 약관 동의에 들어 있다.
 2. 질문을 보내고 최근 대화로 돌아와 마지막 답변과 지갑 내역을 확인한다. 알림을 거절해도 최근 목록을 사용할 수 있다.
 3. 답변 신고에서 직접 고른 맥락을 미리 본다. 작품 또는 제작자를 차단하고 목록에서 사라지는지 확인한다. 웹에서 성인 인증을 마친 계정도 앱에서는 일반 작품만 볼 수 있다.
 4. 제작자 계정으로 초안 저장과 검토 요청을 확인한다. 앱 안에는 후원·수익 조회·교환·정산 신청 및 이동 경로가 없다. 다른 독자의 유료 대화는 서버에서 작품 이용 실적으로 집계되어 웹 정산에 포함된다고 설명한다.
