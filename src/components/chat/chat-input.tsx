@@ -25,7 +25,7 @@ import { CommandNotice, useCommandPalette } from "./command-palette";
 import type { FreeReplies } from "@/lib/free-replies";
 import { costLabel, ModelList } from "./model-picker";
 import { StoryComposer, StoryReplies, type StoryChoice } from "./story";
-import { BESIDE_ART, COLUMNS, QUIET_LINE, REPLIES_FIT, SCROLL } from "./story-layout";
+import { BESIDE_ART, COLUMNS, LINE_BUTTON, QUIET_LINE, REPLIES_FIT, SCROLL } from "./story-layout";
 import type { ChatModelInfo, ChatPass } from "./types";
 
 /** 지금 설정으로 메시지를 한 번 보낼 때 받는 값 (서버가 차감하는 값과 같은 계산) */
@@ -99,8 +99,6 @@ type Props = PriceProps & {
   className?: string;
 };
 
-/** 값 줄의 글자 버튼. 보이는 줄은 32px이고 누름 자리는 위아래로 넓혀 44px이다 */
-const LINE_BUTTON = "relative inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md text-label text-muted-foreground after:absolute after:-inset-x-1.5 after:-inset-y-1.5 hover:text-foreground disabled:opacity-50 aria-expanded:text-foreground";
 const TOOL_CLASS = "min-h-11 w-full justify-start gap-2 px-2.5 text-sm";
 
 /**

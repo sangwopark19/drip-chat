@@ -22,6 +22,8 @@ export const BESIDE_ART = "lg:max-w-chat lg:ml-[calc(300px+var(--catalog-gutter)
 export const TALK = "flex min-w-0 flex-col gap-5 px-[var(--catalog-gutter)] pt-5 pb-6 break-words lg:max-w-chat lg:flex-1 lg:px-0 lg:pt-7";
 /** 12px 안내 줄 속 링크. 줄 높이는 32px이고 누름 자리는 위아래로 넓혀 44px이다 */
 export const QUIET_LINK = "relative inline-flex min-h-8 items-center underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-1.5";
+/** 안내 줄의 글자 버튼. 보이는 줄은 32px이고 누름 자리는 위아래로 넓혀 44px이다 */
+export const LINE_BUTTON = "relative inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md text-label text-muted-foreground after:absolute after:-inset-x-1.5 after:-inset-y-1.5 hover:text-foreground disabled:opacity-50 aria-expanded:text-foreground";
 /** 입력창 위의 12px 안내 한 줄 */
 export const QUIET_LINE = "flex min-h-5 items-center justify-between gap-3 pb-1.5 text-label text-subtle";
 /** 화면 맨 위의 한 줄: 뒤로, 얼굴, 이름 */

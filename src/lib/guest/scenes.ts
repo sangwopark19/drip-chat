@@ -9,6 +9,11 @@ export const AD_START = "8GqvewwBjxjM";
 export const GUEST_LIMIT = 5;
 export const GUEST_TEXT_MAX = 500;
 export const GUEST_TTL = 24 * 60 * 60;
+/**
+ * 아무것도 쓰지 않고 이야기를 이어갈 때 보내는 글. 회원 방의 이어가기(lib/chat/memory-text.ts CONTINUE_STORY_TURN)와 같은 글이다.
+ * 답변 한 번으로 세고, 화면과 가입 뒤의 방에는 내 말로 남기지 않는다.
+ */
+export const GUEST_CONTINUE = "(이야기를 계속 이어가 주세요)";
 
 // 광고의 마지막 컷과 대사를 버전별로 보존한다. 원작이나 일반 대화방의 첫 장면은 바꾸지 않는다.
 export const openings = {
@@ -92,6 +97,8 @@ export type GuestView = {
   turns: { text: string; answer: string; /** 성인 인증을 함께 안내하는 답변 */ adult?: true }[];
   /** 이 브라우저에 남은 무료 답변 수. 다른 작품에서 쓴 횟수도 뺀 값이다. */
   left: number;
+  /** 마지막 답변 뒤에 고를 답장. 아직 만들지 않았으면 없고, 만들었는데 쓸 것이 없으면 빈 목록이다. */
+  next?: string[];
 };
 
 /** 상세 화면의 대화 시작 버튼이 여는 체험 주소 */

@@ -12,7 +12,7 @@ import { selectTurnSettings } from "@/lib/chat/turn-selection";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
 import { adultOnly, ageNotes, guestCheck, guestClassify, guestInstruction, guestVerdict, mentionsMinor, type GuestScene } from "./check";
-import { guestName, guestScenario, isScene, type GuestView } from "./scenes";
+import { GUEST_CONTINUE, guestName, guestScenario, isScene, type GuestView } from "./scenes";
 
 /** 지문과 화자 표시는 대화방과 같은 모양으로 그리도록 남기고, 상태 태그·이미지·링크 주소는 뺀다. */
 function readable(raw: string, character: CharacterWithMeta, names: { user: string; char: string }) {
@@ -58,6 +58,7 @@ const REWRITE_MIN = 15_000;
 /**
  * 비회원에게 보낼 답변을 만든다. 막힌 답변은 한 번 다시 쓴다. 성행위로 이어지는 장면이면 adult를 붙여, 답변을 보여 주면서 성인 인증을 안내하게 한다.
  * 다시 쓴 답변이 키스와 포옹까지면 처음 답변의 수위와 상관없이 붙이지 않는다.
+ * text가 GUEST_CONTINUE면 이용자 입력 없이 장면을 이어 쓴다.
  * @param gate 성인 인증을 안내할 수 있는지. 사이트가 성인 콘텐츠를 숨기는 중이면 false
  * @returns 다시 써도 수위를 넘어 안내만 할 때는 "adult", 보여 줄 수 없으면 null
  */
@@ -122,7 +123,7 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
     scenario?.situation, scenario?.firstMessage, ...character.cast.flatMap(c => [c.role, c.profile, c.relations]), world?.prompt,
   ]);
   async function attempt(rewrite: boolean, timeout: number): Promise<Review & { answer: string }> {
-    const { raw, usage } = await write(guestInstruction({ ad, adult: gate, rewrite }), timeout);
+    const { raw, usage } = await write(guestInstruction({ ad, adult: gate, rewrite, goOn: text === GUEST_CONTINUE }), timeout);
     try {
       return await inspect(raw);
     } finally {

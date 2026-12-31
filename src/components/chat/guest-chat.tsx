@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import type { authBrowser } from "@/components/auth/auth-entry";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ChevronLeft, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronsDown, X } from "lucide-react";
 import { FaceImg } from "@/components/common/face-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { Button } from "@/components/ui/button";
@@ -15,16 +15,16 @@ import { speakerResolver } from "@/lib/cast-format";
 import { segmentReply, type ChatSegment } from "@/lib/chat-segments";
 import { firstParagraph, storyPieces } from "@/lib/chat-story";
 import { takePickedReply } from "@/lib/chat/picked-reply";
-import { GUEST_TEXT_MAX, guestName, guestPath, isScene, type GuestView } from "@/lib/guest/scenes";
+import { GUEST_CONTINUE, GUEST_TEXT_MAX, guestName, guestPath, isScene, type GuestView } from "@/lib/guest/scenes";
 import type { trialStage } from "@/lib/guest/stage";
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { guestEntry } from "./guest-entry";
-import { GuestRequestError, requestGuest, submitGuestTurn } from "./guest-request";
+import { GuestRequestError, requestGuest, requestGuestNext, submitGuestTurn } from "./guest-request";
 import { Face, type ResolveSpeaker, type SpeakerInfo } from "./reply-segments";
 import { STORY_TEXT, StoryComposer, StoryMine, StoryReplies, StoryReply, StoryScene, StoryWaiting, type StoryChoice } from "./story";
-import { BAR_BUTTON, BESIDE_ART, COLUMNS, COLUMNS_FIRST, pointAt, QUIET_LINE, QUIET_LINK, REPLIES_FIT, SCROLL, STORY_BAR, StoryCover, StoryOpening, TALK } from "./story-layout";
+import { BAR_BUTTON, BESIDE_ART, COLUMNS, COLUMNS_FIRST, LINE_BUTTON, pointAt, QUIET_LINE, QUIET_LINK, REPLIES_FIT, SCROLL, STORY_BAR, StoryCover, StoryOpening, TALK } from "./story-layout";
 
 // 첫 화면에서는 인증 모듈을 내려받지 않는다.
 const SocialAuth = dynamic(() => import("@/components/auth/social-auth").then(m => m.SocialAuth));
@@ -62,6 +62,10 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   /** 입력창 대신 성인 인증 안내를 보여 주는지. 안내가 붙은 답변을 받은 채 새로고침해도 다시 보여 준다. */
   const [gated, setGated] = useState(Boolean(initial?.turns.at(-1)?.adult));
   const [nudged, setNudged] = useState(false);
+  /** turn번째 답변 뒤에 고를 답장. 주소를 열기만 했을 때는 적어 둔 것만 보여 주고, 새로 만드는 것은 이 화면에서 답변을 받은 뒤다. */
+  const [after, setAfter] = useState(initial?.next ? { turn: initial.turns.length, items: initial.next } : null);
+  /** 답장을 고르고 있는 회차. 없으면 0 */
+  const [finding, setFinding] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const choices = useRef<HTMLUListElement>(null);
   const firstLine = useRef<HTMLElement>(null);
@@ -69,6 +73,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const openingSeen = useRef(false);
   const inputSeen = useRef(false);
   const choicesSeen = useRef(false);
+  const nextSeen = useRef(0);
   const frame = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const locked = useRef(false);
@@ -83,7 +88,11 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const variant = ad?.variant ?? "work";
   const suggestions: StoryChoice[] = ad ? ad.replySuggestions.map((text, index) => ({ index, text })) : stage.suggestions;
   const short = variant === "short";
-  const showChoices = !count && !sending && !draft;
+  // 입력을 시작하면 고를 답장을 치운다.
+  const idle = !sending && !draft;
+  const showChoices = !count && idle;
+  const picks: StoryChoice[] = after?.turn === count ? after.items.map((text, index) => ({ index, text })) : [];
+  const showNext = count > 0 && idle && picks.length > 0;
   const done = left <= 0;
   const nudge = left === NUDGE_LEFT && Boolean(count) && !sending && !nudged && !gated;
   const next = view && (count || ad) ? guestPath(view.id) : start;
@@ -158,6 +167,14 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   }, [showChoices, variant]);
 
   useEffect(() => {
+    if (!showNext || nextSeen.current >= count) return;
+    return whenVisible(choices.current, () => {
+      nextSeen.current = count;
+      trackEvent("guest_next_visible", { turn: count, n: picks.length });
+    });
+  }, [showNext, count, picks.length]);
+
+  useEffect(() => {
     const sent = submitted.current.get(count);
     if (sent === undefined) return;
     return whenVisible(reply.current, () => {
@@ -166,12 +183,27 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
     });
   }, [count]);
 
+  /** 방금 받은 답변 뒤에 고를 답장을 준비한다. 무료 횟수를 쓰지 않고, 만들지 못하면 입력창과 이어가기만 남는다. */
+  async function findNext(session: GuestView) {
+    const turn = session.turns.length;
+    if (session.next) return setAfter({ turn, items: session.next });
+    if (!turn || !session.left || session.turns.at(-1)?.adult) return;
+    setFinding(turn);
+    const items = await requestGuestNext(session);
+    setFinding(now => now === turn ? 0 : now);
+    setAfter(now => now && now.turn > turn ? now : { turn, items });
+  }
+
   async function send(value: string, suggested = false) {
     const text = value.trim();
     if (!text || locked.current || sending || done) return;
     locked.current = true;
+    // 말없이 이어간 턴은 입력창에 되돌려 놓지 않는다. 다시 보내기로만 다시 보낸다.
+    const goOn = text === GUEST_CONTINUE;
+    const restore = () => { if (!goOn) setDraft(text); };
     submitted.current.set(count + 1, nowMs());
     if (!count) trackEvent("guest_first_send", { suggested });
+    else trackEvent("guest_next_send", { turn: count + 1, way: goOn ? "continue" : suggested ? "pick" : "typed" });
     setSending(text);
     setDraft("");
     setError(null);
@@ -182,16 +214,18 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
       setView(session);
       if (session.turns.length !== count) {
         submitted.current.delete(count + 1);
-        setDraft(text);
+        restore();
+        if (session.next) setAfter({ turn: session.turns.length, items: session.next });
         return;
       }
       const { view: updated, outcome } = await submitGuestTurn(
         session, count ? session.scene : scene, text, window.__dripAnalytics?.visit?.(),
       );
       setView(updated);
+      void findNext(updated);
       if (outcome === "changed") {
         submitted.current.delete(count + 1);
-        setDraft(text);
+        restore();
         setError({ message: "다른 화면에서 받은 답변을 불러왔어요. 작성한 답장을 확인해 주세요." });
         return;
       }
@@ -203,7 +237,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
       }
     } catch (e) {
       submitted.current.delete(count + 1);
-      setDraft(text);
+      restore();
       if (e instanceof GuestRequestError && e.adult) {
         trackEvent("guest_adult_gate", { turn: count + 1 });
         return setGated(true);
@@ -282,12 +316,13 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                 <div role="log" aria-label="대화 내용" className="flex flex-col gap-5 empty:hidden">
                   {turns.map((turn, i) => (
                     <div key={i} ref={i === count - 1 ? latest : undefined} className="flex flex-col gap-5">
-                      <StoryMine text={turn.text} plain={Boolean(ad)} />
+                      {/* 광고의 첫 답장은 광고에 적힌 글 그대로 보여 준다. */}
+                      {turn.text !== GUEST_CONTINUE && <StoryMine text={turn.text} plain={Boolean(ad) && !i} />}
                       <div ref={i === count - 1 ? reply : undefined}><Answer text={turn.answer} main={main} resolve={resolve} /></div>
                     </div>
                   ))}
                   {sending && <>
-                    <StoryMine text={sending} plain={Boolean(ad)} />
+                    {sending !== GUEST_CONTINUE && <StoryMine text={sending} plain={Boolean(ad) && !count} />}
                     <StoryWaiting character={main} busy={(speaks ? withJosa(name, "이") + " " : "") + "답장을 쓰고 있어요"} />
                   </>}
                 </div>
@@ -364,14 +399,26 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                           : <Button variant="outline" size="lg" onClick={() => { setError(null); input.current?.focus(); }}>답장 수정</Button>}
                     </div>
                   )}
-                  <div className={QUIET_LINE}>
-                    {showChoices && suggestions.length ? <p>답장을 고르면 바로 전송돼요</p>
-                      // 저장 권유 버튼이 떠 있으면 같은 링크를 겹쳐 보여 주지 않는다.
-                      : !nudge && (count || error) ? <a className={QUIET_LINK} href={signup} onClick={() => trackEvent("guest_early_entry")}>가입하고 저장하기</a> : null}
+                  <div className={cn(QUIET_LINE, count > 0 && "min-h-8")}>
+                    {count ? (
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <button type="button" aria-label="이야기 이어가기" disabled={Boolean(sending)} onClick={() => void send(GUEST_CONTINUE)} className={LINE_BUTTON}>
+                          <ChevronsDown aria-hidden className="size-3.5 max-[379px]:hidden" />이어가기
+                        </button>
+                        {/* 저장 권유 버튼이 떠 있으면 같은 링크를 겹쳐 보여 주지 않는다. */}
+                        {!nudge && <a className={QUIET_LINK} href={signup} onClick={() => trackEvent("guest_early_entry")}>가입하고 저장하기</a>}
+                      </div>
+                    ) : showChoices && suggestions.length ? <p>답장을 고르면 바로 전송돼요</p>
+                      : error ? <a className={QUIET_LINK} href={signup} onClick={() => trackEvent("guest_early_entry")}>가입하고 저장하기</a> : null}
                     <p className="ml-auto shrink-0" aria-live="polite">{count ? `무료 ${left}회 남음` : `가입 없이 무료 ${left}회`}</p>
                   </div>
-                  {showChoices && !!suggestions.length && (
-                    <StoryReplies ref={choices} items={suggestions} short={short} onPick={({ text }) => void send(text, true)}
+                  {count > 0 && idle && finding === count ? (
+                    <div className={cn("flex flex-col gap-1.5", REPLIES_FIT)}>
+                      <p role="status" className="sr-only">답장을 고르고 있어요</p>
+                      {[0, 1, 2].map(i => <div key={i} aria-hidden className="h-11 animate-pulse rounded-[14px] bg-muted" />)}
+                    </div>
+                  ) : (showNext || (showChoices && !!suggestions.length)) && (
+                    <StoryReplies ref={choices} items={count ? picks : suggestions} short={short} onPick={({ text }) => void send(text, true)}
                       className={REPLIES_FIT} />
                   )}
                   <StoryComposer value={draft} onChange={value => { setDraft(value); setError(null); }} onSend={() => void send(draft)} sending={Boolean(sending)}
