@@ -12,7 +12,7 @@ import { isSuspended } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
 import { faceImageUrl, listableWhere } from "@/lib/queries/characters";
 import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
-import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, guestPath, isScene, sceneStart, trialPath, type AdScene, type GuestView } from "./scenes";
+import { AD_START, AD_WORK, GUEST_CONTINUE, GUEST_LIMIT, GUEST_TTL, guestPath, isScene, sceneStart, trialPath, type AdScene, type GuestView } from "./scenes";
 
 export const GUEST_COOKIE = "areun-guest";
 export const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -36,19 +36,24 @@ function left(rows: Pick<Trial, "turns">[]) {
 }
 
 function toView(row: Trial, rows: Pick<Trial, "turns">[]): GuestView {
+  const next = row.turns.at(-1)?.next;
   return {
     id: row.id, work: row.characterId, scene: row.scene, left: left(rows),
     turns: row.turns.map(({ text, answer, adult }) => ({ text, answer, ...(adult && { adult }) })),
+    ...(next && { next }),
   };
 }
 
-/** 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험. 답변을 받기 전의 빈 체험은 돌려주지 않는다. */
-export async function guestState(token: string | undefined, workId: string): Promise<{ view: GuestView | null; left: number }> {
+/**
+ * 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험. 답변을 받기 전의 빈 체험은 돌려주지 않는다.
+ * busy는 이 작품의 답변을 지금 쓰고 있는지다 (reserveTurn의 예약). 첫 답변을 쓰는 중이면 view 없이 busy만 참이다.
+ */
+export async function guestState(token: string | undefined, workId: string): Promise<{ view: GuestView | null; left: number; busy: boolean }> {
   const rows = token ? await db.select().from(guestChats).where(live(ownedBy(token))) : [];
   // 되돌렸다가 다시 올리면 한 작품에 광고 체험과 일반 체험이 함께 있을 수 있다. 더 많이 나눈 대화를 잇는다.
   const [row] = rows.filter(r => r.characterId === workId && r.turns.length)
     .sort((a, b) => b.turns.length - a.turns.length || a.id.localeCompare(b.id));
-  return { view: row ? toView(row, rows) : null, left: left(rows) };
+  return { view: row ? toView(row, rows) : null, left: left(rows), busy: rows.some(r => r.characterId === workId && Boolean(generating(r))) };
 }
 
 /** 홈·채팅·마이에서 이어 갈 가장 최근 체험. 지금도 공개 목록에 있는 작품만 보여 주고 대화 내용은 돌려주지 않는다. save는 가입한 뒤 이 대화를 여는 주소다. */
@@ -156,6 +161,27 @@ export async function finishTurn(id: string, pending: string, turn?: Trial["turn
   return toView(row, rows);
 }
 
+/** 이 브라우저의 체험 하나. 다음 답장을 만들 때 대화 내용과 남은 횟수를 읽는다. */
+export async function guestTrial(token: string, id: string) {
+  const rows = await db.select().from(guestChats).where(live(ownedBy(token)));
+  const row = rows.find(r => r.id === id);
+  return row ? { work: row.characterId, scene: row.scene, turns: row.turns, left: left(rows) } : null;
+}
+
+/**
+ * count번째 답변 뒤에 고를 답장을 그 턴에 적는다. 그사이 대화가 이어졌거나 다른 요청이 먼저 적었으면 바꾸지 않는다.
+ * 답변 수를 바꾸지 않으므로 무료 횟수와 상관없다.
+ */
+export async function saveNext(token: string, id: string, count: number, next: string[]) {
+  const rows = await db.update(guestChats).set({
+    turns: sql`jsonb_set(${guestChats.turns}, ${`{${count - 1},next}`}::text[], ${JSON.stringify(next)}::jsonb)`,
+  }).where(and(live(and(ownedBy(token), eq(guestChats.id, id))),
+    sql`jsonb_array_length(${guestChats.turns}) = ${count}`,
+    sql`not jsonb_exists(${guestChats.turns} -> ${count - 1}::int, 'next')`,
+  )).returning({ id: guestChats.id });
+  return rows.length > 0;
+}
+
 async function memberWork(tx: Executor, uid: string, workId: string, scene: string) {
   const [work] = await tx.select().from(characters).where(and(
     eq(characters.id, workId), listableWhere(null), notBlockedWork(uid),
@@ -197,6 +223,11 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
       if (room) return room;
     }
     const turns = guest?.turns ?? [];
+    // 말없이 이어간 턴은 회원 방의 이어가기처럼 답변만 옮긴다.
+    const copied = turns.flatMap(({ text, answer, model }) => [
+      ...(text === GUEST_CONTINUE ? [] : [{ role: "user" as const, content: text }]),
+      { role: "assistant" as const, content: decodeSpeakerMarks(answer), modelId: model },
+    ]);
     const [prior] = turns.length ? await tx.select({ id: messages.id }).from(messages)
       .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
       .where(and(eq(chatRooms.userId, uid), eq(chatRooms.adminTest, account.role === "admin"), eq(messages.role, "user"))).limit(1) : [];
@@ -209,16 +240,13 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
     const [room] = await tx.insert(chatRooms).values({
       adminTest: account.role === "admin", userId: uid, characterId: work.id, adScene: ad ? scene : null, scenarioIndex: work.index,
       title: rooms ? `${work.name} #${rooms + 1}` : "",
-      modelId: work.recommendedModel, messageCount: turns.length * 2, guestTurns: guest ? turns.length : null,
+      modelId: work.recommendedModel, messageCount: copied.length, guestTurns: guest ? turns.length : null,
       ...(unlockedImages.length ? { unlockedImages } : {}),
     }).returning();
-    if (turns.length) {
+    if (copied.length) {
       const order = (i: number) => new Date(room.createdAt.getTime() + i + 1);
-      await tx.insert(messages).values(turns.flatMap(({ text, answer, model }, i) => [
-        { id: randomUUID(), roomId: room.id, role: "user", content: text, createdAt: order(i * 2) },
-        { id: randomUUID(), roomId: room.id, role: "assistant", content: decodeSpeakerMarks(answer), modelId: model, createdAt: order(i * 2 + 1) },
-      ]));
-      await tx.update(chatRooms).set({ lastMessageAt: order(turns.length * 2 - 1) }).where(eq(chatRooms.id, room.id));
+      await tx.insert(messages).values(copied.map((message, i) => ({ id: randomUUID(), roomId: room.id, ...message, createdAt: order(i) })));
+      await tx.update(chatRooms).set({ lastMessageAt: order(copied.length - 1) }).where(eq(chatRooms.id, room.id));
     }
     // 광고 도입은 별도 앱 심사 전이므로 웹에서만 연다. 작품의 시작 설정은 회원이 새로 연 방과 같은 기준을 쓴다.
     const approved = ad ? null : await readWork(tx, uid, work.id);

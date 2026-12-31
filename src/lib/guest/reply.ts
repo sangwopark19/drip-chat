@@ -12,7 +12,8 @@ import { selectTurnSettings } from "@/lib/chat/turn-selection";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
 import { adultOnly, ageNotes, guestCheck, guestClassify, guestInstruction, guestVerdict, mentionsMinor, type GuestScene } from "./check";
-import { guestName, guestScenario, isScene, type GuestView } from "./scenes";
+import { GUEST_CONTINUE, guestName, guestScenario, isScene, type GuestView } from "./scenes";
+import type { GuestStep } from "./stream";
 
 /** 지문과 화자 표시는 대화방과 같은 모양으로 그리도록 남기고, 상태 태그·이미지·링크 주소는 뺀다. */
 function readable(raw: string, character: CharacterWithMeta, names: { user: string; char: string }) {
@@ -30,6 +31,16 @@ function readable(raw: string, character: CharacterWithMeta, names: { user: stri
 type Reason = "빈 답변" | "너무 긴 답변" | "금지어·링크" | "수위를 넘음" | "확인 결과 DENY" | "확인 요청 실패";
 /** reason이 있으면 그대로 내보내지 않는다. adult는 성인 인증을 안내할 장면인지다. */
 type Review = { adult: boolean; reason?: Reason };
+
+/**
+ * 답변을 보여 주지 못한 까닭. adult는 답변 없이 성인 인증만 안내, level은 체험의 수위를 넘은 장면, content는 그 밖에 보여 줄 수 없는 내용,
+ * failed는 답변을 쓰거나 확인하지 못한 경우(같은 말을 다시 보내면 된다)다.
+ */
+export type GuestBlock = "adult" | "level" | "content" | "failed";
+const BLOCKS: Record<Reason, Exclude<GuestBlock, "adult">> = {
+  "수위를 넘음": "level", "금지어·링크": "content", "확인 결과 DENY": "content",
+  "빈 답변": "failed", "너무 긴 답변": "failed", "확인 요청 실패": "failed",
+};
 
 /**
  * 답변을 내보내도 되는지 본다. 돌려 말한 요구나 낱말 없는 장면은 단어로 찾을 수 없어 모든 답변을 보조 모델이 확인한다.
@@ -58,14 +69,18 @@ const REWRITE_MIN = 15_000;
 /**
  * 비회원에게 보낼 답변을 만든다. 막힌 답변은 한 번 다시 쓴다. 성행위로 이어지는 장면이면 adult를 붙여, 답변을 보여 주면서 성인 인증을 안내하게 한다.
  * 다시 쓴 답변이 키스와 포옹까지면 처음 답변의 수위와 상관없이 붙이지 않는다.
+ * text가 GUEST_CONTINUE면 이용자 입력 없이 장면을 이어 쓴다.
  * @param gate 성인 인증을 안내할 수 있는지. 사이트가 성인 콘텐츠를 숨기는 중이면 false
- * @returns 다시 써도 수위를 넘어 안내만 할 때는 "adult", 보여 줄 수 없으면 null
+ * @param onStep 기다리는 화면에 보여 줄 진행. 글자 수와 단계만 알리고 글은 넘기지 않는다
+ * @returns 보여 줄 답변이 없으면 그 까닭(GuestBlock)
  */
-export async function guestReply(character: CharacterWithMeta, view: Pick<GuestView, "scene" | "turns">, text: string, gate = true) {
+export async function guestReply(
+  character: CharacterWithMeta, view: Pick<GuestView, "scene" | "turns">, text: string, gate = true, onStep?: (step: GuestStep) => void,
+) {
   if (inReview() || (process.env.NODE_ENV === "production" && isMockMode())) throw Error("provider");
   const before = view.turns.map(t => t.text);
   // 앞에서 미성년자라고 했으면 성행위를 요구하는 말에는 답하지 않는다.
-  if (adultOnly(text) && before.some(mentionsMinor)) return null;
+  if (adultOnly(text) && before.some(mentionsMinor)) return "content" as const;
   const model = guestModelId();
   const scenario = guestScenario(character, view.scene);
   const names = { char: character.name, user: guestName(view.scene) };
@@ -90,7 +105,7 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
     castPlacement: settings.castPlacement, castCards: settings.systemCards, ...style,
   });
   const tag = { kind: "chat" as const, modelId: model, characterId: character.id, note: "guest" };
-  async function write(turnInstruction: string, timeout: number) {
+  async function write(turnInstruction: string, timeout: number, stage: "write" | "rewrite") {
     const context = buildTurnContext({
       names, history, keywordBooks: settings.keywordBooks, appliedLore: settings.appliedLore, castCards: settings.contextCards, turnInstruction,
     });
@@ -106,7 +121,11 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
         maxOutputTokens: replyMaxTokens({ model: { id: model }, multiplier, thinking: "low" }),
         maxRetries: 0, abortSignal: AbortSignal.timeout(timeout), onError: () => {},
       });
-      for await (const chunk of result.textStream) raw += chunk;
+      onStep?.({ stage, chars: 0 });
+      for await (const chunk of result.textStream) {
+        raw += chunk;
+        onStep?.({ stage, chars: raw.length });
+      }
       if (["error", "content-filter"].includes(await result.finishReason)) throw Error("generation");
       // 사용량 저장과 답변 검사를 겹쳐 실행하되 둘 다 끝나야 반환한다.
       const usage = recordUsage({ ...tag, ...textUsage({ totalUsage: await result.totalUsage, steps: await result.steps }) });
@@ -122,8 +141,9 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
     scenario?.situation, scenario?.firstMessage, ...character.cast.flatMap(c => [c.role, c.profile, c.relations]), world?.prompt,
   ]);
   async function attempt(rewrite: boolean, timeout: number): Promise<Review & { answer: string }> {
-    const { raw, usage } = await write(guestInstruction({ ad, adult: gate, rewrite }), timeout);
+    const { raw, usage } = await write(guestInstruction({ ad, adult: gate, rewrite, goOn: text === GUEST_CONTINUE }), timeout, rewrite ? "rewrite" : "write");
     try {
+      onStep?.({ stage: "check" });
       return await inspect(raw);
     } finally {
       await usage;
@@ -148,7 +168,7 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
   }
   if (result.reason) {
     console.warn("[guest] 답변을 막음", result.reason, character.id);
-    return result.adult ? "adult" as const : null;
+    return result.adult ? "adult" as const : BLOCKS[result.reason];
   }
   return { model, text, answer: result.answer, ...(result.adult && { adult: true as const }) };
 }

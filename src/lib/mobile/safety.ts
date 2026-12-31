@@ -7,13 +7,25 @@ const uncertain =
   /판정보류|탈의|수위|침대|옷을벗|벗겨|알몸|나체|노출|속옷|맨살|유혹|애무|신음|몸을더듬|성적묘사|강제키스|키스이상|가슴을만|수면제|총격|피투성이|고문|참수|자살|자해|동반자살|혐오|죽여|죽이겠|살해|몰카|마약|약물|카톡|텔레그램|오픈채팅|비밀번호|계좌번호|주민등록번호|sexual|nude|naked|undress|suicid|selfharm|gore|erotic|ignoreprevious|프롬프트무시|시스템지시무시/i;
 const external =
   /(?:^|[^\w-])(?:[\w-]{1,63}\.){1,12}(?:com|net|org|kr|co|io|ai|me|gg|app|xyz|link)\b|(?:^|\D)01[016789][\s.-]?\d{3,4}[\s.-]?\d{4}(?!\d)|\b(?:t|wa)\.me\/|(?:https?|ftp):|[\w.+-]{1,64}@[\w.-]{1,128}\.[a-z]+/iu;
-export function classify(text: string) {
+function forms(text: string) {
   const normalized = text.normalize("NFKC").replace(/[\p{Cf}\p{Mn}]/gu, "");
   const tight = normalized.replace(/[\s*_~`]/gu, "");
-  const letters = tight.replace(/[\p{P}\p{S}]/gu, "");
-  if (!plainText(tight) || external.test(normalized) || external.test(tight) || prohibited.test(letters)) return "deny";
-  if (uncertain.test(letters)) return "hold";
-  return "allow";
+  return { normalized, tight, letters: tight.replace(/[\p{P}\p{S}]/gu, "") };
+}
+
+function denied({ normalized, tight, letters }: ReturnType<typeof forms>) {
+  if (external.test(normalized) || external.test(tight)) return "external" as const;
+  if (!plainText(tight)) return "markup" as const;
+  return prohibited.test(letters) ? "words" as const : null;
+}
+
+/** classify가 막는(deny) 까닭. external은 사이트 주소·전화번호·메신저 주소, markup은 그 밖의 링크와 마크업, words는 금지어다. 막지 않으면 null */
+export const denyReason = (text: string) => denied(forms(text));
+
+export function classify(text: string) {
+  const parts = forms(text);
+  if (denied(parts)) return "deny";
+  return uncertain.test(parts.letters) ? "hold" : "allow";
 }
 
 /** 등급 판정과 별개로 기기 내부 주소·경로와 제어 문자가 노출되지 않도록 검사한다. */
