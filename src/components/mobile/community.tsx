@@ -18,7 +18,9 @@ const PROBLEMS: Record<string, string> = {
   rate_limited: "댓글을 잠시 후에 다시 남겨 주세요.",
   key_conflict: "작성 내용을 다시 확인해 주세요.",
 };
-const PILL = "inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-opacity active:opacity-70 disabled:opacity-50";
+const PILL = "inline-flex h-11 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold transition-opacity active:opacity-70 disabled:opacity-50";
+// 웹 입력칸(components/ui/textarea.tsx)과 같은 색
+const FIELD = "field-sizing-content rounded-2xl border border-input bg-transparent px-3.5 text-base outline-none placeholder:text-muted-foreground focus:border-primary dark:bg-input/30";
 
 function Report({ target, busy, submit, cancel }: { target: Target; busy: boolean; submit: (reason: string, detail: string) => void; cancel: () => void }) {
   const name = useId();
@@ -27,7 +29,7 @@ function Report({ target, busy, submit, cancel }: { target: Target; busy: boolea
   return (
     <form className="space-y-4 px-[18px] pb-5" onSubmit={(e) => { e.preventDefault(); submit(reason, detail.trim()); }}>
       <p className="text-sm text-muted-foreground">신고한 사람의 정보는 상대에게 공개되지 않아요.</p>
-      {target.row && <p className="line-clamp-3 rounded-xl bg-muted/60 px-3.5 py-3 text-sm">{target.row.content}</p>}
+      {target.row && <div className="rounded-xl bg-muted px-3.5 py-3 text-sm"><p className="line-clamp-3 wrap-anywhere">{target.row.content}</p></div>}
       <div role="radiogroup" aria-label="신고 사유">
         {REPORT_REASONS.map(({ value, label }) => (
           <label key={value} className="flex min-h-11 items-center gap-3 text-[15px]">
@@ -38,10 +40,10 @@ function Report({ target, busy, submit, cancel }: { target: Target; busy: boolea
       </div>
       <textarea aria-label="신고 설명" maxLength={MAX} value={detail} onChange={(e) => write(e.target.value)}
         placeholder={reason === "other" ? "어떤 문제인지 적어 주세요" : "더 알려 줄 내용 (선택)"}
-        className="field-sizing-content min-h-20 w-full rounded-xl border border-input bg-card px-3.5 py-3 text-base outline-none focus:border-primary" />
+        className={cn(FIELD, "block min-h-20 w-full scroll-mb-20! py-3")} />
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" className="h-12 rounded-[10px] bg-muted font-semibold" onClick={cancel}>취소</button>
-        <button className="h-12 rounded-[10px] bg-primary font-semibold text-primary-foreground disabled:opacity-50"
+        <button type="button" className={cn(PILL, "bg-muted")} onClick={cancel}>취소</button>
+        <button className={cn(PILL, "bg-primary text-primary-foreground")}
           disabled={busy || !reason || (reason === "other" && !detail.trim())}>신고 접수</button>
       </div>
     </form>
@@ -63,21 +65,23 @@ function Comment({ row, busy, open, toggle, reply, report, block }: {
         <span className={cn("font-semibold", row.creator && "rounded bg-primary/15 px-1.5 py-0.5 text-primary")}>{name}</span>
         <span className="text-muted-foreground">{relativeTime(row.createdAt)}</span>
         {!row.mine && (
-          <button type="button" aria-label="댓글 메뉴" aria-expanded={open} className="-mr-2 ml-auto grid size-9 place-items-center text-muted-foreground" onClick={toggle}>
+          <button type="button" aria-label="댓글 메뉴" aria-expanded={open} className="-my-1.5 -mr-3.5 ml-auto grid size-11 place-items-center text-muted-foreground" onClick={toggle}>
             <MoreHorizontal className="size-4" />
           </button>
         )}
       </div>
       <p className="text-[15px] leading-relaxed whitespace-pre-wrap wrap-anywhere">{row.content}</p>
       {open && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-1 flex flex-wrap gap-x-1.5">
           {choices.map(([label, press]) => (
-            <button key={label} type="button" disabled={busy} onClick={press} className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium disabled:opacity-50">{label}</button>
+            <button key={label} type="button" disabled={busy} onClick={press} className="flex min-h-11 items-center transition-opacity active:opacity-70 disabled:opacity-50">
+              <span className="flex h-9 items-center rounded-full border px-3 text-sub font-semibold">{label}</span>
+            </button>
           ))}
         </div>
       )}
       {reply && (
-        <button type="button" className="flex min-h-9 items-center gap-1 text-xs text-muted-foreground" onClick={reply}>
+        <button type="button" className="-mb-2 flex min-h-11 items-center gap-1 pr-2 text-xs text-muted-foreground" onClick={reply}>
           <MessageSquareReply className="size-3.5" /> 답글
         </button>
       )}
@@ -192,14 +196,14 @@ function Community({ dialog, api, workId }: { dialog: HTMLDialogElement; api: Ap
               <div className="flex items-center gap-1 border-b pb-3">
                 {board.canFollow && (
                   <button type="button" aria-pressed={board.following} disabled={busy} onClick={follow}
-                    className={cn(PILL, board.following ? "border bg-card" : "bg-primary text-primary-foreground")}>
+                    className={cn(PILL, board.following ? "border" : "bg-primary text-primary-foreground")}>
                     {board.following ? "제작자 팔로잉" : "제작자 팔로우"}
                   </button>
                 )}
                 {board.canReport && (
                   <span className="ml-auto flex text-[13px] text-muted-foreground">
-                    <button type="button" className="min-h-10 px-2" onClick={() => pick({ kind: "character", label: "작품" })}>작품 신고</button>
-                    <button type="button" className="-mr-2 min-h-10 px-2" onClick={() => pick({ kind: "creator", label: "제작자" })}>제작자 신고</button>
+                    <button type="button" className="min-h-11 px-2" onClick={() => pick({ kind: "character", label: "작품" })}>작품 신고</button>
+                    <button type="button" className="-mr-2 min-h-11 px-2" onClick={() => pick({ kind: "creator", label: "제작자" })}>제작자 신고</button>
                   </span>
                 )}
               </div>
@@ -229,14 +233,14 @@ function Community({ dialog, api, workId }: { dialog: HTMLDialogElement; api: Ap
           {parent && (
             <p className="flex items-center gap-2 pl-2 text-[13px] text-muted-foreground">
               <span className="min-w-0 flex-1 truncate">답글 · {parent.content}</span>
-              <button type="button" aria-label="답글 취소" className="grid size-9 place-items-center" onClick={() => reply(undefined)}><X className="size-4" /></button>
+              <button type="button" aria-label="답글 취소" className="grid size-11 place-items-center" onClick={() => reply(undefined)}><X className="size-4" /></button>
             </p>
           )}
           <div className="flex items-end gap-2">
             <textarea ref={input} rows={1} aria-label={parent ? "답글" : "공개 댓글"} maxLength={MAX} value={text} readOnly={busy}
               placeholder={parent ? "답글을 남겨 주세요" : "감상을 남겨 주세요"} onChange={(e) => write(e.target.value)}
-              className="field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-input bg-card px-3.5 py-2.5 text-base leading-snug outline-none focus:border-primary" />
-            <button className={cn(PILL, "h-11 shrink-0 bg-primary text-primary-foreground")} disabled={busy || !text.trim()}>등록</button>
+              className={cn(FIELD, "max-h-32 min-h-11 min-w-0 flex-1 resize-none py-2.5 leading-snug")} />
+            <button className={cn(PILL, "shrink-0 bg-primary text-primary-foreground")} disabled={busy || !text.trim()}>등록</button>
           </div>
         </form>
       ) : (

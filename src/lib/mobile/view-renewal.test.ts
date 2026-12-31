@@ -497,6 +497,15 @@ test("앱 문서는 앱이 알려 준 벌만 클래스로 받고, 알리지 않�
     assert.match(await html(none), /<html lang="ko" data-build="9"><head>/);
 });
 
+test("앱 문서와 창을 만드는 스크립트는 두 벌에서 모두 읽히도록 토큰 색만 쓴다", async () => {
+  const css = (await webViewDocument("9", "dark").text()).match(/<style[^>]*>([\s\S]*?)<\/style>/)![1];
+  // 창 덮개는 이전 앱의 네이티브 덮개(apps/mobile의 shade)와 같은 값이어야 해서 고정한다.
+  assert.ok(css.includes("dialog::backdrop {background:rgb(20 14 18/.45)}"));
+  const rest = css.replace(/dialog::backdrop \{[^}]*\}/, "").replace(/box-shadow:[^;}]*/g, "");
+  const files = ["view", "media", "attendance"].map((name) => readFileSync(`public/m/${name}.js`, "utf8"));
+  for (const text of [rest, ...files]) assert.doesNotMatch(text, /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(|:\s*(?:white|black)\b/i);
+});
+
 test("앱에서 화면 테마를 바꾸면 열린 문서가 다시 열리지 않고 벌만 바뀐다", async () => {
   const view = harness();
   await view.start();

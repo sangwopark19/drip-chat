@@ -160,6 +160,11 @@ async function verify() {
         assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");
         await page.getByRole("button", { name: "출석", exact: true }).click();
         assert.equal(await page.getByRole("dialog").getByRole("listitem").count(), 28);
+        // 찍은 칸 둘, 오늘 찍을 셋째 칸(보너스)과 12px 이상의 보너스 글자
+        const stamp = page.getByRole("dialog").locator(".today");
+        assert.equal(await page.getByRole("dialog").locator(".done").count(), 2);
+        assert.equal(await stamp.getAttribute("aria-label"), "3번째 도장 전, 보너스 50크라운");
+        assert.equal(await stamp.locator("b").evaluate(el => getComputedStyle(el).fontSize), "12px");
         await page.getByRole("button", { name: "닫기", exact: true }).click();
         assert.equal(await page.getByRole("dialog").count(), 0);
       } else {
