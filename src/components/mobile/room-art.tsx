@@ -19,7 +19,8 @@ function resolve(data: RoomArt & { title: string }, files: Map<string, string>) 
   const faces = Array.from(files, ([id, url]) => ({ id, url, face: data.speakers?.find(s => s.coverId === id)?.face }));
   return {
     ...chatSpeakers(data.title, "나", cast, faces),
-    avatar: data.coverId ? files.get(data.coverId) : undefined,
+    /** 표지 주소. 아직 받는 중이면 undefined, 표지가 없거나 받지 못했으면 빈 글이다 */
+    avatar: data.coverId ? files.get(data.coverId) : "",
     face: data.face,
     images: roomBodyImages(data.assets, files),
   };
@@ -63,7 +64,10 @@ function RoomFile({ work, id, setFiles }: {
       const file = URL.createObjectURL(blob);
       url = file;
       setFiles(current => new Map(current).set(id, file));
-    }).catch(() => { /* 회수되었거나 읽을 수 없는 그림은 글로만 표시한다. */ });
+    }).catch(() => {
+      // 회수되었거나 읽을 수 없는 그림은 글로만 표시한다.
+      if (!controller.signal.aborted) setFiles(current => new Map(current).set(id, ""));
+    });
     return () => {
       controller.abort();
       if (url) {

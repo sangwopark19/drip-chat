@@ -122,10 +122,10 @@ async function verify() {
         await page.getByText("도윤", { exact: true }).first().waitFor();
         await page.locator('img[alt="시계"][src^="blob:"]').waitFor();
         await page.locator('img[alt=""][src^="blob:"]').first().waitFor();
-        await page.locator("summary").click();
+        await page.getByRole("button", { name: "장면 더 읽기", exact: true }).click();
         await page.getByText("시계를 찾으세요.").waitFor();
         const field = page.getByRole("textbox", { name: "메시지 입력" });
-        await page.getByRole("button", { name: /추천 답변 1/ }).click();
+        await page.getByRole("button", { name: "고장 났나요?", exact: true }).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
         await page.getByRole("button", {name:"캐릭터로 돌아가기"}).click();
         await page.getByText("어느 겨울의 공방").first().waitFor();
@@ -134,7 +134,6 @@ async function verify() {
         await page.getByRole("button",{name:"메모리북",exact:true}).click();
         await page.getByRole("dialog").getByText("종소리를 기억한다.").waitFor();
         await page.getByRole("dialog").getByRole("button",{name:"닫기",exact:true}).last().click();
-        await page.getByRole("button",{name:"설정",exact:true}).click();
         await page.getByRole("button",{name:"크게",exact:true}).click();
         await page.getByRole("button",{name:"닫기",exact:true}).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
@@ -158,15 +157,21 @@ async function verify() {
         await page.getByRole("button", { name: "무료 모델 무료 · 2회 남음", pressed: true }).waitFor();
         await page.getByText("무료 답변", { exact: true }).waitFor();
         assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");
+        await page.getByRole("button", { name: "대화방 메뉴" }).click();
         await page.getByRole("button", { name: "출석", exact: true }).click();
         assert.equal(await page.getByRole("dialog").getByRole("listitem").count(), 28);
         // 찍은 칸 둘, 오늘 찍을 셋째 칸(보너스)과 12px 이상의 보너스 글자
-        const stamp = page.getByRole("dialog").locator(".today");
-        assert.equal(await page.getByRole("dialog").locator(".done").count(), 2);
+        const board = page.getByRole("dialog", { name: "출석" });
+        const stamp = board.locator(".today");
+        assert.equal(await board.locator(".done").count(), 2);
         assert.equal(await stamp.getAttribute("aria-label"), "3번째 도장 전, 보너스 50크라운");
         assert.equal(await stamp.locator("b").evaluate(el => getComputedStyle(el).fontSize), "12px");
-        await page.getByRole("button", { name: "닫기", exact: true }).click();
-        assert.equal(await page.getByRole("dialog").count(), 0);
+        // 출석 창을 닫으면 메뉴가 남고, 메뉴까지 닫으면 대화로 돌아온다.
+        await dispatch("BACK");
+        await page.getByRole("dialog", { name: "출석" }).waitFor({ state: "detached" });
+        await page.getByRole("dialog", { name: "대화방 메뉴" }).waitFor();
+        await dispatch("BACK");
+        await page.getByRole("dialog").waitFor({ state: "detached" });
       } else {
         // 기기의 뒤로 가기는 창, 편집 화면 순서로 닫고 쓰던 내용이 있으면 먼저 묻는다.
         await panel(false);
