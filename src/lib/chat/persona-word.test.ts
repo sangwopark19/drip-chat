@@ -29,9 +29,10 @@ before(async () => {
 });
 after(() => closeDb());
 
-async function openRoom(offset: number, input: { adScene?: string; alias?: string; messageAt?: number; personaId?: string } = {}) {
-  const [room] = await db.insert(chatRooms)
-    .values({ userId, characterId, adScene: input.adScene, personaId: input.personaId, createdAt: new Date(since + offset) }).returning();
+async function openRoom(offset: number, input: { adScene?: string; alias?: string; messageAt?: number; personaId?: string; branchedFrom?: string } = {}) {
+  const [room] = await db.insert(chatRooms).values({
+    userId, characterId, adScene: input.adScene, personaId: input.personaId, branchedFrom: input.branchedFrom, createdAt: new Date(since + offset),
+  }).returning();
   if (input.alias !== undefined) await db.insert(roomClassifications).values({ roomId: room.id, adultSeen: false, alias: input.alias });
   if (input.messageAt !== undefined) {
     await db.insert(messages).values([0, 1000].map((ms) => ({
@@ -48,6 +49,19 @@ test("이름을 정하지 않은 방은 이야기를 시작한 시각으로 '나
   assert.equal(await nameOf(1000, { messageAt: 5000 }), "당신");
   assert.equal(await nameOf(1000, { messageAt: -5000 }), "나", "옛 방에서 분기한 방");
   assert.equal(await nameOf(1000, { adScene: "wish" }), "나");
+});
+
+test("분기한 방은 갈라져 나온 이야기의 말을 이어 간다", async () => {
+  // 기준 시각 전에 방을 만들어 두고 첫 말은 그 뒤에 보낸 이야기: 방도 복사된 메시지도 기준 뒤라 원래 방의 시각을 봐야 한다.
+  const old = await openRoom(-1000, { messageAt: 5000 });
+  assert.equal((await resolvePersona(old)).name, "나");
+  const branch = await openRoom(60_000, { messageAt: 5000, branchedFrom: old.id });
+  assert.equal((await resolvePersona(branch)).name, "나");
+  assert.equal(await nameOf(120_000, { messageAt: 5000, branchedFrom: branch.id }), "나", "분기한 방에서 다시 분기");
+  const fresh = await openRoom(1000, { messageAt: 5000 });
+  assert.equal(await nameOf(60_000, { messageAt: 5000, branchedFrom: fresh.id }), "당신");
+  assert.equal(await nameOf(60_000, { messageAt: 5000, branchedFrom: "00000000-0000-4000-8000-000000000000" }), "당신", "원래 방이 지워진 분기");
+  assert.equal(await nameOf(60_000, { messageAt: -5000, branchedFrom: "00000000-0000-4000-8000-000000000000" }), "나", "지워졌어도 옛 메시지가 남은 분기");
 });
 
 test("저장된 방 호칭과 페르소나가 먼저다", async () => {

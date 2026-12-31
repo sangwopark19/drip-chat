@@ -13,7 +13,7 @@ export const READER_WORD_SINCE = new Date("2027-01-01T00:00:00+09:00");
 
 /**
  * 페르소나도 저장된 방 호칭도 없는 회원 방에서 독자를 부르는 말.
- * 이야기 시작 시각은 방과 첫 메시지 가운데 이른 쪽이다(분기한 방은 메시지가 원래 시각으로 복사돼 옛 말을 이어 간다).
+ * 이야기 시작 시각은 방과 첫 메시지 가운데 이른 쪽이다. 분기한 방은 갈라져 나온 방들의 시각까지 본다(lib/chat/story-start.ts).
  * 광고 도입은 1인칭으로 쓴 글이라 언제나 '나'다.
  */
 export function roomReaderWord(room: { adScene: string | null; createdAt: Date; firstMessageAt: Date | null }) {

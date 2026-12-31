@@ -211,7 +211,10 @@ test("홈·마이의 출석 버튼은 오늘 받을 크라운을 보이고, 이�
 test("대화 목록과 홈 미리보기는 방 안과 같은 말로 독자를 부른다 (lib/chat/context.ts resolvePersona)", async () => {
   const since = READER_WORD_SINCE.getTime();
   const [persona] = await db.insert(personas).values({ userId: "muted", name: "민준" }).returning({ id: personas.id });
-  const cases: { at: number; adScene?: string; alias?: string; messageAt?: number; personaId?: string; word: string }[] = [
+  const [source] = await db.insert(chatRooms).values({ userId: "muted", characterId: workIds.get("표제")!, createdAt: new Date(since - 1000) })
+    .returning({ id: chatRooms.id });
+  const cases: { at: number; adScene?: string; alias?: string; messageAt?: number; personaId?: string; branchedFrom?: string; word: string }[] = [
+    { at: 60_000, messageAt: 5000, branchedFrom: source.id, word: "나" },
     { at: -1, word: "나" },
     { at: 1000, word: "당신" },
     { at: 1000, messageAt: -5000, word: "나" },
@@ -222,7 +225,8 @@ test("대화 목록과 홈 미리보기는 방 안과 같은 말로 독자를 �
   ];
   for (const item of cases) {
     const [room] = await db.insert(chatRooms).values({
-      userId: "muted", characterId: workIds.get("표제")!, adScene: item.adScene, personaId: item.personaId, createdAt: new Date(since + item.at),
+      userId: "muted", characterId: workIds.get("표제")!, adScene: item.adScene, personaId: item.personaId, branchedFrom: item.branchedFrom,
+      createdAt: new Date(since + item.at),
     }).returning({ id: chatRooms.id });
     if (item.alias !== undefined) await db.insert(roomClassifications).values({ roomId: room.id, adultSeen: false, alias: item.alias });
     if (item.messageAt !== undefined) {
@@ -233,5 +237,6 @@ test("대화 목록과 홈 미리보기는 방 안과 같은 말로 독자를 �
     assert.equal(chats.previewUser(row), item.word, JSON.stringify(item));
     await db.delete(chatRooms).where(eq(chatRooms.id, room.id));
   }
+  await db.delete(chatRooms).where(eq(chatRooms.id, source.id));
   await db.delete(personas).where(eq(personas.id, persona.id));
 });
