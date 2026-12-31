@@ -169,7 +169,7 @@ export function Row({ icon, title, hint, value, press, last, danger, slim, on, t
         <Switch accessibilityLabel={title} value={!!on} disabled={disabled} onValueChange={toggle}
           // 안드로이드는 못 바꾸는 스위치가 흐려지지 않는다.
           style={android && disabled && s.locked}
-          trackColor={{ true: c.brand, false: c.field }} thumbColor={on ? c.knobOn : c.knobOff} ios_backgroundColor={c.field} />
+          trackColor={{ true: c.switchOn, false: c.field }} thumbColor={c.knob} ios_backgroundColor={c.field} />
       )}
       {press && <Icon name="right" size={16} color={c.hint} />}
     </>

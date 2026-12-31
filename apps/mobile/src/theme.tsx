@@ -14,8 +14,8 @@ const light = {
   brand: "#9c4370", onBrand: "#ffffff", danger: "#b3261e", onDanger: "#ffffff",
   // 옅은 위험 바탕(10%)과 위험 테두리(25%)
   dangerSoft: "#b3261e1a", dangerLine: "#b3261e40",
-  // 스위치 손잡이(켜짐·꺼짐). 웹 switch.tsx와 같다.
-  knobOn: "#ffffff", knobOff: "#ffffff",
+  // 스위치의 켜진 면과 손잡이. iOS 26은 손잡이 색을 받지 않고 늘 흰색이라, 켜진 면을 흰 손잡이가 보이는 색으로 둔다.
+  switchOn: "#9c4370", knob: "#ffffff",
   // 떠 있는 하단 메뉴의 그림자 세기
   shadow: 0.18,
 };
@@ -25,7 +25,8 @@ const dark: Palette = {
   ink: "#efe6ea", sub: "#d0c6d3", hint: "#b9acbc", line: "#5f5765", field: "#94879c",
   brand: "#f29cc6", onBrand: "#2a0f20", danger: "#ff8a7a", onDanger: "#2b0b08",
   dangerSoft: "#ff8a7a1a", dangerLine: "#ff8a7a40",
-  knobOn: "#2a0f20", knobOff: "#efe6ea",
+  // 로즈(#f29cc6) 위에서는 흰 손잡이가 2:1로 묻힌다. 흰 손잡이와 3.6:1, 카드와 4.1:1인 중간 로즈를 쓴다.
+  switchOn: "#cf5f9a", knob: "#ffffff",
   shadow: 0.45,
 };
 export type Palette = typeof light;
